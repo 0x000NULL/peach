@@ -7,7 +7,9 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 
 | Program | Disc | Result | Gate |
 |---|---|---|---|
-| hello | hello.cue (our IP.BIN, `HELLO.BIN` as the first-read file at 06004000h) | Builds; its header and area codes read back, also through a CHD and an `.m3u`. Runs from M1 | `peach-test/tests/own_roms.rs` (M0) |
+| hello | hello.cue (our IP.BIN, `HELLO.BIN` as the first-read file at 06004000h) | Header and area codes read back, also through a CHD and an `.m3u` (M0). Boots through the HLE BIOS, reaches main, writes its TTY, the main loop beats (M1) | `own_roms.rs`, `boot.rs` |
+| cputest | cputest.cue | PASS under both schedules: the manual's worked examples, DIV1, multiply/MAC, TAS, the slot PC-relative rule, DIVU, FRT, the cache (fill, stale, purge, write-through, two-way RAM), TRAPA/illegal/address-error exceptions | `boot.rs` |
+| dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)
 
@@ -25,3 +27,11 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 Documented per title as found, never worked around with a dump: titles that read or checksum the
 BIOS ROM or call it at undocumented addresses, the MPEG/Video CD card, the BIOS's own CD player
 and memory manager screens, exact BIOS boot timing.
+
+## Known limits of the dual-CPU schedule
+
+- Writes to work RAM through the **cached** area (0000000h-1FFFFFFh) are not ordered between the
+  two SH-2s under slices; only the cache-through area, devices and the FRT are
+  (`docs/M1-SYNC.md`). Hardware programs share through the cache-through area (ST-202 p10). A
+  title found depending on cached-area ordering is listed here with the evidence before anything
+  changes.
