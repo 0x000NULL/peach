@@ -1,0 +1,97 @@
+//! VDP1's command list through our own program (tests/roms/vdp1test): it draws every part at
+//! each frame change and waits for the end bit; here the displayed framebuffer is checked pixel
+//! by pixel against the rules in `peach-core/src/vdp1/draw.rs`. The colors and patterns are
+//! the program's.
+
+use peach_core::Saturn;
+
+const BG: u16 = 0x9084;
+const RED: u16 = 0x801F;
+const GREEN: u16 = 0x83E0;
+const BLUE: u16 = 0xFC00;
+const WHITE: u16 = 0xFFFF;
+const GREY: u16 = 0xC210;
+
+fn rgb_pat(x: u16, y: u16) -> u16 {
+    0x8000 | (2 * x) | (4 * y) << 5 | (x + y) << 10
+}
+
+fn average(a: u16, b: u16) -> u16 {
+    let ch = |s: u16| (((a >> s & 31) + (b >> s & 31)) >> 1) << s;
+    0x8000 | ch(0) | ch(5) | ch(10)
+}
+
+fn run() -> Saturn {
+    let disc = peach_test::own_roms().join("vdp1test.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    // two more frame changes: the displayed buffer is a whole drawing over the erased background
+    s.run_frame();
+    s.run_frame();
+    s
+}
+
+fn px(s: &Saturn, x: usize, y: usize) -> u16 {
+    let fb = s.bus.vdp1.display();
+    let i = 2 * (y * 512 + x);
+    u16::from_be_bytes([fb[i], fb[i + 1]])
+}
+
+#[test]
+fn vdp1test_draws_every_part() {
+    let s = run();
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+
+    // background (erase/write) and the polygon under the half-transparent one
+    assert_eq!(px(&s, 300, 200), BG);
+    assert_eq!(px(&s, 10, 10), RED);
+    assert_eq!(px(&s, 35, 25), average(BLUE, RED), "half-transparent over the polygon");
+    assert_eq!(px(&s, 65, 35), average(BLUE, BG), "half-transparent over the background");
+    // normal sprites in four color modes
+    assert_eq!((px(&s, 60, 10), px(&s, 75, 17)), (rgb_pat(0, 0), rgb_pat(15, 7)));
+    assert_eq!((px(&s, 90, 10), px(&s, 91, 10), px(&s, 105, 17)), (0x0101, 0x0102, 0x0100 | (22 % 14 + 1)));
+    let lut = |i: u16| 0x8000 | i << 10 | (15 - i);
+    assert_eq!((px(&s, 120, 10), px(&s, 121, 10)), (lut(1), lut(2)));
+    assert_eq!((px(&s, 140, 10), px(&s, 141, 11)), (0x0280, 0x0289));
+    // scaled: twice the character
+    assert_eq!((px(&s, 60, 40), px(&s, 62, 40), px(&s, 91, 55)), (rgb_pat(0, 0), rgb_pat(1, 0), rgb_pat(15, 7)));
+    // distorted: vertex A carries texel (0, 0)
+    assert_eq!(px(&s, 200, 10), rgb_pat(0, 0));
+    // line and polyline
+    assert_eq!((px(&s, 10, 60), px(&s, 100, 90)), (WHITE, WHITE));
+    assert_eq!((px(&s, 110, 60), px(&s, 150, 90), px(&s, 130, 75)), (GREEN, GREEN, BG));
+    // Gouraud: A neutral, B red +0Fh, D blue +0Fh
+    assert_eq!(px(&s, 10, 100), GREY);
+    assert_eq!(px(&s, 73, 100), (GREY & !31) | 31);
+    assert_eq!(px(&s, 10, 163), (GREY & !(31 << 10)) | 31 << 10);
+    // user clipping, inside mode
+    assert_eq!((px(&s, 200, 100), px(&s, 239, 139)), (BLUE, BLUE));
+    assert_eq!((px(&s, 199, 100), px(&s, 240, 139), px(&s, 180, 80)), (BG, BG, BG));
+
+    if let Ok(dir) = std::env::var("PEACH_VDP1_PNG") {
+        let (w, h) = (320usize, 224usize);
+        let mut rgba = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let c = px(&s, x, y);
+                let o = 4 * (y * w + x);
+                let (r, g, b) = if c & 0x8000 != 0 {
+                    let e = |v: u16| ((v & 31) << 3 | (v & 31) >> 2) as u8;
+                    (e(c), e(c >> 5), e(c >> 10))
+                } else {
+                    // a color bank code: shown as grey by its low byte
+                    let v = c as u8;
+                    (v, v, v)
+                };
+                rgba[o..o + 4].copy_from_slice(&[r, g, b, 255]);
+            }
+        }
+        peach_test::write_png(std::path::Path::new(&dir).join("vdp1test.png").as_path(), w as u32, h as u32, &rgba).unwrap();
+    }
+}

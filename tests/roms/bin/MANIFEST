@@ -14,6 +14,8 @@ c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
 571ca3fa4ad0157abf6f7b8c42a856d2fe8bf05d  tests/roms/scutest/irq.S
 26ad69cb22859b015e6d5b4fdb5c61014306b832  tests/roms/scutest/main.c
+b739ebf0b65324f68519df0515b66830836e8a7d  tests/roms/vdp1test/main.c
+23e6ce6ec337118f19726c69804392fd0505c397  tests/roms/vdp1test/vdp1.h
 2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
 94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
 76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
@@ -30,3 +32,5 @@ c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
 b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue
 046fbf5090d98b70660ae3dfe21559e96b9bae12  tests/roms/bin/scutest.bin
 1312893e81bb8691ea712af7e508d35a2c925417  tests/roms/bin/scutest.cue
+ec003af1d85f53cc6ffa8c518304382e1f5831d1  tests/roms/bin/vdp1test.bin
+c1c15fa3291c017f095e504a2fe4b03d732caa99  tests/roms/bin/vdp1test.cue

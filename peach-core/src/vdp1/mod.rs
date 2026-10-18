@@ -50,6 +50,8 @@ pub struct Vdp1 {
     pub draw_ends: Option<u64>,
     /// What the draw pass leaves for the draw-end: whether it fetched the end command.
     pub end_fetched: bool,
+    /// The system clip, user clip and local coordinates, which persist between drawings.
+    pub coords: draw::Regs,
 }
 
 impl Default for Vdp1 {
@@ -70,6 +72,7 @@ impl Default for Vdp1 {
             fcm_fct: 0,
             draw_ends: None,
             end_fetched: false,
+            coords: draw::Regs::default(),
         }
     }
 }
