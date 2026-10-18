@@ -98,3 +98,26 @@ fn sprites_sort_against_the_scroll_screens() {
     assert_eq!(px(&p, 120, 120), red, "just past A: cell (15, 15) is solid");
     assert_eq!(px(&p, 128, 120), back, "cell (16, 15) is transparent");
 }
+
+/// `rastertest`: a register change mid-field shows from the next line (lines are drawn at their
+/// own H-blank-in).
+#[test]
+fn a_mid_field_change_shows_from_the_next_line() {
+    let disc = peach_test::own_roms().join("rastertest.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    let p = s.picture();
+    let (blue, orange) = (c(0, 0, 24), c(31, 16, 0));
+    assert_eq!(px(&p, 10, 0), blue);
+    assert_eq!(px(&p, 10, 98), blue, "Timer 0 fires at the H-blank-in that ends line 98");
+    assert_eq!(px(&p, 10, 99), orange);
+    assert_eq!(px(&p, 300, 223), orange);
+}

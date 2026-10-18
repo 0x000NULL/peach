@@ -12,6 +12,8 @@ c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 7bd0c52ba3ae06f9edab4cc73129d5d08345b372  tests/roms/dsptest/main.c
 4ad0e04f52442e80cf49f0a2c011c7881e8c015b  tests/roms/dualcpu/main.c
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
+8c85141a9c7cc42d5412fd6bf17cfddc761d0a1b  tests/roms/rastertest/irq.S
+177bfe9697e35ea817945b7c821031227c55bd2d  tests/roms/rastertest/main.c
 571ca3fa4ad0157abf6f7b8c42a856d2fe8bf05d  tests/roms/scutest/irq.S
 26ad69cb22859b015e6d5b4fdb5c61014306b832  tests/roms/scutest/main.c
 b8cb80470624be1f056fda32a88099ab28a4eb2e  tests/roms/smpctest/main.c
@@ -34,6 +36,8 @@ c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
 0a8b80f70541bdb838ed2e72384663b930c143ae  tests/roms/bin/dualcpu.cue
 560969a165178eb7de97b7e7a288d2d6656ab4aa  tests/roms/bin/hello.bin
 b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue
+26918fd4029a8e13fea757e0f6366429f4c9b5a3  tests/roms/bin/rastertest.bin
+b5498e1193a3a704b1a120265e9f50e95b545b39  tests/roms/bin/rastertest.cue
 046fbf5090d98b70660ae3dfe21559e96b9bae12  tests/roms/bin/scutest.bin
 1312893e81bb8691ea712af7e508d35a2c925417  tests/roms/bin/scutest.cue
 5c8cfe3e1514568eafd19d52aca0466fd961fed0  tests/roms/bin/smpctest.bin

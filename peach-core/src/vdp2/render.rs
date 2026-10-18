@@ -491,22 +491,31 @@ pub fn render(v: &Vdp2, sprite: &SpriteLayer) -> Picture {
     let (width, _) = v.hres();
     let height = v.vres();
     let mut pic = Picture::black(width as u32, height);
+    let row = width as usize * 4;
+    for line in 0..height {
+        render_line(v, sprite, line, &mut pic.rgba[line as usize * row..(line as usize + 1) * row]);
+    }
+    pic
+}
+
+/// One line of the picture at the current register state, into `out` (RGBA, the display
+/// width). The machine calls this at each visible line's H-blank-in, so a line shows the
+/// registers and memories as they were when it was drawn.
+pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
+    let width = out.len() / 4;
+    let put = |out: &mut [u8], x: usize, rgb: [u8; 3]| out[x * 4..x * 4 + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
     let tvmd = v.reg16(reg::TVMD);
     if tvmd & 0x8000 == 0 {
         // display off: black, or the back screen with BDCLMD (p.16)
-        if tvmd & 0x100 != 0 {
-            for line in 0..height {
-                let rgb = back_color(v, line);
-                for x in 0..width as usize {
-                    put(&mut pic, x, line as usize, rgb);
-                }
-            }
+        let rgb = if tvmd & 0x100 != 0 { back_color(v, line) } else { [0, 0, 0] };
+        for x in 0..width {
+            put(out, x, rgb);
         }
-        return pic;
+        return;
     }
     let cram = Cram { cram: &v.cram, mode: v.reg16(reg::RAMCTL) >> 12 & 3 };
     let bgon = v.reg16(reg::BGON);
-    let mut screens: Vec<Screen> = Vec::new();
+    let mut screens: Vec<Screen> = Vec::with_capacity(4);
     let n0 = Screen::read(v, 0);
     let n1 = Screen::read(v, 1);
     // screens a deep NBG0/NBG1 leaves no VRAM time for (p.61)
@@ -521,31 +530,23 @@ pub fn render(v: &Vdp2, sprite: &SpriteLayer) -> Picture {
             screens.push(Screen::read(v, n));
         }
     }
-    for line in 0..height {
-        let back = back_color(v, line);
-        for x in 0..width as usize {
-            let mut top: Option<(Layer, Dot)> = sprite_dot(v, sprite, &cram, x, line as usize).map(|d| (Layer::Sprite, d));
-            // screens in equal-priority order: a later one wins only with a higher number
-            for s in &screens {
-                if let Some(d) = s.dot(v, &cram, x as u32, line)
-                    && top.is_none_or(|(_, t)| d.prio > t.prio)
-                {
-                    top = Some((Layer::Nbg(s.n), d));
-                }
+    let back = back_color(v, line);
+    for x in 0..width {
+        let mut top: Option<(Layer, Dot)> = sprite_dot(v, sprite, &cram, x, line as usize).map(|d| (Layer::Sprite, d));
+        // screens in equal-priority order: a later one wins only with a higher number
+        for s in &screens {
+            if let Some(d) = s.dot(v, &cram, x as u32, line)
+                && top.is_none_or(|(_, t)| d.prio > t.prio)
+            {
+                top = Some((Layer::Nbg(s.n), d));
             }
-            let (layer, rgb) = match top {
-                Some((l, d)) => (l, d.rgb),
-                None => (Layer::Back, back),
-            };
-            put(&mut pic, x, line as usize, color_offset(v, layer, rgb));
         }
+        let (layer, rgb) = match top {
+            Some((l, d)) => (l, d.rgb),
+            None => (Layer::Back, back),
+        };
+        put(out, x, color_offset(v, layer, rgb));
     }
-    pic
-}
-
-fn put(pic: &mut Picture, x: usize, y: usize, rgb: [u8; 3]) {
-    let i = (y * pic.width as usize + x) * 4;
-    pic.rgba[i..i + 3].copy_from_slice(&rgb);
 }
 
 #[cfg(test)]

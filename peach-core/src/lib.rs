@@ -17,8 +17,9 @@ pub mod vdp2;
 use bus::Bus;
 use sh2::{Sh2, Step};
 
-/// The picture the machine shows: width, height and RGBA8 rows. Until VDP2 exists (M2) it is
-/// the black 320 x 224 screen a Saturn shows with the display off.
+/// The picture the machine shows: width, height and RGBA8 rows, VDP2's last completed field
+/// (black 320 x 224 until the first V-blank-in).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
@@ -92,6 +93,10 @@ pub struct Saturn {
     pub log: Vec<String>,
     /// FNV-1a 64 over every step (CPU, PC, cycles) when enabled: the determinism check.
     pub trace: Option<u64>,
+    /// The field VDP2 is drawing, a line at each visible line's H-blank-in, and the last field
+    /// completed (shown from V-blank-in).
+    drawing: Picture,
+    shown: Picture,
 }
 
 impl Saturn {
@@ -113,6 +118,8 @@ impl Saturn {
             halted: [false; 2],
             log: Vec::new(),
             trace: None,
+            drawing: Picture::black(320, 224),
+            shown: Picture::black(320, 224),
         }
     }
 
@@ -314,6 +321,7 @@ impl Saturn {
             if !self.hblank_done {
                 self.hblank_done = true;
                 let lc = self.bus.vdp2.line_cycles;
+                self.draw_line();
                 let timer0 = self.bus.scu.hblank_in(t, lc);
                 self.scu_signal(scu::irq::HBLANK_IN, scu::factor::HBLANK_IN, t);
                 if timer0 {
@@ -327,7 +335,12 @@ impl Saturn {
                 self.line = 0;
                 self.bus.vdp2.field_start = t;
             }
+            if self.line == 0 {
+                self.start_field_picture();
+            }
             if self.line == self.bus.vdp2.vres() {
+                std::mem::swap(&mut self.shown, &mut self.drawing);
+                self.start_field_picture();
                 self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
             }
             if self.line + 1 == self.bus.vdp2.lines() {
@@ -478,9 +491,31 @@ impl Saturn {
 
     /// The displayed picture: VDP2's screens over its sprite layer, the displayed VDP1 framebuffer.
     pub fn picture(&self) -> Picture {
+        self.shown.clone()
+    }
+
+    /// A field picture at the display's current size (the size is taken at line 0; a mode
+    /// change within a field shows from the next).
+    fn start_field_picture(&mut self) {
+        let (w, _) = self.bus.vdp2.hres();
+        let h = self.bus.vdp2.vres();
+        if (self.drawing.width, self.drawing.height) != (w as u32, h) {
+            self.drawing = Picture::black(w as u32, h);
+        }
+    }
+
+    /// Renders the current line (if visible) from VDP2's registers and memories as they are now,
+    /// with the displayed VDP1 framebuffer as the sprite layer.
+    fn draw_line(&mut self) {
+        let line = self.line;
+        if line >= self.drawing.height {
+            return;
+        }
+        let row = self.drawing.width as usize * 4;
         let v1 = &self.bus.vdp1;
         let sprite = vdp2::render::SpriteLayer { fb: v1.display(), width: v1.fb_width(), eight_bit: v1.eight_bit() };
-        vdp2::render::render(&self.bus.vdp2, &sprite)
+        let out = &mut self.drawing.rgba[line as usize * row..(line as usize + 1) * row];
+        vdp2::render::render_line(&self.bus.vdp2, &sprite, line, out);
     }
 
     /// Our test programs' mailbox, if one was written.
