@@ -51,3 +51,5 @@ contact sheet (expected, not a regression):
 - **The color RAM address offset** taken from Figs 10.2/10.4 (the register page's byte
   formulas disagree for mode 2).
 - **The 16-bit sprite types' PR/CC/DC bit layout**, reconstructed from a garbled figure.
+- **Extended color calculation (ST-058 Table 12.2)**, garbled in our copy; read as written in
+  `vdp2/render.rs`.
