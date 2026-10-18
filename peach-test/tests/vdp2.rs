@@ -217,7 +217,8 @@ fn a_rotated_floor_and_line_scroll() {
 }
 
 /// `vdp2zoom`: NBG0 reduced to a quarter across its 2 x 4-plane map (NBG2 hidden), NBG1 with
-/// mosaic (see the program's header comment). No golden yet: pixels computed from the setup.
+/// mosaic (see the program's header comment). Pixels computed from the setup, and the golden
+/// (contact sheet approved 2026-10-18).
 #[test]
 fn quarter_reduction_and_mosaic() {
     let disc = peach_test::own_roms().join("vdp2zoom.cue");
@@ -255,6 +256,7 @@ fn quarter_reduction_and_mosaic() {
         }
     }
     assert!(checked > 20000);
+    golden(&p, "vdp2zoom", "d5278ebe716bb932");
 }
 
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
