@@ -97,6 +97,7 @@ fn sprites_sort_against_the_scroll_screens() {
     assert_eq!(px(&p, 308, 200), back);
     assert_eq!(px(&p, 120, 120), red, "just past A: cell (15, 15) is solid");
     assert_eq!(px(&p, 128, 120), back, "cell (16, 15) is transparent");
+    golden(&p, "spritetest", "b9e9957e0375b84a");
 }
 
 /// `vdp2fx`: a transparency window, a color calculation window and a blend (see the program's
@@ -130,6 +131,7 @@ fn windows_and_color_calculation() {
     assert_eq!(px(&p, 240, 0), red);
     assert_eq!(px(&p, 248, 8), red);
     assert_eq!(px(&p, 248, 0), green);
+    golden(&p, "vdp2fx", "db7fbdb878134dc7");
 }
 
 /// `rastertest`: a register change mid-field shows from the next line (lines are drawn at their
@@ -153,6 +155,7 @@ fn a_mid_field_change_shows_from_the_next_line() {
     assert_eq!(px(&p, 10, 98), blue, "Timer 0 fires at the H-blank-in that ends line 98");
     assert_eq!(px(&p, 10, 99), orange);
     assert_eq!(px(&p, 300, 223), orange);
+    golden(&p, "rastertest", "cb60785bfe0ac6ab");
 }
 
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
@@ -170,4 +173,10 @@ fn the_worker_draws_what_the_emulation_thread_draws() {
             assert!(threaded.picture() == here.picture(), "{name} frame {f}");
         }
     }
+}
+
+/// A pinned picture (contact sheets approved 2026-10-18).
+fn golden(p: &Picture, name: &str, want: &str) {
+    let hash = peach_test::frame_hash(p.width, p.height, &p.rgba);
+    assert_eq!(format!("{hash:016x}"), want, "{name}'s picture changed: new contact sheet");
 }
