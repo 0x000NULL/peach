@@ -53,3 +53,9 @@ contact sheet (expected, not a regression):
 - **The 16-bit sprite types' PR/CC/DC bit layout**, reconstructed from a garbled figure.
 - **Extended color calculation (ST-058 Table 12.2)**, garbled in our copy; read as written in
   `vdp2/render.rs`.
+
+## 68000 SingleStepTests
+
+The 68000 copied from Plum (M5 pulled forward) passes every case of the pinned set: 127000/127000
+by default (1000 a file), 317500/317500 with `PEACH_SST_FULL=1`, bus transactions included
+(`peach-test/tests/m68k_sst.rs`). Exclusions: none.

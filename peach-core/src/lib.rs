@@ -8,6 +8,7 @@
 pub mod bios;
 pub mod bus;
 pub mod disc;
+pub mod m68k;
 pub mod scu;
 pub mod sh2;
 pub mod smpc;
