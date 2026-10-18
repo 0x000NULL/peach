@@ -216,11 +216,52 @@ fn a_rotated_floor_and_line_scroll() {
     golden(&p, "rotatetest", "3c652d59136332bc");
 }
 
+/// `vdp2zoom`: NBG0 reduced to a quarter across its 2 x 4-plane map (NBG2 hidden), NBG1 with
+/// mosaic (see the program's header comment). No golden yet: pixels computed from the setup.
+#[test]
+fn quarter_reduction_and_mosaic() {
+    let disc = peach_test::own_roms().join("vdp2zoom.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    let p = s.picture();
+    if let Ok(dir) = std::env::var("PEACH_VDP2_PNG") {
+        peach_test::write_png(std::path::Path::new(&dir).join("vdp2zoom.png").as_path(), p.width, p.height, &p.rgba).unwrap();
+    }
+    assert_eq!((p.width, p.height), (320, 224));
+    let mut checked = 0;
+    for y in 0..224 {
+        for x in (0..320).step_by(3) {
+            let want = if x - x % 5 < 160 {
+                // NBG0: map dot 4x, cell column (4x / 8) & 7; map row 912 + y, page 0 above
+                // row 1024 (NBG0's planes) and page 1 below (NBG2's)
+                let k = ((4 * x / 8) & 7) as u8 + 1;
+                if 912 + y < 1024 { c(4 * k - 1, 0, 0) } else { c(0, 4 * k - 1, 0) }
+            } else {
+                // NBG1 through the mosaic: the area's top-left dot (5 across, 4 down)
+                let (mx, my) = (x - x % 5, y - y % 4);
+                let k = ((mx % 8 + my % 8) & 7) as u8 + 1;
+                c(31, 31, 4 * k - 1)
+            };
+            assert_eq!(px(&p, x, y), want, "({x}, {y})");
+            checked += 1;
+        }
+    }
+    assert!(checked > 20000);
+}
+
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
 /// field, including mid-field changes and the sprite layer.
 #[test]
 fn the_worker_draws_what_the_emulation_thread_draws() {
-    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx", "rotatetest"] {
+    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx", "rotatetest", "vdp2zoom"] {
         let disc = peach_test::own_roms().join(format!("{name}.cue"));
         let mut threaded = peach_test::open(&disc).unwrap();
         let mut here = peach_test::open(&disc).unwrap();

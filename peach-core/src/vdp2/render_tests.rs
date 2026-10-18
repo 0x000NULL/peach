@@ -28,7 +28,7 @@ fn no_sprite() -> Vec<u8> {
 
 fn draw(v: &Vdp2) -> Picture {
     let fb = no_sprite();
-    render(v, &SpriteLayer { fb: &fb, width: 512, eight_bit: false })
+    render(v, &SpriteLayer { fb: &fb, width: 512, eight_bit: false, rotated: false })
 }
 
 fn px(p: &Picture, x: usize, y: usize) -> [u8; 3] {
@@ -321,7 +321,7 @@ fn sprites_palette_types_rgb_and_priority() {
 }
 
 fn layer(fb: &[u8]) -> SpriteLayer<'_> {
-    SpriteLayer { fb, width: 512, eight_bit: false }
+    SpriteLayer { fb, width: 512, eight_bit: false, rotated: false }
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn eight_bit_sprites_share_bits() {
     let mut fb = vec![0u8; 1024 * 256];
     fb[2 * 1024 + 9] = 0x85;
     cram16(&mut v, 0x85, c15(7, 7, 7));
-    let p = render(&v, &SpriteLayer { fb: &fb, width: 1024, eight_bit: true });
+    let p = render(&v, &SpriteLayer { fb: &fb, width: 1024, eight_bit: true, rotated: false });
     assert_eq!(px(&p, 9, 2), wide(7, 7, 7));
 }
 
@@ -1238,4 +1238,157 @@ fn vertical_cell_scroll() {
         vram32(&mut v, 0x6_0000 + 4 * line, 40 << 16);
     }
     assert_eq!(px(&draw(&v), 20, 5), at(20, 46));
+}
+
+#[test]
+fn reduction_enables_hide_nbg2_and_nbg3() {
+    let mut v = vdp();
+    back(&mut v, c15(3, 3, 3));
+    // NBG2 and NBG3 alone, all-zero names, transparency code off: color 0 (red)
+    v.write(reg::BGON, 0x0C0C);
+    v.write(reg::PRINB, 0x0707);
+    v.write(reg::PNCN0 + 4, 0x8000);
+    v.write(reg::PNCN0 + 6, 0x8000);
+    cram16(&mut v, 0, c15(31, 0, 0));
+    let shown = |v: &Vdp2| px(&draw(v), 1, 1) == wide(31, 0, 0);
+    assert!(shown(&v));
+    // NBG0 reducible to 1/2 in 16 colors: nothing hidden (Table 5.2)
+    v.write(reg::ZMCTL, 0x0001);
+    assert!(shown(&v));
+    // NBG0 reducible to 1/4: NBG2 goes; NBG3 still shows
+    v.write(reg::ZMCTL, 0x0002);
+    v.write(reg::BGON, 0x0404);
+    assert!(!shown(&v));
+    v.write(reg::BGON, 0x0808);
+    assert!(shown(&v));
+    // NBG1 reducible to 1/2 in 256 colors: NBG3 goes
+    v.write(reg::ZMCTL, 0x0100);
+    v.write(reg::CHCTLA, 0x1000);
+    assert!(!shown(&v));
+    v.write(reg::CHCTLA, 0x0000);
+    assert!(shown(&v));
+    v.write(reg::ZMCTL, 0x0300);
+    assert!(!shown(&v));
+}
+
+#[test]
+fn quarter_reduction_maps_nbg2s_planes_below_nbg0s() {
+    let mut v = vdp();
+    back(&mut v, 0);
+    nbg0_cells(&mut v);
+    // page 0 (VRAM 0): character 200h, all color 1 (red); page 1 (2000h): character 201h,
+    // all color 2 (green); NBG0's planes on page 0, NBG2's on page 1
+    for i in 0..64 * 64 {
+        vram16(&mut v, 2 * i, 0x0200);
+        vram16(&mut v, 0x2000 + 2 * i, 0x0201);
+    }
+    v.vram[0x4000..0x4020].fill(0x11);
+    v.vram[0x4020..0x4040].fill(0x22);
+    cram16(&mut v, 1, c15(31, 0, 0));
+    cram16(&mut v, 2, c15(0, 31, 0));
+    v.write(reg::MPABN0 + 8, 0x0101);
+    v.write(reg::MPABN0 + 10, 0x0101);
+    // 1024 lines down: the 2x2-plane map has wrapped to plane A
+    v.write(reg::SCXIN0 + 4, 1024);
+    assert_eq!(px(&draw(&v), 0, 0), wide(31, 0, 0));
+    // with quarter-reduction the map is 2 x 4 planes: lines 1024-2047 are NBG2's planes
+    v.write(reg::ZMCTL, 0x0002);
+    assert_eq!(px(&draw(&v), 0, 0), wide(0, 31, 0));
+    v.write(reg::SCXIN0 + 4, 1023);
+    assert_eq!(px(&draw(&v), 0, 0), wide(31, 0, 0));
+    // and the reduction itself: a horizontal increment of 4 (3.8 bits) reads every fourth dot
+    v.write(reg::SCXIN0 + 8, 4);
+    assert_eq!(px(&draw(&v), 300, 0), wide(31, 0, 0));
+}
+
+/// NBG0 as a 512x256 RGB bitmap of `enc` dots at 20000h (map offset 1), increments 1.
+fn nbg0_coordinate_bitmap(v: &mut Vdp2) {
+    back(v, c15(0, 0, 31));
+    v.write(reg::BGON, 0x0001);
+    v.write(reg::CHCTLA, 0x0032);
+    v.write(reg::MPOFN, 0x0001);
+    v.write(reg::PRINA, 0x0003);
+    v.write(reg::SCXIN0 + 8, 1);
+    v.write(reg::SCXIN0 + 12, 1);
+    coordinate_bitmap(v);
+}
+
+#[test]
+fn mosaic_shows_each_areas_top_left_dot() {
+    let mut v = vdp();
+    nbg0_coordinate_bitmap(&mut v);
+    assert_eq!(px(&draw(&v), 7, 5), at(7, 5));
+    // 4 dots across, 3 lines down (MZSZH 3, MZSZV 2), NBG0's enable
+    v.write(reg::MZCTL, 0x2301);
+    let p = draw(&v);
+    for (x, y) in [(0, 0), (3, 2), (7, 5), (9, 13), (319, 223)] {
+        assert_eq!(px(&p, x, y), at((x - x % 4) as i64, (y - y % 3) as i64), "({x}, {y})");
+    }
+    // another screen's enable leaves NBG0 alone
+    v.write(reg::MZCTL, 0x2302);
+    assert_eq!(px(&draw(&v), 7, 5), at(7, 5));
+    // the vertical size counts the area's top line's scroll: with a vertical line scroll the
+    // whole area shows the top line's row
+    v.write(reg::MZCTL, 0xF001);
+    v.write(reg::SCXIN0 + 4, 10);
+    let p = draw(&v);
+    assert_eq!((px(&p, 0, 15), px(&p, 0, 31)), (at(0, 10), at(0, 26)));
+}
+
+#[test]
+fn rbg0_mosaic_is_horizontal_only() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    v.write(reg::MZCTL, 0x3410);
+    let p = draw(&v);
+    for (x, y) in [(0, 0), (4, 3), (12, 7), (318, 200)] {
+        assert_eq!(px(&p, x, y), at((x - x % 5) as i64, y as i64), "({x}, {y})");
+    }
+}
+
+#[test]
+fn rotated_sprite_framebuffer_read() {
+    let mut v = vdp();
+    back(&mut v, 0);
+    v.write(reg::RPTAU, 0x0003);
+    v.write(reg::RPTAL, 0x8000);
+    // parameter A: the line's left end (10 + V, 20), a dot moves (0, 1): the framebuffer read
+    // at (10 + V, 20 + H) (p.159). RGB sprite dots with SPCLMD, priority register 0 at 1
+    put_param(&mut v, PARAM_A, Rp { xst: 10.0, yst: 20.0, dxst: 1.0, dyst: 0.0, dx: 0.0, dy: 1.0, ..IDENTITY });
+    v.write(reg::SPCTL, 0x0020);
+    v.write(reg::PRISA, 0x0001);
+    let mut fb = vec![0u8; 512 * 256 * 2];
+    let mut put = |x: usize, y: usize, c: u16| fb[(y * 512 + x) * 2..(y * 512 + x) * 2 + 2].copy_from_slice(&(0x8000 | c).to_be_bytes());
+    put(15, 30, c15(31, 0, 0));
+    put(15, 255, c15(0, 31, 0));
+    put(30, 15, c15(0, 0, 31));
+    let rotated = |v: &Vdp2, fb: &[u8], r: bool| render(v, &SpriteLayer { fb, width: 512, eight_bit: false, rotated: r });
+    let p = rotated(&v, &fb, true);
+    assert_eq!(px(&p, 10, 5), wide(31, 0, 0));
+    assert_eq!(px(&p, 235, 5), wide(0, 31, 0), "the framebuffer's last line");
+    assert_eq!(px(&p, 236, 5), [0, 0, 0], "past it: transparent");
+    // unrotated, the same framebuffer reads straight
+    let p = rotated(&v, &fb, false);
+    assert_eq!((px(&p, 30, 15), px(&p, 15, 30)), (wide(0, 0, 31), wide(31, 0, 0)));
+    // the 9-bit fractions: a half-dot increment holds each position for two dots
+    put_param(&mut v, PARAM_A, Rp { xst: 10.0, yst: 20.0, dxst: 1.0, dyst: 0.0, dx: 0.0, dy: 0.5, ..IDENTITY });
+    let p = rotated(&v, &fb, true);
+    assert_eq!((px(&p, 20, 5), px(&p, 21, 5), px(&p, 22, 5)), (wide(31, 0, 0), wide(31, 0, 0), [0, 0, 0]));
+    // the line's left end keeps 10 integer bits and the sign: 2058 wraps to 10
+    put_param(&mut v, PARAM_A, Rp { xst: 2058.0, yst: 20.0, dxst: 1.0, dyst: 0.0, dx: 0.0, dy: 1.0, ..IDENTITY });
+    assert_eq!(px(&rotated(&v, &fb, true), 10, 5), wide(31, 0, 0));
+}
+
+#[test]
+fn fb_rotation_fields() {
+    let mut v = vdp();
+    v.write(reg::RPTAU, 0x0003);
+    v.write(reg::RPTAL, 0x8000);
+    put_param(&mut v, PARAM_A, Rp { xst: 1.5, yst: -2.25, dxst: 0.5, dyst: 0.25, dx: 3.0, dy: -1.0, ..IDENTITY });
+    let r = FbRotation::read(&v, 4);
+    // 9 fractional bits; the increments wrap in 12 bits (+3 is the most a 2-bit integer holds)
+    // x = 1.5 + 4 * 0.5 = 3.5, y = -2.25 + 4 * 0.25 = -1.25
+    assert_eq!(r, FbRotation { x: 1792, y: -640, dx: 1536, dy: -512 });
+    // (3.5 + 2 * 3, -1.25 - 2) floored
+    assert_eq!(r.at(2), (9, -4));
 }

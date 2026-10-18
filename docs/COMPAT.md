@@ -19,6 +19,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | vdp2fx | vdp2fx.cue | PASS: color calculation (a half red / half green blend), window W0 (no blend inside), W1 (no blend in dots 240-319); pixels checked golden `db7fbdb878134dc7` (approved 2026-10-18) | `vdp2.rs` |
 | rotatetest | rotatetest.cue | PASS: RBG0 as a 30-degree turned checkerboard floor in perspective (per-line 2-word coefficients, lines 0-55 transparent by the coefficient MSB) over NBG0's line-scrolled stripes; over 1000 RBG0 dots checked against §6.1 computed from the setup, NBG0 dots against the line scroll table; golden `3c652d59136332bc` (approved 2026-10-18) | `vdp2.rs` |
 | sndtest | sndtest.cue | PASS: the 68000 (SNDON) checks the SCSP's DMA both ways and with the gate, its end interrupt, the per-sample interrupt and timer A at level 5, then plays nine sections, each announced by a sound request (MCIPD bit 5, SCU vector 46h): 9 requests in order; the same text and audio sample for sample under both schedules; 440 Hz and 220 Hz within 2%, the pan's silent sides, FM's partials, the silence after (docs/SCSP.md). Audio golden pending the listening pass | `sound.rs` |
+| vdp2zoom | vdp2zoom.cue | PASS: NBG0 reduced to a quarter (ZMCTL N0ZMQT, increment 4), its 2 x 4-plane map showing NBG0's planes above line 112 and NBG2's below (Fig 4.16); NBG2 on but hidden (Table 5.2); NBG1 through a 5 x 4 mosaic; over 23,000 dots checked against the setup; no golden yet (contact sheet pending) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)
@@ -71,7 +72,10 @@ contact sheet (expected, not a regression):
   (exact unless a title rewrites the table mid-frame or relies on RPRCTL's latch).
 - **The rotation parameters' fixed-point formats**, our reading of ST-058 Fig 6.2 (sign bits,
   fraction widths, the low 6 bits ignored; CLEAN-ROOM "Choices").
-- **Quarter-reduction (ZMCTL 1/4) is not done**: ST-058 Fig 4.16 is illegible in our copy.
+- **Quarter-reduction's map** (ST-058 Fig 4.16): read as NBG0 (NBG1) taking NBG2's (NBG3's)
+  map registers as its lower two plane rows (CLEAN-ROOM "Choices").
+- **Mosaic's area origin** (the display's top-left) and **the sprite framebuffer's rotated
+  read** (parameter A's start and increments at 9 fractional bits, p.159).
 
 ## 68000 SingleStepTests
 

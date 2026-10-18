@@ -32,6 +32,8 @@ b739ebf0b65324f68519df0515b66830836e8a7d  tests/roms/vdp1test/main.c
 7d396b97bb8e942426ccaf3c993635c25dbe09fc  tests/roms/vdp2fx/main.c
 d6c1bc434d2bff17fead952ec65dfb048c04f291  tests/roms/vdp2test/main.c
 a4767cc3a47cdfbe69ff4ce02e33688b59be39f9  tests/roms/vdp2test/vdp2.h
+47cd61a78d8affa7e0255aeba2c1f85eb06f8f7f  tests/roms/vdp2zoom/main.c
+8bcbcb80de1a52bd092648e3204e57f3abc5dee9  tests/roms/vdp2zoom/zoom.h
 2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
 94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
 76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
@@ -64,3 +66,5 @@ c1c15fa3291c017f095e504a2fe4b03d732caa99  tests/roms/bin/vdp1test.cue
 c8378785f9df705dff33cb53e9d156d52c45e6f7  tests/roms/bin/vdp2fx.cue
 6a4fe8307323b056f67217339003405c37da1ac8  tests/roms/bin/vdp2test.bin
 1bb6ec3b85267d1b2047448182d76a7c7ddb02ee  tests/roms/bin/vdp2test.cue
+b8cb9941e73814e64c9f747e54c5e444766a875c  tests/roms/bin/vdp2zoom.bin
+703f72160be5bbee2202e035762e2336d20cd8b4  tests/roms/bin/vdp2zoom.cue

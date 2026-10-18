@@ -586,11 +586,11 @@ impl Saturn {
         let v1 = &self.bus.vdp1;
         if let Some(w) = &self.worker {
             let writes = self.bus.vdp2.log.as_mut().map(std::mem::take).unwrap_or_default();
-            w.line(writes, line, (self.drawing.width, self.drawing.height), v1.fb_width(), v1.eight_bit());
+            w.line(writes, line, (self.drawing.width, self.drawing.height), v1.fb_width(), v1.eight_bit(), v1.rotated());
             return;
         }
         let row = self.drawing.width as usize * 4;
-        let sprite = vdp2::render::SpriteLayer { fb: v1.display(), width: v1.fb_width(), eight_bit: v1.eight_bit() };
+        let sprite = vdp2::render::SpriteLayer { fb: v1.display(), width: v1.fb_width(), eight_bit: v1.eight_bit(), rotated: v1.rotated() };
         let out = &mut self.drawing.rgba[line as usize * row..(line as usize + 1) * row];
         vdp2::render::render_line(&self.bus.vdp2, &sprite, line, out);
     }

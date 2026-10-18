@@ -83,6 +83,12 @@ impl Vdp1 {
         self.tvmr & 1 != 0
     }
 
+    /// Rotation 16 or rotation 8 (TVM 01xb, Table 4.2): VDP2 reads the framebuffer rotated
+    /// (p.15). Rotated reads are only valid in these two modes.
+    pub fn rotated(&self) -> bool {
+        self.tvmr & 6 == 2
+    }
+
     /// The framebuffer's width in pixels (Table 4.2): 1024 at 8 bits (high resolution), else
     /// 512.
     pub fn fb_width(&self) -> usize {

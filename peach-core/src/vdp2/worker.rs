@@ -16,14 +16,15 @@ enum Msg {
     Writes(Vec<Write>),
     /// The displayed VDP1 framebuffer.
     Sprite(Box<[u8]>),
-    /// Draw `line` of a field of `width` x `height`, with the sprite layer `sprite_width` wide
-    /// and 8 or 16 bits a dot.
+    /// Draw `line` of a field of `width` x `height`, with the sprite layer `sprite_width` wide,
+    /// 8 or 16 bits a dot, read rotated or not.
     Line {
         line: u32,
         width: u32,
         height: u32,
         sprite_width: usize,
         eight_bit: bool,
+        rotated: bool,
     },
     /// Send the field back.
     EndField,
@@ -49,12 +50,12 @@ impl Worker {
                     match msg {
                         Msg::Writes(ws) => ws.iter().for_each(|w| mirror.apply(w)),
                         Msg::Sprite(fb) => sprite = fb,
-                        Msg::Line { line, width, height, sprite_width, eight_bit } => {
+                        Msg::Line { line, width, height, sprite_width, eight_bit, rotated } => {
                             if (field.width, field.height) != (width, height) {
                                 field = Picture::black(width, height);
                             }
                             let row = width as usize * 4;
-                            let layer = SpriteLayer { fb: &sprite, width: sprite_width, eight_bit };
+                            let layer = SpriteLayer { fb: &sprite, width: sprite_width, eight_bit, rotated };
                             render_line(&mirror, &layer, line, &mut field.rgba[line as usize * row..(line as usize + 1) * row]);
                         }
                         Msg::EndField => {
@@ -77,11 +78,11 @@ impl Worker {
     }
 
     /// Hands over the writes logged since the last line, then line `line` to draw.
-    pub fn line(&self, writes: Vec<Write>, line: u32, size: (u32, u32), sprite_width: usize, eight_bit: bool) {
+    pub fn line(&self, writes: Vec<Write>, line: u32, size: (u32, u32), sprite_width: usize, eight_bit: bool, rotated: bool) {
         if !writes.is_empty() {
             self.send(Msg::Writes(writes));
         }
-        self.send(Msg::Line { line, width: size.0, height: size.1, sprite_width, eight_bit });
+        self.send(Msg::Line { line, width: size.0, height: size.1, sprite_width, eight_bit, rotated });
     }
 
     /// The displayed VDP1 framebuffer changed (a frame change or an erase): the worker's copy.

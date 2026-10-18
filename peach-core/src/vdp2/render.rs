@@ -31,9 +31,12 @@
 //! NBG0's registers, and RBG0's priority, window, color calculation, color offset, line color,
 //! shadow and gradation bits.
 //!
-//! Not yet (later milestones): NBG0/NBG1's quarter-reduction map layout (Fig 4.16, p.85, is
-//! not legible in the copy at hand), RPRCTL's once-only parameter reads, the sprite
-//! framebuffer's rotation read (VDP1's rotation modes), mosaic, external input, interlace
+//! NBG0/NBG1's reduction enables (ZMCTL, p.129): the screens they leave no time for (Table 5.2,
+//! p.130) and the quarter-reduction map of Fig 4.16 (p.85). Mosaic (§4.11 pp.117-119). The
+//! sprite framebuffer's rotated read with rotation parameter A (p.159; VDP1 User's Manual
+//! Table 4.2, pp.15, 37).
+//!
+//! Not yet (later milestones): RPRCTL's once-only parameter reads, external input, interlace
 //! (window vertical coordinates are lines), VRAM cycle-pattern and rotation bank
 //! restrictions (every screen reads VRAM freely here), the 8 Mbit VRAM.
 //!
@@ -49,6 +52,9 @@ pub struct SpriteLayer<'a> {
     pub width: usize,
     /// 8 bits a pixel (else 16).
     pub eight_bit: bool,
+    /// VDP1 is in rotation 16 or rotation 8 (TVMR TVM 01xb): VDP2 reads the framebuffer through
+    /// rotation parameter A (p.159).
+    pub rotated: bool,
 }
 
 /// Register offsets (§16 register map, pp.297-310).
@@ -56,6 +62,7 @@ mod reg {
     pub const TVMD: usize = 0x00;
     pub const RAMCTL: usize = 0x0E;
     pub const BGON: usize = 0x20;
+    pub const MZCTL: usize = 0x22;
     pub const SFSEL: usize = 0x24;
     pub const SFCODE: usize = 0x26;
     pub const CHCTLA: usize = 0x28;
@@ -73,6 +80,7 @@ mod reg {
     pub const SCXIN0: usize = 0x70;
     pub const SCXIN1: usize = 0x80;
     pub const SCXN2: usize = 0x90;
+    pub const ZMCTL: usize = 0x98;
     pub const SCRCTL: usize = 0x9A;
     pub const VCSTAU: usize = 0x9C;
     /// LSTA0U/L; NBG1's LSTA1U/L at A4h.
@@ -271,9 +279,9 @@ fn decode_pattern_name(data: u32, two_word: bool, pncn: u16, wide: bool, sixteen
     }
 }
 
-/// A cell-format map's layout (§4.7 pp.79-92): `across` x `across` planes (2 for the normal
-/// screens, A-D; 4 for a rotation parameter's planes A-P, Fig 4.15 p.84), each of `plane`
-/// pages of 64x64 cells.
+/// A cell-format map's layout (§4.7 pp.79-92): `across` x `down` planes (2 x 2 for the normal
+/// screens, A-D; 4 x 4 for a rotation parameter's planes A-P, Fig 4.15 p.84; 2 x 4 for NBG0/NBG1
+/// with quarter-reduction, Fig 4.16 p.85), each of `plane` pages of 64x64 cells.
 #[derive(Clone, Copy)]
 struct Map {
     /// Plane size code (p.80).
@@ -283,13 +291,14 @@ struct Map {
     /// The planes' map registers, A first.
     maps: [u32; 16],
     across: u32,
+    down: u32,
 }
 
 impl Map {
     /// The map's size in dots (Tables 4.12-4.13, p.114).
     fn size(&self) -> (u32, u32) {
         let (pw, ph) = self.pages();
-        (self.across * pw * 512, self.across * ph * 512)
+        (self.across * pw * 512, self.down * ph * 512)
     }
 
     /// A plane's pages across and down; 10b is not allowed (p.80): taken as 2x2.
@@ -337,6 +346,8 @@ struct Screen {
     sccm: u16,
     /// Color calculation ratio (CCRNA/CCRNB/CCRR, p.243).
     ratio: u8,
+    /// The horizontal mosaic size in dots (1: none; §4.11 p.118).
+    mosaic: u32,
 }
 
 /// A screen's dot before its color: (dot code, palette, special priority bit, special color
@@ -381,18 +392,30 @@ impl Screen {
         let cram_offset = if n < 4 { v.reg16(reg::CRAOFA) >> (4 * n) & 7 } else { v.reg16(reg::CRAOFB) & 7 };
         let bmpn = if n < 4 { v.reg16(reg::BMPNA) >> (8 * n.min(1)) } else { v.reg16(reg::BMPNB) };
         let sfcode = v.reg16(reg::SFCODE);
+        // NBG0/NBG1 reducible to 1/4 (N0ZMQT bit 1, N1ZMQT bit 9; p.129)
+        let quarter = n < 2 && v.reg16(reg::ZMCTL) >> (8 * n + 1) & 1 != 0;
         let map = if n < 4 {
             Map {
                 plane: v.reg16(reg::PLSZ) >> (2 * n) & 3,
                 offset: (v.reg16(reg::MPOFN) >> (4 * n) & 7) as u32,
                 maps: {
-                    let ab = v.reg16(reg::MPABN0 + 4 * n);
-                    let cd = v.reg16(reg::MPABN0 + 4 * n + 2);
                     let mut m = [0; 16];
-                    m[..4].copy_from_slice(&[(ab & 0x3F) as u32, (ab >> 8 & 0x3F) as u32, (cd & 0x3F) as u32, (cd >> 8 & 0x3F) as u32]);
+                    let four = |k: usize| {
+                        let ab = v.reg16(reg::MPABN0 + 4 * k);
+                        let cd = v.reg16(reg::MPABN0 + 4 * k + 2);
+                        [(ab & 0x3F) as u32, (ab >> 8 & 0x3F) as u32, (cd & 0x3F) as u32, (cd >> 8 & 0x3F) as u32]
+                    };
+                    m[..4].copy_from_slice(&four(n));
+                    if quarter {
+                        // Choice: Fig 4.16 (p.85) draws NBG0's planes A-D over NBG2's (NBG1's over
+                        // NBG3's) as one map 2 planes across and 4 down; read as NBG2's (NBG3's)
+                        // map registers giving the lower two rows
+                        m[4..8].copy_from_slice(&four(n + 2));
+                    }
                     m
                 },
                 across: 2,
+                down: if quarter { 4 } else { 2 },
             }
         } else {
             // RBG0's maps are its rotation parameters' (Param::map)
@@ -420,6 +443,7 @@ impl Screen {
             bmp_cc: bmpn & 0x10 != 0,
             sccm: v.reg16(reg::SFCCMD) >> (2 * n) & 3,
             ratio: (v.reg16(reg::CCRNA + 2 * (n >> 1)) >> (8 * (n & 1)) & 0x1F) as u8,
+            mosaic: 1,
         }
     }
 
@@ -669,7 +693,14 @@ impl Param {
         for (i, m) in maps.iter_mut().enumerate() {
             *m = (v.reg16(reg::MPABRA + 0x10 * b + 2 * (i / 2)) >> (8 * (i & 1)) & 0x3F) as u32;
         }
-        Map { plane: v.reg16(reg::PLSZ) >> (8 + 4 * b) & 3, offset: (v.reg16(reg::MPOFR) >> (4 * b) & 7) as u32, maps, across: 4 }
+        Map { plane: v.reg16(reg::PLSZ) >> (8 + 4 * b) & 3, offset: (v.reg16(reg::MPOFR) >> (4 * b) & 7) as u32, maps, across: 4, down: 4 }
+    }
+
+    /// Rotation parameter `b`'s table address (p.159): RPTA18-7 * 100h + RPTA5-1 * 4 (RPTA6
+    /// ignored), B 80h on.
+    fn lead(v: &Vdp2, b: usize) -> u32 {
+        let raw = ((v.reg16(reg::RPTAU) & 7) as u32) << 16 | (v.reg16(reg::RPTAL) & 0xFFFE) as u32;
+        (raw << 1 & !0x80) + 0x80 * b as u32
     }
 
     /// Rotation parameter `b` on `line`, from its table in VRAM (Figs 6.2-6.4, pp.153-157).
@@ -677,9 +708,7 @@ impl Param {
     /// RPRCTL's once-only reads of Xst, Yst and KAst (p.158) need state that outlives a line
     /// and are not modelled.
     fn read(v: &Vdp2, b: usize, line: u32) -> Param {
-        // the table's lead (p.159): RPTA18-7 * 100h + RPTA5-1 * 4 (RPTA6 ignored), B 80h on
-        let raw = ((v.reg16(reg::RPTAU) & 7) as u32) << 16 | (v.reg16(reg::RPTAL) & 0xFFFE) as u32;
-        let lead = (raw << 1 & !0x80) + 0x80 * b as u32;
+        let lead = Param::lead(v, b);
         let word = |o: u32| read32(v, lead + o);
         // fixed-point fields: the fraction's top 10 bits at 15-6, the low 6 bits ignored
         let fixed = |o: u32, bits: u32| sext(word(o), bits) & !0x3F;
@@ -910,6 +939,14 @@ impl Surface {
 
     /// The dot at x and RBG0's line color screen data there (Rotation::sample).
     fn sample(&self, v: &Vdp2, cram: &Cram, x: u32, rotation_window: bool) -> (Option<Dot>, Option<u32>) {
+        // mosaic: every dot of an area shows its left column's (§4.11 p.117). Choice: the areas
+        // are counted from the display's left edge and top line, and the whole sample (the
+        // coefficient and line color data too) comes from that dot
+        let m = match self {
+            Surface::Normal(s) => s.mosaic,
+            Surface::Rotation(r) => r.screen.mosaic,
+        };
+        let x = x - x % m;
         match self {
             Surface::Normal(s) => (s.dot(v, cram, x), None),
             Surface::Rotation(r) => r.sample(v, cram, x, rotation_window),
@@ -974,10 +1011,61 @@ enum Shade {
     Itself,
 }
 
+/// The framebuffer's rotated read on one line (p.159): rotation parameter A's screen start
+/// (Xst, Yst) moved by the vertical increments (dXst, dYst) to the line's left end, then the
+/// horizontal increments (dX, dY) a dot; no zoom, viewpoint or coefficients. The left end is
+/// kept in 20 bits (sign, 10 integer, 9 fraction) and the increments in 12 (sign, 2 integer, 9
+/// fraction), the other bits discarded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FbRotation {
+    x: i64,
+    y: i64,
+    dx: i64,
+    dy: i64,
+}
+
+impl FbRotation {
+    fn read(v: &Vdp2, line: u32) -> FbRotation {
+        let lead = Param::lead(v, 0);
+        // the table's fixed-point words as Param::read takes them (16 fractional bits, the low 6
+        // ignored), cut to 9
+        let field = |o: u32, bits: u32| (sext(read32(v, lead + o), bits) & !0x3F) >> 7;
+        let wrap = |x: i64, bits: u32| sext(x as u32, bits);
+        let left = |st: u32, dst: u32| wrap(field(st, 29) + field(dst, 19) * line as i64, 20);
+        FbRotation { x: left(0x00, 0x0C), y: left(0x04, 0x10), dx: wrap(field(0x14, 19), 12), dy: wrap(field(0x18, 19), 12) }
+    }
+
+    /// The framebuffer position read for display dot `h` (the 9-bit fractions floored).
+    fn at(&self, h: u32) -> (i64, i64) {
+        ((self.x + self.dx * h as i64) >> 9, (self.y + self.dy * h as i64) >> 9)
+    }
+}
+
 /// The sprite dot at (x, line) (§9 pp.200-212) and its shade, and whether (x, line) is inside
-/// the sprite window (§8.4 pp.190-191).
-fn sprite_dot(v: &Vdp2, sprite: &SpriteLayer, cram: &Cram, x: usize, line: usize) -> (Option<(Dot, Shade)>, bool) {
+/// the sprite window (§8.4 pp.190-191). With `rot` the framebuffer is read rotated (p.159).
+fn sprite_dot(
+    v: &Vdp2,
+    sprite: &SpriteLayer,
+    cram: &Cram,
+    rot: Option<&FbRotation>,
+    x: usize,
+    line: usize,
+) -> (Option<(Dot, Shade)>, bool) {
     let spctl = v.reg16(reg::SPCTL);
+    let (x, line) = match rot {
+        None => (x, line),
+        Some(r) => {
+            // positions off the framebuffer (512 x 256, or 512 x 512 in rotation 8) are
+            // transparent (VDP1 User's Manual p.15)
+            let (fx, fy) = r.at(x as u32);
+            let bytes = if sprite.eight_bit { 1 } else { 2 };
+            let height = (sprite.fb.len() / (sprite.width * bytes)) as i64;
+            if !(0..sprite.width as i64).contains(&fx) || !(0..height).contains(&fy) {
+                return (None, false);
+            }
+            (fx as usize, fy as usize)
+        }
+    };
     let raw = if sprite.eight_bit {
         sprite.fb.get(line * sprite.width + x).map(|&b| b as u32)
     } else {
@@ -1194,28 +1282,61 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     }
     let cram = Cram { cram: &v.cram, mode: v.reg16(reg::RAMCTL) >> 12 & 3 };
     let bgon = v.reg16(reg::BGON);
+    let rot = sprite.rotated.then(|| FbRotation::read(v, line));
+    let rot = rot.as_ref();
+    // mosaic (§4.11 pp.117-119): sizes of 1-16 dots; vertical for NBG0-NBG3 only (the rotation
+    // screens take the horizontal size, p.119)
+    let mzctl = v.reg16(reg::MZCTL);
+    let (mosaic_h, mosaic_v) = ((mzctl >> 8 & 15) as u32 + 1, (mzctl >> 12) as u32 + 1);
+    let mosaic = |bit: usize| mzctl >> bit & 1 != 0;
     // in equal-priority order (Table 11.1): RBG0, then NBG0 or RBG1, NBG1-3
     let mut screens: Vec<Surface> = Vec::with_capacity(5);
     if bgon & 0x10 != 0 {
-        screens.push(Surface::Rotation(Box::new(Rotation::read(v, line, false))));
+        let mut r = Rotation::read(v, line, false);
+        if mosaic(4) {
+            r.screen.mosaic = mosaic_h;
+        }
+        screens.push(Surface::Rotation(Box::new(r)));
     }
     if bgon & 0x30 == 0x30 {
         // with RBG1 the normal scroll screens cannot be shown (p.49); Choice: R1ON without
         // R0ON (not allowed, p.49) shows nothing
-        screens.push(Surface::Rotation(Box::new(Rotation::read(v, line, true))));
+        let mut r = Rotation::read(v, line, true);
+        // RBG1 takes NBG0's enable (N0MZE "for NBG0 (or RBG1)", p.119)
+        if mosaic(0) {
+            r.screen.mosaic = mosaic_h;
+        }
+        screens.push(Surface::Rotation(Box::new(r)));
     } else {
         let n0 = Screen::read(v, 0, line);
         let n1 = Screen::read(v, 1, line);
-        // screens a deep NBG0/NBG1 leaves no VRAM time for (p.61)
+        // screens a deep NBG0/NBG1 leaves no VRAM time for (p.61), and those NBG0/NBG1's
+        // reduction enables take (Table 5.2, p.130): NBG2 (NBG3) when NBG0 (NBG1) is reducible
+        // to 1/4, or to 1/2 in 256 colors. Choice: whether NBG0 (NBG1) is on or not, as for
+        // p.61's limits; a deeper color count (not allowed with reduction, p.129) counts as 256
+        let zmctl = v.reg16(reg::ZMCTL);
+        let reduced = |n: usize, s: &Screen| {
+            let z = zmctl >> (8 * n) & 3;
+            z & 2 != 0 || (z == 1 && s.colors >= 1)
+        };
         let shown = |n: usize| match n {
             1 => n0.colors < 4,
-            2 => n0.colors < 2,
-            3 => n0.colors < 4 && !matches!(n1.colors, 2 | 3),
+            2 => n0.colors < 2 && !reduced(0, &n0),
+            3 => n0.colors < 4 && !matches!(n1.colors, 2 | 3) && !reduced(1, &n1),
             _ => true,
         };
         for n in 0..4 {
             if bgon >> n & 1 != 0 && shown(n) {
-                screens.push(Surface::Normal(Screen::read(v, n, line)));
+                let s = if mosaic(n) {
+                    // the area's top line's scroll; no vertical cell scroll (p.119)
+                    let mut s = Screen::read(v, n, line - line % mosaic_v);
+                    s.mosaic = mosaic_h;
+                    s.vcs = None;
+                    s
+                } else {
+                    Screen::read(v, n, line)
+                };
+                screens.push(Surface::Normal(s));
             }
         }
     }
@@ -1250,9 +1371,9 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         Some(g) => {
             let own: Vec<Option<[u8; 3]>> = (0..width)
                 .map(|x| match g {
-                    Layer::Sprite => sprite_dot(v, sprite, &cram, x, line as usize).0.map(|(d, _)| d.rgb),
+                    Layer::Sprite => sprite_dot(v, sprite, &cram, rot, x, line as usize).0.map(|(d, _)| d.rgb),
                     _ => screens.iter().find(|s| s.layer() == g).and_then(|s| {
-                        let sprite_window = sprite_dot(v, sprite, &cram, x, line as usize).1;
+                        let sprite_window = sprite_dot(v, sprite, &cram, rot, x, line as usize).1;
                         let rotation_window = window_active(wctl[WIN_ROTATION], &spans, x as i32, sprite_window);
                         s.sample(v, &cram, x as u32, rotation_window).0.map(|d| d.rgb)
                     }),
@@ -1270,7 +1391,7 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     };
     let extended = ccctl & 0x400 != 0 && normal && ccctl & 0x8000 == 0;
     for x in 0..width {
-        let (sp, sprite_window) = sprite_dot(v, sprite, &cram, x, line as usize);
+        let (sp, sprite_window) = sprite_dot(v, sprite, &cram, rot, x, line as usize);
         let xi = x as i32;
         // the layers present here, in equal-priority order; a screen's transparency window
         // makes it transparent in the window's active area (§8.5 p.192); Choice: the sprite's
