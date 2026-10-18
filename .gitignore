@@ -1,0 +1,31 @@
+/target/
+/tools/
+/traces/
+.env
+__pycache__/
+# Discs, cards and saves are never committed (PEACH_TESTS_DIR, PEACH_ROMS)
+*.cue
+*.bin
+*.chd
+*.iso
+*.m3u
+*.ccd
+*.img
+*.sub
+*.mds
+*.mdf
+*.zip
+*.7z
+*.bup
+*.state
+*.sav
+# Frames and dumps (contact sheets for review, never into git)
+*.png
+!docs/branding/**/*.png
+*.flac
+*.wav
+*.log
+
+# Our own test programs (MIT): built outputs are committed, the build tree is not
+!tests/roms/bin/**
+/tests/roms/build/
