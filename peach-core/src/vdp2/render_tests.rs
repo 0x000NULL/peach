@@ -130,19 +130,22 @@ fn nbg0_16_color_cells_with_palette_flip_and_scroll() {
 fn one_word_supplement_data_and_both_modes() {
     // 1x1, 16 colors, mode 0: palette 7-4 from bits 15-12, 6-4 from SPLT, character 14-10 from SCN
     let pn = decode_pattern_name(0xA_C05, false, 0x00A0 | 0x0003, false, true);
-    assert_eq!(pn, PatternName { character: 0x0C05, palette: 0x5A, vflip: true, hflip: true, pr: false });
+    assert_eq!(pn, PatternName { character: 0x0C05, palette: 0x5A, vflip: true, hflip: true, pr: false, cc: false });
     // mode 1: twelve character bits, no flips, SCN 4-2 on top
     let pn = decode_pattern_name(0xAC05, false, 0x4000 | 0x0014, false, true);
     assert_eq!((pn.character, pn.vflip, pn.hflip), (0x5C05, false, false));
     // 2x2, 256 colors, mode 0: bits 9-0 are character 11-2, SCN 1-0 the bottom
     let pn = decode_pattern_name(0x7003, false, 0x0203, true, false);
-    assert_eq!(pn, PatternName { character: 0x000F, palette: 0x70, vflip: false, hflip: false, pr: true });
+    assert_eq!(pn, PatternName { character: 0x000F, palette: 0x70, vflip: false, hflip: false, pr: true, cc: false });
     // 2x2 mode 1: bits 11-0 are 13-2, SCN bit 4 is 14
     let pn = decode_pattern_name(0x0FFF, false, 0x4000 | 0x0013, true, false);
     assert_eq!(pn.character, 0x7FFF);
     // two words: flips, PR, palette, fifteen character bits
     let pn = decode_pattern_name(0xE07F_7FFF, true, 0, false, false);
-    assert_eq!(pn, PatternName { character: 0x7FFF, palette: 0x7F, vflip: true, hflip: true, pr: true });
+    assert_eq!(pn, PatternName { character: 0x7FFF, palette: 0x7F, vflip: true, hflip: true, pr: true, cc: false });
+    // the special color calculation bit: bit 28, or the supplement data's bit 8
+    assert!(decode_pattern_name(0x1000_0000, true, 0, false, false).cc);
+    assert!(decode_pattern_name(0, false, 0x8100, false, true).cc);
 }
 
 #[test]
@@ -356,4 +359,357 @@ fn widths_follow_the_mode() {
     let p = draw(&v);
     assert_eq!((p.width, p.height), (704, 240));
     assert_eq!(p.rgba.len(), 704 * 240 * 4);
+}
+
+const RED: [u8; 3] = [248, 0, 0];
+const GREEN: [u8; 3] = [0, 248, 0];
+const BLUE: [u8; 3] = [0, 0, 248];
+
+/// NBG0 and NBG1 as 512x256 256-color bitmaps filling the screen: NBG0 (at 0) is color 1, red,
+/// at priority 2; NBG1 (at 40000h) color 2, green, at priority 1; the back screen blue.
+fn two_screens(v: &mut Vdp2) {
+    back(v, c15(0, 0, 31));
+    v.write(reg::BGON, 0x0003);
+    v.write(reg::CHCTLA, 0x1212);
+    v.write(reg::MPOFN, 0x0020);
+    v.write(reg::PRINA, 0x0102);
+    for b in [reg::SCXIN0, reg::SCXIN1] {
+        v.write(b + 8, 1);
+        v.write(b + 12, 1);
+    }
+    v.vram[..0x20000].fill(1);
+    v.vram[0x40000..0x60000].fill(2);
+    cram16(v, 1, c15(31, 0, 0));
+    cram16(v, 2, c15(0, 31, 0));
+}
+
+/// Window 0 (or 1) as a rectangle, in normal-mode register units (dots * 2).
+fn rect(v: &mut Vdp2, w: usize, x0: u16, y0: u16, x1: u16, y1: u16) {
+    for (i, r) in [x0 * 2, y0, x1 * 2, y1].into_iter().enumerate() {
+        v.write(reg::WPSX0 + 8 * w + 2 * i, r);
+    }
+}
+
+#[test]
+fn rectangle_windows_inside_outside_and_logic() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    rect(&mut v, 0, 10, 5, 19, 9);
+    rect(&mut v, 1, 15, 5, 29, 9);
+    // NBG0 transparent inside window 0: the borders are inside
+    v.write(reg::WCTLA, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 5), px(&p, 19, 9)), (GREEN, GREEN));
+    assert_eq!((px(&p, 9, 5), px(&p, 20, 5), px(&p, 10, 4), px(&p, 10, 10)), (RED, RED, RED, RED));
+    // outside
+    v.write(reg::WCTLA, 0x0003);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 5), px(&p, 9, 5), px(&p, 10, 10)), (RED, GREEN, GREEN));
+    // OR and AND of windows 0 and 1
+    v.write(reg::WCTLA, 0x000A);
+    let p = draw(&v);
+    assert_eq!((px(&p, 12, 6), px(&p, 25, 6), px(&p, 30, 6)), (GREEN, GREEN, RED));
+    v.write(reg::WCTLA, 0x008A);
+    let p = draw(&v);
+    assert_eq!((px(&p, 12, 6), px(&p, 17, 6), px(&p, 25, 6)), (RED, GREEN, RED));
+    // nothing enabled: OR is nowhere, AND everywhere (p.193)
+    v.write(reg::WCTLA, 0x0080);
+    assert_eq!(px(&draw(&v), 100, 100), GREEN);
+    v.write(reg::WCTLA, 0x0000);
+    assert_eq!(px(&draw(&v), 12, 6), RED);
+    // NBG1's control byte is the high byte; a start past the end leaves the window empty
+    v.write(reg::WCTLA, 0x0200);
+    v.write(reg::PRINA, 0x0201);
+    assert_eq!(px(&draw(&v), 12, 6), RED);
+    rect(&mut v, 0, 19, 5, 10, 9);
+    assert_eq!(px(&draw(&v), 12, 6), GREEN);
+}
+
+#[test]
+fn hi_res_window_units() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    // 640 dots: the registers are dots
+    v.write(reg::TVMD, 0x8002);
+    for (i, r) in [100, 0, 101, 0].into_iter().enumerate() {
+        v.write(reg::WPSX0 + 2 * i, r);
+    }
+    v.write(reg::WCTLA, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 99, 0), px(&p, 100, 0), px(&p, 101, 0), px(&p, 102, 0)), (RED, GREEN, GREEN, RED));
+    assert_eq!(window_h(0x1FF, 6, false), 0x3FE);
+    assert_eq!(window_h(0x1FF, 6, true), 0x3FF);
+    assert_eq!(window_h(0x1FF, 4, false), 0x1FF);
+}
+
+#[test]
+fn line_window_table() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    // the vertical range from the rectangle (lines 5-6), the span per line from the table at
+    // 60000h (LWTA = 30000h)
+    rect(&mut v, 0, 0, 5, 0, 6);
+    v.write(reg::LWTA0U, 0x8003);
+    v.write(reg::LWTA0U + 2, 0x0000);
+    vram16(&mut v, 0x60000 + 5 * 4, 30 * 2);
+    vram16(&mut v, 0x60000 + 5 * 4 + 2, 39 * 2);
+    vram16(&mut v, 0x60000 + 6 * 4, 50 * 2);
+    vram16(&mut v, 0x60000 + 6 * 4 + 2, 50 * 2);
+    vram16(&mut v, 0x60000 + 7 * 4 + 2, 300 * 2);
+    v.write(reg::WCTLA, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 29, 5), px(&p, 30, 5), px(&p, 39, 5), px(&p, 40, 5)), (RED, GREEN, GREEN, RED));
+    assert_eq!((px(&p, 49, 6), px(&p, 50, 6), px(&p, 51, 6)), (RED, GREEN, RED));
+    assert_eq!(px(&p, 100, 7), RED, "outside the vertical range");
+}
+
+/// A 16-bit sprite dot.
+fn sprite_at(fb: &mut [u8], x: usize, y: usize, d: u16) {
+    fb[(y * 512 + x) * 2..(y * 512 + x) * 2 + 2].copy_from_slice(&d.to_be_bytes());
+}
+
+#[test]
+fn sprite_window() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    let mut fb = no_sprite();
+    // type 2 with SPWINEN: bit 15 is the window bit; nothing else set marks the window only
+    v.write(reg::SPCTL, 0x0012);
+    v.write(reg::PRISA, 0x0500);
+    cram16(&mut v, 5, c15(31, 31, 0));
+    sprite_at(&mut fb, 3, 3, 0x8000);
+    sprite_at(&mut fb, 5, 3, 0x8000 | 0x4000 | 5);
+    v.write(reg::WCTLA, 0x0020);
+    let p = render(&v, &layer(&fb));
+    assert_eq!((px(&p, 3, 3), px(&p, 4, 3), px(&p, 5, 3)), (GREEN, RED, wide(31, 31, 0)));
+    // the sprite's own transparency window (WCTLC high byte)
+    v.write(reg::WCTLC, 0x2000);
+    assert_eq!(px(&render(&v, &layer(&fb)), 5, 3), GREEN);
+    // outside the sprite window
+    v.write(reg::WCTLC, 0x0000);
+    v.write(reg::WCTLA, 0x0030);
+    let p = render(&v, &layer(&fb));
+    assert_eq!((px(&p, 3, 3), px(&p, 4, 3)), (RED, GREEN));
+}
+
+#[test]
+fn color_calculation_ratio_add_and_ratio_source() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    // NBG0 over NBG1 at NBG0's ratio 15: half each
+    v.write(reg::CCCTL, 0x0001);
+    v.write(reg::CCRNA, 0x000F);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+    // ratio 0: top 31/32, second 1/32
+    v.write(reg::CCRNA, 0x1F00);
+    assert_eq!(px(&draw(&v), 0, 0), [240, 7, 0]);
+    // CCRTMD: the second image's ratio (NBG1's 31: top 0/32)
+    v.write(reg::CCCTL, 0x0201);
+    assert_eq!(px(&draw(&v), 0, 0), GREEN);
+    // add mode, clamped
+    v.write(reg::CCCTL, 0x0101);
+    cram16(&mut v, 2, c15(20, 31, 0));
+    assert_eq!(px(&draw(&v), 0, 0), [255, 248, 0]);
+    // only the top image's enable counts
+    v.write(reg::CCCTL, 0x0102);
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+    // over the back screen when NBG1 is off
+    v.write(reg::CCCTL, 0x0101);
+    v.write(reg::BGON, 0x0001);
+    assert_eq!(px(&draw(&v), 0, 0), [248, 0, 248]);
+}
+
+#[test]
+fn color_calculation_window() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::CCCTL, 0x0001);
+    v.write(reg::CCRNA, 0x000F);
+    rect(&mut v, 0, 10, 0, 19, 0);
+    // WCTLD's high byte: no calculation in the active area
+    v.write(reg::WCTLD, 0x0200);
+    let p = draw(&v);
+    assert_eq!((px(&p, 9, 0), px(&p, 10, 0)), ([124, 124, 0], RED));
+}
+
+#[test]
+fn special_color_calculation_modes() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::CCCTL, 0x0001);
+    v.write(reg::CCRNA, 0x000F);
+    // mode 1 on a bitmap: BMPNA's BMCC bit
+    v.write(reg::SFCCMD, 0x0001);
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+    v.write(reg::BMPNA, 0x0010);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+    // mode 3: the color RAM color's MSB
+    v.write(reg::SFCCMD, 0x0003);
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+    cram16(&mut v, 1, 0x8000 | c15(31, 0, 0));
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+    // mode 2: the CC bit and the special function code for the dot's code (code 1: bit 0)
+    v.write(reg::SFCCMD, 0x0002);
+    v.write(reg::SFCODE, 0x0001);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+    v.write(reg::SFCODE, 0x0002);
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+}
+
+#[test]
+fn sprite_color_calculation_conditions_and_ratios() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::BGON, 0x0002);
+    let mut fb = no_sprite();
+    // type 0: priority bits 15-14 (1: register 1 = 5), ratio bits 13-11 (1: register 1)
+    sprite_at(&mut fb, 1, 1, 0x4000 | 0x0800 | 1);
+    v.write(reg::PRISA, 0x0500);
+    v.write(reg::CCRSA, 0x0F00);
+    v.write(reg::CCCTL, 0x0040);
+    let at = |v: &Vdp2| px(&render(v, &layer(&fb)), 1, 1);
+    let half = [124, 124, 0];
+    v.write(reg::SPCTL, 0x0400);
+    assert_eq!(at(&v), RED, "5 <= 4 fails");
+    v.write(reg::SPCTL, 0x0500);
+    assert_eq!(at(&v), half, "5 <= 5");
+    v.write(reg::SPCTL, 0x1500);
+    assert_eq!(at(&v), half, "5 == 5");
+    v.write(reg::SPCTL, 0x1400);
+    assert_eq!(at(&v), RED, "5 == 4 fails");
+    v.write(reg::SPCTL, 0x2400);
+    assert_eq!(at(&v), half, "5 >= 4");
+    v.write(reg::SPCTL, 0x3000);
+    assert_eq!(at(&v), RED, "color MSB 0");
+    cram16(&mut v, 1, 0x8000 | c15(31, 0, 0));
+    assert_eq!(at(&v), half, "color MSB 1");
+    // ratio bits 0: ratio register 0
+    sprite_at(&mut fb, 1, 1, 0x4000 | 1);
+    assert_eq!(px(&render(&v, &layer(&fb)), 1, 1), [240, 7, 0]);
+    // an RGB dot with SPCCCS 3 always calculates, at ratio register 0
+    v.write(reg::SPCTL, 0x3020);
+    v.write(reg::PRISA, 0x0005);
+    sprite_at(&mut fb, 1, 1, 0x8000 | c15(31, 0, 0));
+    assert_eq!(px(&render(&v, &layer(&fb)), 1, 1), [240, 7, 0]);
+}
+
+#[test]
+fn line_color_screen_insert() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::CCCTL, 0x0001);
+    v.write(reg::CCRNA, 0x000F);
+    // one line color for the screen: color RAM 3, the table at 61000h (LCTA = 30800h)
+    v.write(reg::LCTAU, 0x0003);
+    v.write(reg::LCTAL, 0x0800);
+    vram16(&mut v, 0x61000, 3);
+    cram16(&mut v, 3, c15(31, 31, 31));
+    v.write(reg::LNCLEN, 0x0001);
+    assert_eq!(px(&draw(&v), 0, 0), [248, 124, 124]);
+    // per line
+    v.write(reg::LCTAU, 0x8003);
+    vram16(&mut v, 0x61000 + 2 * 7, 4);
+    cram16(&mut v, 4, c15(0, 0, 31));
+    assert_eq!(px(&draw(&v), 0, 7), [124, 0, 124]);
+    // only when the top image's bit is set
+    v.write(reg::LNCLEN, 0x0002);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+}
+
+#[test]
+fn extended_color_calculation() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::CCRNA, 0x000F);
+    // NBG0 over (NBG1 + back) / 2, NBG1's enable set
+    v.write(reg::CCCTL, 0x0403);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 62, 62]);
+    // NBG1's enable off: NBG1 alone
+    v.write(reg::CCCTL, 0x0401);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+    // not in hi-res
+    v.write(reg::CCCTL, 0x0403);
+    v.write(reg::TVMD, 0x8002);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+}
+
+#[test]
+fn color_ram_mode_limits_outside_normal_mode() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::TVMD, 0x8002);
+    v.write(reg::CCCTL, 0x0001);
+    v.write(reg::CCRNA, 0x000F);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0], "mode 0");
+    // mode 1 with a palette-format second image: no calculation (Table 12.1)
+    v.write(reg::RAMCTL, 0x1000);
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+    // the same in normal mode
+    v.write(reg::TVMD, 0x8000);
+    assert_eq!(px(&draw(&v), 0, 0), [124, 124, 0]);
+}
+
+#[test]
+fn gradation_shades_the_second_image() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    // NBG0's dot 10 on every line is color 4 (half red)
+    cram16(&mut v, 4, c15(16, 0, 0));
+    for y in 0..256 {
+        v.vram[y * 512 + 10] = 4;
+    }
+    // gradation on NBG0 (BOKN 2), NBG0's ratio 31: the second image (NBG0 shaded) alone
+    v.write(reg::CCCTL, 0xA001);
+    v.write(reg::CCRNA, 0x001F);
+    let p = draw(&v);
+    let red = |x| px(&p, x, 0)[0];
+    assert_eq!((red(9), red(10), red(11), red(12), red(13)), (248, 188, 218, 218, 248));
+    // color RAM mode 1: no gradation, plain calculation with NBG1
+    v.write(reg::RAMCTL, 0x1000);
+    assert_eq!(px(&draw(&v), 10, 0), GREEN);
+}
+
+#[test]
+fn normal_shadow() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::BGON, 0x0002);
+    let mut fb = no_sprite();
+    // type 0: dot color 7FEh is a shadow; priority register 1 = 5
+    sprite_at(&mut fb, 1, 1, 0x4000 | 0x7FE);
+    v.write(reg::PRISA, 0x0500);
+    let at = |v: &Vdp2, fb: &[u8]| px(&render(v, &layer(fb)), 1, 1);
+    assert_eq!(at(&v, &fb), GREEN, "NBG1's SDEN off");
+    v.write(reg::SDCTL, 0x0002);
+    assert_eq!(at(&v, &fb), [0, 124, 0]);
+    // the back screen's bit
+    v.write(reg::BGON, 0x0000);
+    assert_eq!(at(&v, &fb), BLUE);
+    v.write(reg::SDCTL, 0x0020);
+    assert_eq!(at(&v, &fb), [0, 0, 124]);
+    // a screen above the shadow: no shadow
+    v.write(reg::BGON, 0x0002);
+    v.write(reg::SDCTL, 0x0002);
+    v.write(reg::PRINA, 0x0600);
+    assert_eq!(at(&v, &fb), GREEN);
+}
+
+#[test]
+fn msb_shadow() {
+    let mut v = vdp();
+    two_screens(&mut v);
+    v.write(reg::BGON, 0x0002);
+    let mut fb = no_sprite();
+    // type 2: priority bit 14, bit 15 the MSB shadow bit
+    v.write(reg::SPCTL, 0x0002);
+    v.write(reg::PRISA, 0x0706);
+    v.write(reg::SDCTL, 0x0002);
+    // a sprite shadow: the sprite halved
+    sprite_at(&mut fb, 1, 1, 0x8000 | 0x4000 | 1);
+    // a transparent shadow (MSB alone): transparent without TPSDSL, a shadow with it
+    sprite_at(&mut fb, 2, 1, 0x8000);
+    let p = render(&v, &layer(&fb));
+    assert_eq!((px(&p, 1, 1), px(&p, 2, 1)), ([124, 0, 0], GREEN));
+    v.write(reg::SDCTL, 0x0102);
+    assert_eq!(px(&render(&v, &layer(&fb)), 2, 1), [0, 124, 0]);
 }

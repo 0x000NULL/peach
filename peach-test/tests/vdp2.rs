@@ -99,6 +99,39 @@ fn sprites_sort_against_the_scroll_screens() {
     assert_eq!(px(&p, 128, 120), back, "cell (16, 15) is transparent");
 }
 
+/// `vdp2fx`: a transparency window, a color calculation window and a blend (see the program's
+/// header comment). No golden yet: pixels only.
+#[test]
+fn windows_and_color_calculation() {
+    let disc = peach_test::own_roms().join("vdp2fx.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    let p = s.picture();
+    let (red, green) = (c(31, 0, 0), c(0, 31, 0));
+    // red over green at ratio 15: (31 - 15) / 32 of each (p.238)
+    let blend = [124, 124, 0];
+    assert_eq!(px(&p, 0, 0), blend, "a solid NBG0 cell, blended");
+    assert_eq!(px(&p, 8, 0), green, "a transparent NBG0 cell");
+    assert_eq!(px(&p, 224, 0), blend);
+    // W0 (dots 80-239, lines 56-167) makes NBG0 transparent inside, borders included
+    assert_eq!(px(&p, 88, 56), green, "cell (11, 7) is solid, but inside W0");
+    assert_eq!(px(&p, 80, 64), green, "cell (10, 8): the left border");
+    assert_eq!(px(&p, 72, 72), blend, "cell (9, 9): just outside");
+    assert_eq!(px(&p, 88, 168), blend, "cell (11, 21): below W0");
+    // W1 (dots 240-319) turns color calculation off: NBG0's red alone
+    assert_eq!(px(&p, 240, 0), red);
+    assert_eq!(px(&p, 248, 8), red);
+    assert_eq!(px(&p, 248, 0), green);
+}
+
 /// `rastertest`: a register change mid-field shows from the next line (lines are drawn at their
 /// own H-blank-in).
 #[test]
@@ -126,7 +159,7 @@ fn a_mid_field_change_shows_from_the_next_line() {
 /// field, including mid-field changes and the sprite layer.
 #[test]
 fn the_worker_draws_what_the_emulation_thread_draws() {
-    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test"] {
+    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx"] {
         let disc = peach_test::own_roms().join(format!("{name}.cue"));
         let mut threaded = peach_test::open(&disc).unwrap();
         let mut here = peach_test::open(&disc).unwrap();

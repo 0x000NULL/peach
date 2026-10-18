@@ -16,6 +16,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | spritetest | spritetest.cue | PASS: VDP1 polygons composited by VDP2 (sprite type 0, PRISA, SPCLMD RGB dots) against NBG0's checkerboard: priority 5 over it, priority 2 only through transparent cells, 0000h erase is no sprite; 10 picture pixels checked (golden pending a contact sheet) | `vdp2.rs` |
 | smpctest | smpctest.cue | PASS: INTBACK status then peripherals, each announced by the SMPC interrupt status; continue by toggling CONT brings the port block (a pad held by the test comes back 0-when-pressed, SR C0h); break ends it with no block | `smpc.rs` |
 | rastertest | rastertest.cue | PASS: the back screen changed by the Timer 0 interrupt (T0C = 100) shows from line 99 on and V-blank-out's change from line 0: lines are drawn at their own H-blank-in | `vdp2.rs` |
+| vdp2fx | vdp2fx.cue | PASS: color calculation (a half red / half green blend), window W0 (no blend inside), W1 (no blend in dots 240-319); pixels checked (golden pending a contact sheet) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)
