@@ -17,6 +17,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | smpctest | smpctest.cue | PASS: INTBACK status then peripherals, each announced by the SMPC interrupt status; continue by toggling CONT brings the port block (a pad held by the test comes back 0-when-pressed, SR C0h); break ends it with no block | `smpc.rs` |
 | rastertest | rastertest.cue | PASS: the back screen changed by the Timer 0 interrupt (T0C = 100) shows from line 99 on and V-blank-out's change from line 0: lines are drawn at their own H-blank-in; golden `cb60785bfe0ac6ab` (approved 2026-10-18) | `vdp2.rs` |
 | vdp2fx | vdp2fx.cue | PASS: color calculation (a half red / half green blend), window W0 (no blend inside), W1 (no blend in dots 240-319); pixels checked golden `db7fbdb878134dc7` (approved 2026-10-18) | `vdp2.rs` |
+| rotatetest | rotatetest.cue | PASS: RBG0 as a 30-degree turned checkerboard floor in perspective (per-line 2-word coefficients, lines 0-55 transparent by the coefficient MSB) over NBG0's line-scrolled stripes; over 1000 RBG0 dots checked against §6.1 computed from the setup, NBG0 dots against the line scroll table; no golden yet (contact sheet pending) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)

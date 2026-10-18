@@ -20,13 +20,22 @@
 //! registers, extended color calculation, gradation, the color RAM limits outside normal mode
 //! (§12 pp.234-247, §9.2 pp.204-207); the line color screen inserted as the second image
 //! (§7.1 pp.172-174, §11.3 pp.230-231); normal shadow, MSB shadow (sprite and transparent
-//! shadow) (§14 pp.256-260).
+//! shadow) (§14 pp.256-260). NBG0/NBG1's line scroll (horizontal and vertical scroll and line
+//! zoom from the table, 1-8 line intervals) and vertical cell scroll (§5.3 pp.131-141). The
+//! rotation scroll screens RBG0 and RBG1 (Chapter 6 pp.144-170, §4 pp.79-116): the rotation
+//! parameter tables and the §6.1 coordinate computation, rotation parameters A and B and RPMD's
+//! four modes (coefficient MSB and rotation parameter window switching), coefficient tables
+//! in VRAM or color RAM (1 and 2 words, every coefficient data mode, per line or per dot, the
+//! transparent MSB, line color screen data), planes A-P with the rotation map registers,
+//! plane sizes and map offsets, cell and bitmap formats, the screen-over processes, RBG1 on
+//! NBG0's registers, and RBG0's priority, window, color calculation, color offset, line color,
+//! shadow and gradation bits.
 //!
-//! Not yet (later milestones): RBG0/RBG1 rotation (and so the rotation parameter window and
-//! RBG0's window, color calculation, shadow and gradation bits), line and vertical cell scroll,
-//! NBG0/NBG1's quarter-reduction map layout, mosaic, external input, interlace (window
-//! vertical coordinates are lines), VRAM cycle-pattern restrictions (every screen reads VRAM
-//! freely here), the 8 Mbit VRAM.
+//! Not yet (later milestones): NBG0/NBG1's quarter-reduction map layout (Fig 4.16, p.85, is
+//! not legible in the copy at hand), RPRCTL's once-only parameter reads, the sprite
+//! framebuffer's rotation read (VDP1's rotation modes), mosaic, external input, interlace
+//! (window vertical coordinates are lines), VRAM cycle-pattern and rotation bank
+//! restrictions (every screen reads VRAM freely here), the 8 Mbit VRAM.
 //!
 //! Choices where the manual is ambiguous are marked "Choice" and listed in CLEAN-ROOM.
 
@@ -52,17 +61,33 @@ mod reg {
     pub const CHCTLA: usize = 0x28;
     pub const CHCTLB: usize = 0x2A;
     pub const BMPNA: usize = 0x2C;
+    pub const BMPNB: usize = 0x2E;
+    /// PNCN0-PNCN3 and PNCR (RBG0) at 30h + 2n.
     pub const PNCN0: usize = 0x30;
     pub const PLSZ: usize = 0x3A;
     pub const MPOFN: usize = 0x3C;
+    pub const MPOFR: usize = 0x3E;
     pub const MPABN0: usize = 0x40;
+    /// MPABRA-MPOPRA; rotation parameter B's at 60h.
+    pub const MPABRA: usize = 0x50;
     pub const SCXIN0: usize = 0x70;
     pub const SCXIN1: usize = 0x80;
     pub const SCXN2: usize = 0x90;
+    pub const SCRCTL: usize = 0x9A;
+    pub const VCSTAU: usize = 0x9C;
+    /// LSTA0U/L; NBG1's LSTA1U/L at A4h.
+    pub const LSTA0U: usize = 0xA0;
     pub const LCTAU: usize = 0xA8;
     pub const LCTAL: usize = 0xAA;
     pub const BKTAU: usize = 0xAC;
     pub const BKTAL: usize = 0xAE;
+    pub const RPMD: usize = 0xB0;
+    pub const KTCTL: usize = 0xB4;
+    pub const KTAOF: usize = 0xB6;
+    /// OVPNRA; OVPNRB at BAh.
+    pub const OVPNRA: usize = 0xB8;
+    pub const RPTAU: usize = 0xBC;
+    pub const RPTAL: usize = 0xBE;
     pub const WPSX0: usize = 0xC0;
     pub const WCTLA: usize = 0xD0;
     #[cfg(test)]
@@ -81,6 +106,7 @@ mod reg {
     pub const PRISA: usize = 0xF0;
     pub const PRINA: usize = 0xF8;
     pub const PRINB: usize = 0xFA;
+    pub const PRIR: usize = 0xFC;
     pub const CCRSA: usize = 0x100;
     pub const CCRNA: usize = 0x108;
     pub const CCRLB: usize = 0x10E;
@@ -90,10 +116,12 @@ mod reg {
 }
 
 /// The layers in equal-priority order, highest first (Table 11.1, p.225), and their bit in
-/// CLOFEN/CLOFSL (p.251-252).
+/// CLOFEN/CLOFSL (p.251-252). RBG1 is `Nbg(0)`: it takes NBG0's place and every NBG0 bit
+/// (the "NBG0 (or RBG1)" bits, pp.280-288).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Layer {
     Sprite,
+    Rbg0,
     Nbg(usize),
     Back,
     /// The line color screen (only ever a second image, §11.3).
@@ -103,6 +131,7 @@ enum Layer {
 impl Layer {
     fn offset_bit(self) -> u32 {
         match self {
+            Layer::Rbg0 => 4,
             Layer::Nbg(n) => n as u32,
             Layer::Back => 5,
             Layer::Sprite => 6,
@@ -242,26 +271,58 @@ fn decode_pattern_name(data: u32, two_word: bool, pncn: u16, wide: bool, sixteen
     }
 }
 
-/// One normal scroll screen's settings, read from the registers.
+/// A cell-format map's layout (§4.7 pp.79-92): `across` x `across` planes (2 for the normal
+/// screens, A-D; 4 for a rotation parameter's planes A-P, Fig 4.15 p.84), each of `plane`
+/// pages of 64x64 cells.
+#[derive(Clone, Copy)]
+struct Map {
+    /// Plane size code (p.80).
+    plane: u16,
+    /// The map offset (p.86): on top of the map registers, or the bitmap's boundary.
+    offset: u32,
+    /// The planes' map registers, A first.
+    maps: [u32; 16],
+    across: u32,
+}
+
+impl Map {
+    /// The map's size in dots (Tables 4.12-4.13, p.114).
+    fn size(&self) -> (u32, u32) {
+        let (pw, ph) = self.pages();
+        (self.across * pw * 512, self.across * ph * 512)
+    }
+
+    /// A plane's pages across and down; 10b is not allowed (p.80): taken as 2x2.
+    fn pages(&self) -> (u32, u32) {
+        match self.plane {
+            0 => (1, 1),
+            1 => (2, 1),
+            _ => (2, 2),
+        }
+    }
+}
+
+/// A scroll screen's settings, read from the registers: NBG0-NBG3 (`n` 0-3) or RBG0 (`n` 4,
+/// its own registers: CHCTLB's R0 bits, PNCR, BMPNB, PRIR, CCRR, CRAOFB, the RBG0 bits of
+/// BGON, SFSEL, SFPRMD, SFCCMD). RBG1 is read as NBG0 (p.285).
 struct Screen {
     n: usize,
     /// Color-count code (Table 4.1).
     colors: u16,
     bitmap: bool,
-    /// Bitmap size code (p.62) or, for cells, 2x2-cell characters.
+    /// Bitmap size code (p.62; RBG0: R0BMSZ, so 512 dots wide) or, for cells, 2x2-cell
+    /// characters.
     bitmap_size: u16,
     wide: bool,
     pncn: u16,
-    /// Plane size code (p.80).
-    plane: u16,
-    map_offset: u32,
-    /// The four planes' map registers (A, B, C, D).
-    maps: [u32; 4],
-    /// Scroll and increment, 8 fractional bits.
+    map: Map,
+    /// This line's horizontal scroll, horizontal increment and vertical coordinate before the
+    /// vertical cell scroll, all with 8 fractional bits (§5.1-5.3).
     sx: u32,
-    sy: u32,
     ix: u32,
-    iy: u32,
+    sy: u32,
+    /// The vertical cell scroll table: (lead address, bytes a cell column) (§5.3 p.134).
+    vcs: Option<(u32, u32)>,
     transparent_code: bool,
     prio: u8,
     /// Special priority mode (p.229).
@@ -270,11 +331,11 @@ struct Screen {
     cram_offset: u32,
     bmp_palette: u32,
     bmp_pr: bool,
-    /// The bitmap's special color calculation bit (BMPNA, p.111).
+    /// The bitmap's special color calculation bit (BMPNA/BMPNB, p.111).
     bmp_cc: bool,
     /// Special color calculation mode (SFCCMD, p.247).
     sccm: u16,
-    /// Color calculation ratio (CCRNA/CCRNB, p.243).
+    /// Color calculation ratio (CCRNA/CCRNB/CCRR, p.243).
     ratio: u8,
 }
 
@@ -282,32 +343,61 @@ struct Screen {
 /// calculation bit).
 type Code = (u32, u32, bool, bool);
 
+/// An 11.8 scroll value or a 3.8 increment from a register pair or a table's two words (Fig 5.4,
+/// Fig 5.7: integer in the first word, fraction in bits 15-8 of the second).
+fn fixed8(w: u32, int_mask: u32) -> u32 {
+    (w >> 16 & int_mask) << 8 | (w >> 8 & 0xFF)
+}
+
 impl Screen {
-    fn read(v: &Vdp2, n: usize) -> Screen {
+    /// Screen `n`'s settings on `line`.
+    fn read(v: &Vdp2, n: usize, line: u32) -> Screen {
         let chctla = v.reg16(reg::CHCTLA);
         let chctlb = v.reg16(reg::CHCTLB);
         let (colors, bitmap, bitmap_size, wide) = match n {
             0 => (chctla >> 4 & 7, chctla & 2 != 0, chctla >> 2 & 3, chctla & 1 != 0),
             1 => (chctla >> 12 & 3, chctla & 0x200 != 0, chctla >> 10 & 3, chctla & 0x100 != 0),
             2 => (chctlb >> 1 & 1, false, 0, chctlb & 1 != 0),
-            _ => (chctlb >> 5 & 1, false, 0, chctlb & 0x10 != 0),
+            3 => (chctlb >> 5 & 1, false, 0, chctlb & 0x10 != 0),
+            // RBG0: R0CHCN, R0BMEN, R0BMSZ, R0CHSZ (pp.59-66)
+            _ => (chctlb >> 12 & 7, chctlb & 0x200 != 0, chctlb >> 10 & 1, chctlb & 0x100 != 0),
         };
-        let (sx, sy, ix, iy) = match n {
-            0 | 1 => {
-                let b = if n == 0 { reg::SCXIN0 } else { reg::SCXIN1 };
-                let fixed = |i: usize, int_mask: u16| ((v.reg16(b + i) & int_mask) as u32) << 8 | (v.reg16(b + i + 2) >> 8) as u32;
-                (fixed(0, 0x7FF), fixed(4, 0x7FF), fixed(8, 7), fixed(12, 7))
-            }
+        let (sx, ix, sy, vcs) = match n {
+            0 | 1 => Screen::scroll(v, n, line),
             // NBG2/NBG3: integer scroll, increments fixed at 1 (p.128)
-            _ => {
+            2 | 3 => {
                 let b = reg::SCXN2 + 4 * (n - 2);
-                (((v.reg16(b) & 0x7FF) as u32) << 8, ((v.reg16(b + 2) & 0x7FF) as u32) << 8, 0x100, 0x100)
+                let sy = ((v.reg16(b + 2) & 0x7FF) as u32) << 8;
+                (((v.reg16(b) & 0x7FF) as u32) << 8, 0x100, sy + (line << 8), None)
             }
+            // RBG0's coordinates come from its rotation parameters
+            _ => (0, 0x100, line << 8, None),
         };
-        let prin = v.reg16(if n < 2 { reg::PRINA } else { reg::PRINB });
-        let craofa = v.reg16(reg::CRAOFA);
-        let bmpna = v.reg16(reg::BMPNA) >> (8 * n.min(1)) as u16;
+        let prin = v.reg16(match n {
+            0 | 1 => reg::PRINA,
+            2 | 3 => reg::PRINB,
+            _ => reg::PRIR,
+        });
+        let cram_offset = if n < 4 { v.reg16(reg::CRAOFA) >> (4 * n) & 7 } else { v.reg16(reg::CRAOFB) & 7 };
+        let bmpn = if n < 4 { v.reg16(reg::BMPNA) >> (8 * n.min(1)) } else { v.reg16(reg::BMPNB) };
         let sfcode = v.reg16(reg::SFCODE);
+        let map = if n < 4 {
+            Map {
+                plane: v.reg16(reg::PLSZ) >> (2 * n) & 3,
+                offset: (v.reg16(reg::MPOFN) >> (4 * n) & 7) as u32,
+                maps: {
+                    let ab = v.reg16(reg::MPABN0 + 4 * n);
+                    let cd = v.reg16(reg::MPABN0 + 4 * n + 2);
+                    let mut m = [0; 16];
+                    m[..4].copy_from_slice(&[(ab & 0x3F) as u32, (ab >> 8 & 0x3F) as u32, (cd & 0x3F) as u32, (cd >> 8 & 0x3F) as u32]);
+                    m
+                },
+                across: 2,
+            }
+        } else {
+            // RBG0's maps are its rotation parameters' (Param::map)
+            Param::map(v, 0)
+        };
         Screen {
             n,
             colors,
@@ -315,40 +405,99 @@ impl Screen {
             bitmap_size,
             wide,
             pncn: v.reg16(reg::PNCN0 + 2 * n),
-            plane: v.reg16(reg::PLSZ) >> (2 * n) & 3,
-            map_offset: (v.reg16(reg::MPOFN) >> (4 * n) & 7) as u32,
-            maps: {
-                let ab = v.reg16(reg::MPABN0 + 4 * n);
-                let cd = v.reg16(reg::MPABN0 + 4 * n + 2);
-                [(ab & 0x3F) as u32, (ab >> 8 & 0x3F) as u32, (cd & 0x3F) as u32, (cd >> 8 & 0x3F) as u32]
-            },
+            map,
             sx,
-            sy,
             ix,
-            iy,
+            sy,
+            vcs,
             transparent_code: v.reg16(reg::BGON) & (0x100 << n) == 0,
             prio: (prin >> (8 * (n & 1)) & 7) as u8,
             sprm: v.reg16(reg::SFPRMD) >> (2 * n) & 3,
             sfcode: if v.reg16(reg::SFSEL) >> n & 1 != 0 { (sfcode >> 8) as u8 } else { sfcode as u8 },
-            cram_offset: (craofa >> (4 * n) & 7) as u32,
-            bmp_palette: (bmpna & 7) as u32,
-            bmp_pr: bmpna & 0x20 != 0,
-            bmp_cc: bmpna & 0x10 != 0,
+            cram_offset: cram_offset as u32,
+            bmp_palette: (bmpn & 7) as u32,
+            bmp_pr: bmpn & 0x20 != 0,
+            bmp_cc: bmpn & 0x10 != 0,
             sccm: v.reg16(reg::SFCCMD) >> (2 * n) & 3,
             ratio: (v.reg16(reg::CCRNA + 2 * (n >> 1)) >> (8 * (n & 1)) & 0x1F) as u8,
         }
+    }
+
+    /// NBG0/NBG1's scroll on `line` (§5.1-5.3 pp.122-141): the scroll and increment registers,
+    /// with SCRCTL's line scroll table (horizontal scroll, vertical scroll, horizontal
+    /// increment, in that order and only those enabled, one entry each 1, 2, 4 or 8 lines,
+    /// pp.131-133, p.137) and vertical cell scroll table. Returns (horizontal scroll,
+    /// horizontal increment, vertical coordinate, vertical cell scroll table).
+    fn scroll(v: &Vdp2, n: usize, line: u32) -> (u32, u32, u32, Option<(u32, u32)>) {
+        let b = if n == 0 { reg::SCXIN0 } else { reg::SCXIN1 };
+        let pair = |i: usize, int_mask: u32| fixed8((v.reg16(b + i) as u32) << 16 | v.reg16(b + i + 2) as u32, int_mask);
+        let (mut sx, mut sy, mut ix, iy) = (pair(0, 0x7FF), pair(4, 0x7FF), pair(8, 7), pair(12, 7));
+        let scrctl = v.reg16(reg::SCRCTL);
+        let ctl = (scrctl >> (8 * n) & 0x3F) as u32;
+        // the vertical coordinate: increment * line counter + scroll (p.126)
+        let mut counter = line;
+        if ctl & 0xE != 0 {
+            // Choice: the interval is in the lines drawn (1, 2, 4, 8): interlace is not drawn
+            let shift = ctl >> 4 & 3;
+            let block = line >> shift;
+            let entry = 4 * (ctl >> 1 & 7).count_ones();
+            let lead = Screen::table_lead(v, reg::LSTA0U + 4 * n);
+            let mut a = lead + block * entry;
+            let mut next = |int_mask: u32| {
+                let w = read32(v, a);
+                a += 4;
+                fixed8(w, int_mask)
+            };
+            // the table holds values relative to the registers (p.131)
+            if ctl & 2 != 0 {
+                sx = sx.wrapping_add(next(0x7FF));
+            }
+            if ctl & 4 != 0 {
+                // Choice: the table's vertical scroll is the block's first line's coordinate;
+                // the lines after it add the vertical increment (Fig 5.5's note, p.133)
+                sy = sy.wrapping_add(next(0x7FF));
+                counter = line - (block << shift);
+            }
+            if ctl & 8 != 0 {
+                ix = next(7);
+            }
+        }
+        // the vertical cell scroll table, NBG0's and NBG1's entries alternating when both use
+        // it (Fig 5.8, p.136)
+        let vcs = (ctl & 1 != 0).then(|| {
+            let lead = Screen::table_lead(v, reg::VCSTAU);
+            if scrctl & 0x101 == 0x101 { (lead + 4 * n as u32, 8) } else { (lead, 4) }
+        });
+        (sx, ix, (iy * counter).wrapping_add(sy), vcs)
+    }
+
+    /// A table's lead address from an address register pair, bits 18-1 times 4 (pp.140-141).
+    fn table_lead(v: &Vdp2, u: usize) -> u32 {
+        (((v.reg16(u) & 7) as u32) << 16 | (v.reg16(u + 2) & 0xFFFE) as u32) << 1
     }
 
     fn rgb(&self) -> bool {
         self.colors >= 3
     }
 
-    /// The dot at display position (x, line), or None where transparent.
-    fn dot(&self, v: &Vdp2, cram: &Cram, x: u32, line: u32) -> Option<Dot> {
+    /// The dot at display position (x, this line), or None where transparent.
+    fn dot(&self, v: &Vdp2, cram: &Cram, x: u32) -> Option<Dot> {
         // display coordinate = increment * counter + scroll, the fraction discarded (p.126)
-        let dx = (self.ix * x + self.sx) >> 8;
-        let dy = (self.iy * line + self.sy) >> 8;
-        let (code, palette, pr, cc) = if self.bitmap { self.bitmap_code(v, dx, dy) } else { self.cell_code(v, dx, dy) };
+        let dx = (self.ix * x).wrapping_add(self.sx) >> 8;
+        let mut sy = self.sy;
+        if let Some((lead, stride)) = self.vcs {
+            // Choice: the cells are the display's 8-dot columns, counted from its left edge
+            // (p.134)
+            sy = sy.wrapping_add(fixed8(read32(v, lead + x / 8 * stride), 0x7FF));
+        }
+        let dy = sy >> 8;
+        let code = if self.bitmap { self.bitmap_code(v, self.map.offset, dx, dy) } else { self.cell_code(v, &self.map, dx, dy) };
+        self.color(cram, code)
+    }
+
+    /// A dot's color, priority and color calculation condition from its code, or None where
+    /// transparent.
+    fn color(&self, cram: &Cram, (code, palette, pr, cc): Code) -> Option<Dot> {
         // transparency codes (Table 4.3, p.58)
         let bits = dot_bits(self.colors);
         let transparent = match self.colors {
@@ -393,31 +542,30 @@ impl Screen {
         Some(Dot { rgb, prio, cc, ratio: self.ratio, rgb_format: self.rgb() })
     }
 
+    /// The bitmap's size in dots (p.62).
+    fn bitmap_dims(&self) -> (u32, u32) {
+        (if self.bitmap_size & 2 != 0 { 1024 } else { 512 }, if self.bitmap_size & 1 != 0 { 512 } else { 256 })
+    }
+
     /// A bitmap dot: (dot code, palette, special priority bit) (§4.9 pp.93-113). The bitmap is
     /// at the map offset * 20000h (p.86) and repeats past its size (p.114).
-    fn bitmap_code(&self, v: &Vdp2, x: u32, y: u32) -> Code {
-        let w = if self.bitmap_size & 2 != 0 { 1024 } else { 512 };
-        let h = if self.bitmap_size & 1 != 0 { 512 } else { 256 };
+    fn bitmap_code(&self, v: &Vdp2, offset: u32, x: u32, y: u32) -> Code {
+        let (w, h) = self.bitmap_dims();
         let (x, y) = (x % w, y % h);
         let bits = dot_bits(self.colors) as u32;
-        let base = self.map_offset * 0x2_0000;
+        let base = offset * 0x2_0000;
         let bit = (y * w + x) * bits;
         let code = fetch(v, base + bit / 8, bits, bit % 8);
         // the bitmap palette number register gives palette bits 6-4 (Fig 4.18, p.111)
         (code, self.bmp_palette << 4, self.bmp_pr, self.bmp_cc)
     }
 
-    /// A cell-format dot.
-    fn cell_code(&self, v: &Vdp2, x: u32, y: u32) -> Code {
-        let (pw, ph) = match self.plane {
-            0 => (1, 1),
-            1 => (2, 1),
-            // 10b is not allowed (p.80): taken as 2x2
-            _ => (2, 2),
-        };
-        // a page is 64x64 cells; a map 2x2 planes; the map repeats (Table 4.12, p.114)
-        let (x, y) = (x % (2 * pw * 512), y % (2 * ph * 512));
-        let plane = (y / (ph * 512)) * 2 + x / (pw * 512);
+    /// A cell-format dot at map position (x, y); the map repeats (Table 4.12, p.114).
+    fn cell_code(&self, v: &Vdp2, map: &Map, x: u32, y: u32) -> Code {
+        let (pw, ph) = map.pages();
+        let (mw, mh) = map.size();
+        let (x, y) = (x % mw, y % mh);
+        let plane = (y / (ph * 512)) * map.across + x / (pw * 512);
         let (px, py) = (x % (pw * 512), y % (ph * 512));
         let page = (py / 512) * pw + px / 512;
         let (cx, cy) = (px % 512 / 8, py % 512 / 8);
@@ -428,18 +576,19 @@ impl Screen {
         // the map register value (map offset on top, Fig 4.14) in page units, the plane's low
         // bits cleared for planes of 2 and 4 pages (Table 4.8, p.83); 4 Mbit of VRAM drops the
         // top bit (the address wraps in 512 KB)
-        let value = self.map_offset << 6 | self.maps[plane as usize];
+        let value = map.offset << 6 | map.maps[plane as usize];
         let value = value & (0x10_0000 / page_bytes - 1) & !(pw * ph - 1);
         let (col, row) = if self.wide { (cx / 2, cy / 2) } else { (cx, cy) };
         let addr = value * page_bytes + page * page_bytes + (row * chars_per_row + col) * pn_bytes;
         let data = if two_word { read32(v, addr) } else { read16(v, addr) as u32 };
         let name = decode_pattern_name(data, two_word, self.pncn, self.wide, self.colors == 0);
+        self.char_code(v, name, x, y)
+    }
+
+    /// The dot of a character at (x, y) in character space (only x and y mod 16 count).
+    fn char_code(&self, v: &Vdp2, name: PatternName, x: u32, y: u32) -> Code {
         // the cell within a 2x2 character, swapped by the flips (Fig 4.7, Fig 4.12)
-        let (mut sx, mut sy) = (cx & 1, cy & 1);
-        if !self.wide {
-            sx = 0;
-            sy = 0;
-        }
+        let (mut sx, mut sy) = if self.wide { ((x / 8) & 1, (y / 8) & 1) } else { (0, 0) };
         if name.hflip {
             sx ^= self.wide as u32;
         }
@@ -460,6 +609,311 @@ impl Screen {
         // character patterns sit on 20h boundaries (p.74)
         let addr = name.character * 0x20 + cell * cell_bytes + bit / 8;
         (fetch(v, addr, bits, bit % 8), name.palette, name.pr, name.cc)
+    }
+}
+
+/// Sign-extends the low `bits` bits.
+fn sext(x: u32, bits: u32) -> i64 {
+    ((x << (32 - bits)) as i32 >> (32 - bits)) as i64
+}
+
+/// A product of two values with 16 fractional bits. Choice: the manual gives no internal
+/// precision; products keep 16 fractional bits, rounded toward minus infinity.
+fn mul16(a: i64, b: i64) -> i64 {
+    (a * b) >> 16
+}
+
+/// One coefficient (§6.4 pp.163-170, Fig 6.7 p.165).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Coefficient {
+    /// The MSB: transparent dot, or in rotation parameter mode 2 parameter A's switch to B.
+    msb: bool,
+    /// The 24-bit data, sign-extended: 16 fractional bits as a scale coefficient (modes 0-2), 8
+    /// as Xp (mode 3). A 1-word coefficient is its 15 bits sign-extended by 3 and shifted up
+    /// by 6 (Fig 6.7's notes).
+    value: i64,
+    /// The 7-bit line color screen data (2-word coefficients only).
+    line_color: u32,
+}
+
+/// One rotation parameter set (A or B) on one line: the §6.1 terms computed from its table
+/// (pp.146-147), 16 fractional bits throughout, and its coefficient table, map and
+/// screen-over settings.
+struct Param {
+    xsp: i64,
+    ysp: i64,
+    xp: i64,
+    yp: i64,
+    dx: i64,
+    dy: i64,
+    kx: i64,
+    ky: i64,
+    /// The coefficient table address at H = 0 and its increment a dot, in table entries with
+    /// 16 fractional bits (p.152).
+    ka: i64,
+    dkax: i64,
+    /// KTCTL's byte for this set (p.168): KTE bit 0, KDBS bit 1, KMD bits 3-2, KLCE bit 4.
+    ktctl: u16,
+    /// KTAOF's offset bits (p.170).
+    ktaos: u32,
+    map: Map,
+    /// Screen-over process (p.81, p.115) and the screen-over pattern name (p.116).
+    over: u16,
+    over_pn: u16,
+}
+
+impl Param {
+    /// Rotation parameter `b` (0 = A, 1 = B): planes A-P, plane size and map offset.
+    fn map(v: &Vdp2, b: usize) -> Map {
+        let mut maps = [0; 16];
+        for (i, m) in maps.iter_mut().enumerate() {
+            *m = (v.reg16(reg::MPABRA + 0x10 * b + 2 * (i / 2)) >> (8 * (i & 1)) & 0x3F) as u32;
+        }
+        Map { plane: v.reg16(reg::PLSZ) >> (8 + 4 * b) & 3, offset: (v.reg16(reg::MPOFR) >> (4 * b) & 7) as u32, maps, across: 4 }
+    }
+
+    /// Rotation parameter `b` on `line`, from its table in VRAM (Figs 6.2-6.4, pp.153-157).
+    /// Choice: every line computes from the table as it is then, with Vcnt the display line;
+    /// RPRCTL's once-only reads of Xst, Yst and KAst (p.158) need state that outlives a line
+    /// and are not modelled.
+    fn read(v: &Vdp2, b: usize, line: u32) -> Param {
+        // the table's lead (p.159): RPTA18-7 * 100h + RPTA5-1 * 4 (RPTA6 ignored), B 80h on
+        let raw = ((v.reg16(reg::RPTAU) & 7) as u32) << 16 | (v.reg16(reg::RPTAL) & 0xFFFE) as u32;
+        let lead = (raw << 1 & !0x80) + 0x80 * b as u32;
+        let word = |o: u32| read32(v, lead + o);
+        // fixed-point fields: the fraction's top 10 bits at 15-6, the low 6 bits ignored
+        let fixed = |o: u32, bits: u32| sext(word(o), bits) & !0x3F;
+        // the viewpoint and center: a signed 13-bit integer in one word
+        let int = |o: u32| sext(read16(v, lead + o) as u32, 14) << 16;
+        let (xst, yst, zst) = (fixed(0x00, 29), fixed(0x04, 29), fixed(0x08, 29));
+        let (dxst, dyst) = (fixed(0x0C, 19), fixed(0x10, 19));
+        let (dx, dy) = (fixed(0x14, 19), fixed(0x18, 19));
+        let [a, bb, c, d, e, f]: [i64; 6] = std::array::from_fn(|i| fixed(0x1C + 4 * i as u32, 20));
+        let (px, py, pz) = (int(0x34), int(0x36), int(0x38));
+        let (cx, cy, cz) = (int(0x3C), int(0x3E), int(0x40));
+        let (mx, my) = (fixed(0x44, 30), fixed(0x48, 30));
+        let (kx, ky) = (sext(word(0x4C), 24), sext(word(0x50), 24));
+        let kast = (word(0x54) & !0x3F) as i64;
+        let (dkast, dkax) = (fixed(0x58, 26), fixed(0x5C, 26));
+        let vcnt = line as i64;
+        // the screen point at the line's start (p.146), then the §6.1 terms (p.147)
+        let (sx, sy) = (xst + dxst * vcnt, yst + dyst * vcnt);
+        let ktctl = v.reg16(reg::KTCTL) >> (8 * b) & 0x1F;
+        Param {
+            xsp: mul16(a, sx - px) + mul16(bb, sy - py) + mul16(c, zst - pz),
+            ysp: mul16(d, sx - px) + mul16(e, sy - py) + mul16(f, zst - pz),
+            xp: mul16(a, px - cx) + mul16(bb, py - cy) + mul16(c, pz - cz) + cx + mx,
+            yp: mul16(d, px - cx) + mul16(e, py - cy) + mul16(f, pz - cz) + cy + my,
+            dx: mul16(a, dx) + mul16(bb, dy),
+            dy: mul16(d, dx) + mul16(e, dy),
+            kx,
+            ky,
+            ka: kast + dkast * vcnt,
+            dkax,
+            ktctl,
+            ktaos: (v.reg16(reg::KTAOF) >> (8 * b) & 7) as u32,
+            map: Param::map(v, b),
+            over: v.reg16(reg::PLSZ) >> (10 + 4 * b) & 3,
+            over_pn: v.reg16(reg::OVPNRA + 2 * b),
+        }
+    }
+
+    fn coefficients(&self) -> bool {
+        self.ktctl & 1 != 0
+    }
+
+    /// Reads coefficients per dot (a nonzero horizontal address increment).
+    fn per_dot(&self) -> bool {
+        self.coefficients() && self.dkax != 0
+    }
+
+    /// The coefficient for dot `h` (p.152: KAst + dKAst * V + dKAx * H), or None without a
+    /// coefficient table. From VRAM at the offset register's bank (p.170) or, with CRKTE, from
+    /// color RAM's second half (p.163). Choice: in color RAM a 2-word address wraps in the
+    /// 800h bytes (only the integer part's low 10 bits count, p.163).
+    fn coefficient(&self, v: &Vdp2, h: u32) -> Option<Coefficient> {
+        if !self.coefficients() {
+            return None;
+        }
+        let one_word = self.ktctl & 2 != 0;
+        let index = ((self.ka + self.dkax * h as i64) >> 16) as u32 & 0xFFFF;
+        let size = if one_word { 2 } else { 4 };
+        let raw = if v.reg16(reg::RAMCTL) & 0x8000 != 0 {
+            let at = |o: u32| {
+                let i = 0x800 + (o & 0x7FF) as usize;
+                u16::from_be_bytes([v.cram[i], v.cram[i + 1]]) as u32
+            };
+            let i = index * size;
+            if one_word { at(i) } else { at(i) << 16 | at(i + 2) }
+        } else if one_word {
+            read16(v, (self.ktaos & 7) * 0x2_0000 + index * 2) as u32
+        } else {
+            read32(v, (self.ktaos & 3) * 0x4_0000 + index * 4)
+        };
+        Some(if one_word {
+            Coefficient { msb: raw & 0x8000 != 0, value: sext(raw & 0x7FFF, 15) << 6, line_color: 0 }
+        } else {
+            Coefficient { msb: raw & 0x8000_0000 != 0, value: sext(raw & 0xFF_FFFF, 24), line_color: raw >> 24 & 0x7F }
+        })
+    }
+
+    /// The map position of dot `h`, with the coefficient (if any) used per the coefficient data
+    /// mode (p.163, p.169): X = kx(Xsp + dX H) + Xp, Y = ky(Ysp + dY H) + Yp (p.147).
+    fn position(&self, h: u32, k: Option<Coefficient>) -> (i64, i64) {
+        let (mut kx, mut ky, mut xp) = (self.kx, self.ky, self.xp);
+        if let Some(k) = k {
+            match self.ktctl >> 2 & 3 {
+                0 => (kx, ky) = (k.value, k.value),
+                1 => kx = k.value,
+                2 => ky = k.value,
+                _ => xp = k.value << 8,
+            }
+        }
+        let h = h as i64;
+        ((mul16(kx, self.xsp + self.dx * h) + xp) >> 16, (mul16(ky, self.ysp + self.dy * h) + self.yp) >> 16)
+    }
+}
+
+/// A rotation scroll screen on one line (Chapter 6 pp.144-170): RBG0, which shows rotation
+/// parameter A, B or both (RPMD, p.162), or RBG1, which shows B with NBG0's registers.
+struct Rotation {
+    screen: Screen,
+    layer: Layer,
+    /// Its transparency window's control byte.
+    win: usize,
+    /// RPMD's mode (RBG1: always B).
+    mode: u16,
+    rbg1: bool,
+    params: [Param; 2],
+}
+
+impl Rotation {
+    fn read(v: &Vdp2, line: u32, rbg1: bool) -> Rotation {
+        let mut screen = Screen::read(v, if rbg1 { 0 } else { 4 }, line);
+        if rbg1 {
+            // RBG1 is cell format only (p.285)
+            screen.bitmap = false;
+        }
+        Rotation {
+            screen,
+            layer: if rbg1 { Layer::Nbg(0) } else { Layer::Rbg0 },
+            win: if rbg1 { 0 } else { 4 },
+            mode: if rbg1 { 1 } else { v.reg16(reg::RPMD) & 3 },
+            rbg1,
+            params: [Param::read(v, 0, line), Param::read(v, 1, line)],
+        }
+    }
+
+    /// The dot at x, or None where transparent, and the 7-bit line color screen data from the
+    /// coefficients there (p.164), if any. `in_window`: x is in the rotation parameter window's
+    /// active area.
+    fn sample(&self, v: &Vdp2, cram: &Cram, x: u32, in_window: bool) -> (Option<Dot>, Option<u32>) {
+        let [a, b] = &self.params;
+        // which parameter shows this dot (pp.160-162), and its coefficient
+        let (sel, k) = match self.mode {
+            0 => (0, a.coefficient(v, x)),
+            1 => (1, b.coefficient(v, x)),
+            2 => match a.coefficient(v, x) {
+                // A's MSB switches to B; B's coefficients are then read per line when A's are
+                // read per dot (p.162)
+                Some(ka) if ka.msb => (1, b.coefficient(v, if a.per_dot() { 0 } else { x })),
+                ka => (0, ka),
+            },
+            _ => {
+                if in_window {
+                    (1, b.coefficient(v, x))
+                } else {
+                    (0, a.coefficient(v, x))
+                }
+            }
+        };
+        // the line color screen data (p.164): A's table in modes 0 and 2 and beside RBG1, B's in
+        // mode 1, the shown parameter's in mode 3; 2-word coefficients with KLCE only (p.168).
+        // RBG1 gives none of its own.
+        let lc_param = if self.mode == 2 { 0 } else { sel };
+        let lc = if self.rbg1 {
+            None
+        } else {
+            let p = &self.params[lc_param];
+            let lk = if lc_param == sel { k } else { p.coefficient(v, x) };
+            lk.filter(|_| p.ktctl & 0x12 == 0x10).map(|k| k.line_color)
+        };
+        // an MSB of 1 makes the dot transparent (Table 6.4, p.167): in mode 2, A's never gets
+        // here with its MSB set
+        if k.is_some_and(|k| k.msb) {
+            return (None, lc);
+        }
+        let p = &self.params[sel];
+        let (px, py) = p.position(x, k);
+        let dot = self.code(v, p, px, py).and_then(|c| self.screen.color(cram, c));
+        (dot, lc)
+    }
+
+    /// The dot code at map position (x, y) through the screen-over process (p.81, p.115).
+    fn code(&self, v: &Vdp2, p: &Param, x: i64, y: i64) -> Option<Code> {
+        let s = &self.screen;
+        let (w, h) = if s.bitmap { s.bitmap_dims() } else { p.map.size() };
+        let inside = |w: u32, h: u32| (0..w as i64).contains(&x) && (0..h as i64).contains(&y);
+        match p.over {
+            // the area repeats
+            0 => {}
+            // the screen-over pattern name's character repeats: a 1-word pattern name with the
+            // pattern name control register's supplement data (p.115). Choice: with a bitmap
+            // (not allowed, p.81) the area repeats
+            1 if !s.bitmap => {
+                if !inside(w, h) {
+                    let name = decode_pattern_name(p.over_pn as u32, false, s.pncn, s.wide, s.colors == 0);
+                    return Some(s.char_code(v, name, x.rem_euclid(16) as u32, y.rem_euclid(16) as u32));
+                }
+            }
+            1 => {}
+            // transparent outside
+            2 => {
+                if !inside(w, h) {
+                    return None;
+                }
+            }
+            // 0 <= X, Y < 512 whatever the size, transparent outside; a 256-line bitmap shows
+            // twice in it (p.81)
+            _ => {
+                if !inside(512, 512) {
+                    return None;
+                }
+            }
+        }
+        let (x, y) = (x.rem_euclid(w as i64) as u32, y.rem_euclid(h as i64) as u32);
+        Some(if s.bitmap { s.bitmap_code(v, p.map.offset, x, y) } else { s.cell_code(v, &p.map, x, y) })
+    }
+}
+
+/// A scroll screen being drawn.
+enum Surface {
+    Normal(Screen),
+    Rotation(Box<Rotation>),
+}
+
+impl Surface {
+    fn layer(&self) -> Layer {
+        match self {
+            Surface::Normal(s) => Layer::Nbg(s.n),
+            Surface::Rotation(r) => r.layer,
+        }
+    }
+
+    /// Its transparency window's control byte.
+    fn win(&self) -> usize {
+        match self {
+            Surface::Normal(s) => s.n,
+            Surface::Rotation(r) => r.win,
+        }
+    }
+
+    /// The dot at x and RBG0's line color screen data there (Rotation::sample).
+    fn sample(&self, v: &Vdp2, cram: &Cram, x: u32, rotation_window: bool) -> (Option<Dot>, Option<u32>) {
+        match self {
+            Surface::Normal(s) => (s.dot(v, cram, x), None),
+            Surface::Rotation(r) => r.sample(v, cram, x, rotation_window),
+        }
     }
 }
 
@@ -660,25 +1114,27 @@ fn window_active(ctl: u8, spans: &[Span; 2], x: i32, sprite_window: bool) -> boo
 /// Window control bytes, in register order: NBG0-3, RBG0, sprite, rotation parameter, color
 /// calculation.
 const WIN_SPRITE: usize = 5;
+const WIN_ROTATION: usize = 6;
 const WIN_CC: usize = 7;
 
-/// A layer's bit in CCCTL's enables (p.240): NBG0-3 bits 0-3, line color 5, sprite 6.
+/// A layer's bit in CCCTL's enables (p.240): NBG0-3 bits 0-3, RBG0 4, line color 5, sprite 6.
 fn cc_enabled(ccctl: u16, layer: Layer) -> bool {
     match layer {
         Layer::Nbg(n) => ccctl >> n & 1 != 0,
+        Layer::Rbg0 => ccctl & 0x10 != 0,
         Layer::LineColor => ccctl & 0x20 != 0,
         Layer::Sprite => ccctl & 0x40 != 0,
         Layer::Back => false,
     }
 }
 
-/// The line color screen's color on `line` (§7.1 pp.172-174): an 11-bit color RAM address
-/// from the table.
-fn line_color(v: &Vdp2, cram: &Cram, line: u32) -> [u8; 3] {
+/// The line color screen's 11-bit color RAM address on `line`, from its table (§7.1
+/// pp.172-174).
+fn line_color(v: &Vdp2, line: u32) -> u32 {
     let u = v.reg16(reg::LCTAU);
     let lead = (((u & 7) as u32) << 16 | v.reg16(reg::LCTAL) as u32) * 2;
     let per_line = u & 0x8000 != 0;
-    cram.color(read16(v, lead + if per_line { line * 2 } else { 0 }) as u32 & 0x7FF)
+    read16(v, lead + if per_line { line * 2 } else { 0 }) as u32 & 0x7FF
 }
 
 fn average(a: [u8; 3], b: [u8; 3]) -> [u8; 3] {
@@ -738,19 +1194,29 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     }
     let cram = Cram { cram: &v.cram, mode: v.reg16(reg::RAMCTL) >> 12 & 3 };
     let bgon = v.reg16(reg::BGON);
-    let mut screens: Vec<Screen> = Vec::with_capacity(4);
-    let n0 = Screen::read(v, 0);
-    let n1 = Screen::read(v, 1);
-    // screens a deep NBG0/NBG1 leaves no VRAM time for (p.61)
-    let shown = |n: usize| match n {
-        1 => n0.colors < 4,
-        2 => n0.colors < 2,
-        3 => n0.colors < 4 && !matches!(n1.colors, 2 | 3),
-        _ => true,
-    };
-    for n in 0..4 {
-        if bgon >> n & 1 != 0 && shown(n) {
-            screens.push(Screen::read(v, n));
+    // in equal-priority order (Table 11.1): RBG0, then NBG0 or RBG1, NBG1-3
+    let mut screens: Vec<Surface> = Vec::with_capacity(5);
+    if bgon & 0x10 != 0 {
+        screens.push(Surface::Rotation(Box::new(Rotation::read(v, line, false))));
+    }
+    if bgon & 0x30 == 0x30 {
+        // with RBG1 the normal scroll screens cannot be shown (p.49); Choice: R1ON without
+        // R0ON (not allowed, p.49) shows nothing
+        screens.push(Surface::Rotation(Box::new(Rotation::read(v, line, true))));
+    } else {
+        let n0 = Screen::read(v, 0, line);
+        let n1 = Screen::read(v, 1, line);
+        // screens a deep NBG0/NBG1 leaves no VRAM time for (p.61)
+        let shown = |n: usize| match n {
+            1 => n0.colors < 4,
+            2 => n0.colors < 2,
+            3 => n0.colors < 4 && !matches!(n1.colors, 2 | 3),
+            _ => true,
+        };
+        for n in 0..4 {
+            if bgon >> n & 1 != 0 && shown(n) {
+                screens.push(Surface::Normal(Screen::read(v, n, line)));
+            }
         }
     }
     let hreso = tvmd & 7;
@@ -764,18 +1230,14 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     let spans = window_spans(v, line, hreso);
     let wctl: [u8; 8] = std::array::from_fn(|i| (v.reg16(reg::WCTLA + 2 * (i >> 1)) >> (8 * (i & 1))) as u8);
     let back = Dot { rgb: back_color(v, line), prio: 0, cc: true, ratio: (ccrlb >> 8 & 0x1F) as u8, rgb_format: true };
-    let lc = (lnclen & 0x2F != 0).then(|| Dot {
-        rgb: line_color(v, &cram, line),
-        prio: 0,
-        cc: true,
-        ratio: (ccrlb & 0x1F) as u8,
-        rgb_format: false,
-    });
-    // gradation (§12.4 pp.244-245): normal mode and color RAM mode 0 only; RBG0 (BOKN 1) is
-    // not rendered yet
+    let lc_addr = line_color(v, line);
+    let lc =
+        (lnclen & 0x3F != 0).then(|| Dot { rgb: cram.color(lc_addr), prio: 0, cc: true, ratio: (ccrlb & 0x1F) as u8, rgb_format: false });
+    // gradation (§12.4 pp.244-245): normal mode and color RAM mode 0 only
     let gradation = (ccctl & 0x8000 != 0 && cram.mode == 0 && normal)
         .then(|| match ccctl >> 12 & 7 {
             0 => Some(Layer::Sprite),
+            1 => Some(Layer::Rbg0),
             2 => Some(Layer::Nbg(0)),
             n @ 4..=6 => Some(Layer::Nbg(n as usize - 3)),
             _ => None,
@@ -789,7 +1251,11 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
             let own: Vec<Option<[u8; 3]>> = (0..width)
                 .map(|x| match g {
                     Layer::Sprite => sprite_dot(v, sprite, &cram, x, line as usize).0.map(|(d, _)| d.rgb),
-                    _ => screens.iter().find(|s| Layer::Nbg(s.n) == g).and_then(|s| s.dot(v, &cram, x as u32, line)).map(|d| d.rgb),
+                    _ => screens.iter().find(|s| s.layer() == g).and_then(|s| {
+                        let sprite_window = sprite_dot(v, sprite, &cram, x, line as usize).1;
+                        let rotation_window = window_active(wctl[WIN_ROTATION], &spans, x as i32, sprite_window);
+                        s.sample(v, &cram, x as u32, rotation_window).0.map(|d| d.rgb)
+                    }),
                 })
                 .collect();
             (0..width)
@@ -809,7 +1275,7 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         // the layers present here, in equal-priority order; a screen's transparency window
         // makes it transparent in the window's active area (§8.5 p.192); Choice: the sprite's
         // also hides its shadow
-        let mut stack = [(Layer::Back, back); 7];
+        let mut stack = [(Layer::Back, back); 8];
         let mut len = 0;
         let mut shade = Shade::None;
         if let Some((d, s)) = sp
@@ -819,11 +1285,15 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
             shade = s;
             len = 1;
         }
+        let rotation_window = window_active(wctl[WIN_ROTATION], &spans, xi, sprite_window);
+        let mut lc_data = None;
         for s in &screens {
-            if !window_active(wctl[s.n], &spans, xi, sprite_window)
-                && let Some(d) = s.dot(v, &cram, x as u32, line)
+            let (d, data) = s.sample(v, &cram, x as u32, rotation_window);
+            lc_data = lc_data.or(data);
+            if !window_active(wctl[s.win()], &spans, xi, sprite_window)
+                && let Some(d) = d
             {
-                stack[len] = (Layer::Nbg(s.n), d);
+                stack[len] = (s.layer(), d);
                 len += 1;
             }
         }
@@ -845,18 +1315,24 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
             shadow = true;
         }
         // the line color screen inserted as the second image (§11.3 p.230): LNCLEN NBG0-3
-        // bits 0-3, sprite bit 5; not with gradation (p.245)
+        // bits 0-3, RBG0 bit 4, sprite bit 5; not with gradation (p.245)
         let lc_bit = match top_layer {
             Layer::Nbg(n) => lnclen >> n & 1 != 0,
+            Layer::Rbg0 => lnclen & 0x10 != 0,
             Layer::Sprite => lnclen & 0x20 != 0,
             _ => false,
         };
         let mut inserted = false;
-        if let Some(lc) = lc
+        if let Some(mut lc) = lc
             && lc_bit
             && gradation.is_none()
             && len > 1
         {
+            // RBG0's coefficients' line color data: the table's top 4 bits over the
+            // coefficient's 7 (Fig 6.6, p.164)
+            if let Some(d) = lc_data {
+                lc.rgb = cram.color(lc_addr & 0x780 | d);
+            }
             stack.copy_within(1..len, 2);
             stack[1] = (Layer::LineColor, lc);
             len += 1;
@@ -915,9 +1391,10 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         // Choice: the color offset follows the top image's enable, applied to the result
         let mut rgb = color_offset(v, top_layer, rgb);
         // shadow after color calculation and color offset (p.256): the top image's SDEN (NBG0-3
-        // bits 0-3, back screen bit 5); a sprite shadow shades the sprite itself
+        // bits 0-3, RBG0 bit 4, back screen bit 5); a sprite shadow shades the sprite itself
         let sden = match top_layer {
             Layer::Nbg(n) => sdctl >> n & 1 != 0,
+            Layer::Rbg0 => sdctl & 0x10 != 0,
             Layer::Back => sdctl & 0x20 != 0,
             Layer::Sprite => shade == Shade::Itself,
             Layer::LineColor => false,

@@ -158,11 +158,68 @@ fn a_mid_field_change_shows_from_the_next_line() {
     golden(&p, "rastertest", "cb60785bfe0ac6ab");
 }
 
+/// `rotatetest`: RBG0 as a floor turned 30 degrees in perspective (per-line coefficients) and
+/// NBG0 with line scroll above it (see the program's header comment). No golden yet: pixels
+/// only, computed from the program's setup.
+#[test]
+fn a_rotated_floor_and_line_scroll() {
+    let disc = peach_test::own_roms().join("rotatetest.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    let p = s.picture();
+    if let Ok(dir) = std::env::var("PEACH_VDP2_PNG") {
+        peach_test::write_png(std::path::Path::new(&dir).join("rotatetest.png").as_path(), p.width, p.height, &p.rgba).unwrap();
+    }
+    assert_eq!((p.width, p.height), (320, 224));
+    // NBG0 on lines 0-55, where RBG0's coefficients are transparent: dot x of line L shows the
+    // stripe of map dot x + tri(L)
+    let tri = |l: usize| if l % 16 < 8 { l % 16 } else { 16 - l % 16 };
+    let (sky, sky2) = (c(12, 20, 31), c(28, 28, 31));
+    for (x, l) in [(0, 0), (3, 3), (5, 8), (4, 12), (100, 30), (319, 55)] {
+        let want = if (x + tri(l)) / 8 % 2 == 1 { sky2 } else { sky };
+        assert_eq!(px(&p, x, l), want, "NBG0 at ({x}, {l})");
+    }
+    // RBG0 from line 56 (§6.1 p.147): k = (64 << 16) / (V - 48) as 16.16,
+    // X = k(cos(H - 160) + 128) + 1024, Y = k((H - 160) / 2 - 256 cos) + 1024, cos = 887/1024;
+    // a 32-dot checkerboard, yellow where X / 32 + Y / 32 is even. Dots within a dot of a
+    // square's edge are skipped: the manual does not give the hardware's rounding
+    let (yellow, grey) = (c(31, 24, 0), c(8, 8, 8));
+    let cos = 887.0 / 1024.0;
+    let near = |v: f64| {
+        let m = v.rem_euclid(32.0);
+        !(1.0..=31.0).contains(&m)
+    };
+    let mut checked = 0;
+    for l in (56..224).step_by(3) {
+        let k = ((64u32 << 16) / (l as u32 - 48)) as f64 / 65536.0;
+        for h in (0..320).step_by(7) {
+            let hc = h as f64 - 160.0;
+            let x = k * (cos * hc + 128.0) + 1024.0;
+            let y = k * (hc / 2.0 - 256.0 * cos) + 1024.0;
+            if near(x) || near(y) {
+                continue;
+            }
+            let odd = ((x / 32.0).floor() as i64 + (y / 32.0).floor() as i64) & 1 == 1;
+            assert_eq!(px(&p, h, l), if odd { grey } else { yellow }, "RBG0 at ({h}, {l}): map ({x:.1}, {y:.1})");
+            checked += 1;
+        }
+    }
+    assert!(checked > 1000, "{checked} dots checked");
+}
+
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
 /// field, including mid-field changes and the sprite layer.
 #[test]
 fn the_worker_draws_what_the_emulation_thread_draws() {
-    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx"] {
+    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx", "rotatetest"] {
         let disc = peach_test::own_roms().join(format!("{name}.cue"));
         let mut threaded = peach_test::open(&disc).unwrap();
         let mut here = peach_test::open(&disc).unwrap();

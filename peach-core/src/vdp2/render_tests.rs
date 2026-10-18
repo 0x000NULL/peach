@@ -713,3 +713,529 @@ fn msb_shadow() {
     v.write(reg::SDCTL, 0x0102);
     assert_eq!(px(&render(&v, &layer(&fb)), 2, 1), [0, 124, 0]);
 }
+
+// ---- rotation scroll screens (Chapter 6) and line / vertical cell scroll (§5.3) ----
+
+/// A 15-bit RGB dot that names its bitmap position: R = x mod 32, G = y mod 32, B = x / 32 mod
+/// 16 with y / 32's LSB on top.
+fn enc(x: u32, y: u32) -> u16 {
+    let (x, y) = (x as u16, y as u16);
+    0x8000 | ((x >> 5 & 15) | (y >> 5 & 1) << 4) << 10 | (y & 31) << 5 | (x & 31)
+}
+
+/// The color `enc(x, y)` shows as, the bitmap's 512x256 repeat applied.
+fn at(x: i64, y: i64) -> [u8; 3] {
+    rgb15(enc(x.rem_euclid(512) as u32, y.rem_euclid(256) as u32))
+}
+
+/// A 512x256 RGB bitmap of `enc` dots at 20000h (map offset 1).
+fn coordinate_bitmap(v: &mut Vdp2) {
+    for y in 0..256 {
+        for x in 0..512 {
+            vram16(v, 0x2_0000 + ((y * 512 + x) * 2) as usize, enc(x, y));
+        }
+    }
+}
+
+/// A rotation parameter set as the table holds it (Figs 6.2-6.3), values in dots.
+#[derive(Clone, Copy)]
+struct Rp {
+    xst: f64,
+    yst: f64,
+    zst: f64,
+    dxst: f64,
+    dyst: f64,
+    dx: f64,
+    dy: f64,
+    /// A-F.
+    m: [f64; 6],
+    p: [i16; 3],
+    c: [i16; 3],
+    mx: f64,
+    my: f64,
+    kx: f64,
+    ky: f64,
+    kast: f64,
+    dkast: f64,
+    dkax: f64,
+}
+
+/// The identity: X = H, Y = V.
+const IDENTITY: Rp = Rp {
+    xst: 0.0,
+    yst: 0.0,
+    zst: 0.0,
+    dxst: 0.0,
+    dyst: 1.0,
+    dx: 1.0,
+    dy: 0.0,
+    m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    p: [0; 3],
+    c: [0; 3],
+    mx: 0.0,
+    my: 0.0,
+    kx: 1.0,
+    ky: 1.0,
+    kast: 0.0,
+    dkast: 0.0,
+    dkax: 0.0,
+};
+
+/// 16 fractional bits.
+fn fx(f: f64) -> u32 {
+    (f * 65536.0).round() as i64 as u32
+}
+
+fn put_param(v: &mut Vdp2, lead: usize, r: Rp) {
+    let words = [r.xst, r.yst, r.zst, r.dxst, r.dyst, r.dx, r.dy, r.m[0], r.m[1], r.m[2], r.m[3], r.m[4], r.m[5]];
+    for (i, w) in words.into_iter().enumerate() {
+        vram32(v, lead + 4 * i, fx(w));
+    }
+    for (i, w) in r.p.into_iter().chain([0]).chain(r.c).chain([0]).enumerate() {
+        vram16(v, lead + 0x34 + 2 * i, w as u16);
+    }
+    for (i, w) in [r.mx, r.my, r.kx, r.ky, r.kast, r.dkast, r.dkax].into_iter().enumerate() {
+        vram32(v, lead + 0x44 + 4 * i, fx(w));
+    }
+}
+
+/// Rotation parameter A's table at 70000h, B's at 70080h (RPTA = 38000h).
+const PARAM_A: usize = 0x70000;
+const PARAM_B: usize = 0x70080;
+
+/// RBG0 alone: the coordinate bitmap through rotation parameter A (or B), both the
+/// identity, priority 3, the back screen blue.
+fn rbg0_bitmap(v: &mut Vdp2) {
+    back(v, c15(0, 0, 31));
+    v.write(reg::BGON, 0x0010);
+    // R0CHCN 3 (32,768 colors), R0BMEN, 512x256
+    v.write(reg::CHCTLB, 0x3200);
+    v.write(reg::PRIR, 3);
+    v.write(reg::MPOFR, 0x0011);
+    v.write(reg::RPTAU, 0x0003);
+    v.write(reg::RPTAL, 0x8000);
+    coordinate_bitmap(v);
+    put_param(v, PARAM_A, IDENTITY);
+    put_param(v, PARAM_B, IDENTITY);
+}
+
+#[test]
+fn rotation_identity_and_the_table_lead() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    let p = draw(&v);
+    assert_eq!((px(&p, 0, 0), px(&p, 10, 5), px(&p, 319, 223)), (at(0, 0), at(10, 5), at(319, 223)));
+    // the manual's example (p.159): RPTA 170h (or 130h, RPTA6 ignored) puts A at 260h, B at 2E0h
+    put_param(&mut v, 0x260, Rp { mx: 7.0, ..IDENTITY });
+    put_param(&mut v, 0x2E0, Rp { mx: 9.0, ..IDENTITY });
+    for rpta in [0x170, 0x130] {
+        v.write(reg::RPTAU, 0);
+        v.write(reg::RPTAL, rpta);
+        v.write(reg::RPMD, 0);
+        assert_eq!(px(&draw(&v), 10, 5), at(17, 5));
+        v.write(reg::RPMD, 1);
+        assert_eq!(px(&draw(&v), 10, 5), at(19, 5));
+    }
+}
+
+#[test]
+fn rotation_coordinates_follow_section_6_1() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    // scaling and shift: Xsp = A(Xst - Px) = 0.5 * 10 = 5, Ysp = E(Yst + V) = 2(20 + V),
+    // Xp = Mx = 3, Yp = My = 4, dX = A = 0.5, dY = 0: X = 8 + H/2, Y = 44 + 2V (p.147)
+    let r = Rp { xst: 10.0, yst: 20.0, m: [0.5, 0.0, 0.0, 0.0, 2.0, 0.0], mx: 3.0, my: 4.0, ..IDENTITY };
+    put_param(&mut v, PARAM_A, r);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 5), px(&p, 11, 5), px(&p, 12, 5)), (at(13, 54), at(13, 54), at(14, 54)));
+    assert_eq!(px(&p, 0, 100), at(8, 244));
+    // a quarter turn about the center (100, 50) with the viewpoint there: Xp = Cx, Yp = Cy,
+    // Xsp = B(V - Py) = 50 - V, Ysp = D(-Px) = -100, dX = A = 0, dY = D = 1:
+    // X = 150 - V, Y = H - 50
+    let r = Rp { m: [0.0, -1.0, 0.0, 1.0, 0.0, 0.0], p: [100, 50, 0], c: [100, 50, 0], ..IDENTITY };
+    put_param(&mut v, PARAM_A, r);
+    let p = draw(&v);
+    assert_eq!((px(&p, 60, 10), px(&p, 61, 12)), (at(140, 10), at(138, 11)));
+    // outside the area: screen-over 0 repeats it
+    assert_eq!(px(&p, 20, 10), at(140, -30));
+    // kx and ky from the table scale about the viewpoint: X = kx(Xsp + dX H) + Xp
+    put_param(&mut v, PARAM_A, Rp { kx: 2.0, ky: 0.5, mx: 1.0, ..IDENTITY });
+    assert_eq!(px(&draw(&v), 10, 9), at(21, 4));
+    // the perspective term: Zst - Pz through C and F (Xsp += C(Zst - Pz))
+    put_param(&mut v, PARAM_A, Rp { zst: 3.0, p: [0, 0, -5], m: [1.0, 0.0, 2.0, 0.0, 1.0, -1.0], ..IDENTITY });
+    // Xsp = 0 + 2 * 8 = 16, Ysp = V - 8, Xp = 2 * -5 = -10, Yp = -1 * -5 = 5: X = H + 6, Y = V - 3
+    assert_eq!(px(&draw(&v), 10, 9), at(16, 6));
+}
+
+#[test]
+fn screen_over_processes() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    let r = Rp { m: [0.0, -1.0, 0.0, 1.0, 0.0, 0.0], p: [100, 50, 0], c: [100, 50, 0], ..IDENTITY };
+    put_param(&mut v, PARAM_A, r);
+    // 10b: transparent outside the area
+    v.write(reg::PLSZ, 0x0800);
+    let p = draw(&v);
+    assert_eq!((px(&p, 20, 10), px(&p, 60, 10)), (BLUE, at(140, 10)));
+    // 11b: the area is 512x512 whatever the bitmap; the 256-line bitmap shows twice (p.81)
+    v.write(reg::PLSZ, 0x0C00);
+    put_param(&mut v, PARAM_A, Rp { my: 300.0, ..IDENTITY });
+    assert_eq!(px(&draw(&v), 5, 0), at(5, 44));
+    put_param(&mut v, PARAM_A, Rp { my: 600.0, ..IDENTITY });
+    assert_eq!(px(&draw(&v), 5, 0), BLUE);
+    // parameter B's own bits (15-14)
+    v.write(reg::RPMD, 1);
+    v.write(reg::PLSZ, 0x8000);
+    put_param(&mut v, PARAM_B, Rp { mx: -10.0, ..IDENTITY });
+    let p = draw(&v);
+    assert_eq!((px(&p, 5, 0), px(&p, 15, 0)), (BLUE, at(5, 0)));
+}
+
+/// RBG0 in cells: 16 colors, 1-word names (PNCR supplement 2: characters from 800h at
+/// 10000h), every plane on page 0 at VRAM 0 holding character 800h (color 1, red); the
+/// screen-over pattern name 0001h is character 801h: colors 2 (green) then 3 (blue) across.
+fn rbg0_cells(v: &mut Vdp2) {
+    back(v, c15(31, 31, 31));
+    v.write(reg::BGON, 0x0010);
+    v.write(reg::CHCTLB, 0x0000);
+    v.write(reg::PNCN0 + 8, 0x8002);
+    v.write(reg::PRIR, 3);
+    v.write(reg::RPTAU, 0x0003);
+    v.write(reg::RPTAL, 0x8000);
+    v.vram[0x1_0000..0x1_0020].fill(0x11);
+    for row in 0..8 {
+        vram32(v, 0x1_0020 + 4 * row, 0x2222_3333);
+    }
+    v.write(reg::OVPNRA, 0x0001);
+    cram16(v, 1, c15(31, 0, 0));
+    cram16(v, 2, c15(0, 31, 0));
+    cram16(v, 3, c15(0, 0, 31));
+    put_param(v, PARAM_B, IDENTITY);
+}
+
+#[test]
+fn rotation_cells_planes_and_the_screen_over_character() {
+    let mut v = vdp();
+    rbg0_cells(&mut v);
+    // X = H - 8: left of the map the screen-over character repeats (01b)
+    put_param(&mut v, PARAM_A, Rp { mx: -8.0, ..IDENTITY });
+    v.write(reg::PLSZ, 0x0400);
+    let p = draw(&v);
+    assert_eq!((px(&p, 2, 0), px(&p, 4, 0), px(&p, 20, 0)), (GREEN, BLUE, RED));
+    // planes A-P: plane F (second row, second column; 512-dot planes) on page 1 at 2000h,
+    // holding character 801h
+    v.write(reg::PLSZ, 0x0000);
+    v.write(reg::MPABRA + 4, 0x0100);
+    for i in 0..64 * 64 {
+        vram16(&mut v, 0x2000 + 2 * i, 0x0001);
+    }
+    put_param(&mut v, PARAM_A, Rp { mx: 512.0, my: 512.0, ..IDENTITY });
+    let p = draw(&v);
+    assert_eq!((px(&p, 0, 0), px(&p, 4, 0)), (GREEN, BLUE));
+    // and the map is 2048 wide: plane H (fourth column) is page 0 again
+    put_param(&mut v, PARAM_A, Rp { mx: 1536.0, my: 512.0, ..IDENTITY });
+    assert_eq!(px(&draw(&v), 0, 0), RED);
+}
+
+/// Coefficients for parameter A: per line (dKAst 1) at VRAM 0 (2 words) unless changed.
+fn coefficient(v: &mut Vdp2, ktctl: u16, r: Rp) {
+    v.write(reg::KTCTL, ktctl);
+    put_param(v, PARAM_A, Rp { dkast: 1.0, ..r });
+}
+
+#[test]
+fn coefficient_data_modes_and_sizes() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    for line in 0..224 {
+        vram32(&mut v, 4 * line, fx(2.0) & 0xFF_FFFF);
+    }
+    // the MSB makes line 7 transparent
+    vram32(&mut v, 4 * 7, 0x8000_0000 | fx(2.0));
+    // mode 0: kx and ky
+    coefficient(&mut v, 0x0001, IDENTITY);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 5), px(&p, 10, 7)), (at(20, 10), BLUE));
+    // modes 1 and 2: kx or ky only
+    coefficient(&mut v, 0x0005, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), at(20, 5));
+    coefficient(&mut v, 0x0009, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), at(10, 10));
+    // mode 3: Xp, with 8 fractional bits (20000h reads as 512)
+    coefficient(&mut v, 0x000D, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), at(10 + 512, 5));
+    vram32(&mut v, 4 * 5, 100 << 8);
+    assert_eq!(px(&draw(&v), 10, 5), at(110, 5));
+    // 1 word (KDBS): sign, 4-bit integer, 10-bit fraction, at the offset * 20000h + 2n
+    v.write(reg::KTAOF, 0x0003);
+    for line in 0..224 {
+        vram16(&mut v, 0x6_0000 + 2 * line, 2 << 10);
+    }
+    coefficient(&mut v, 0x0003, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), at(20, 10));
+    vram16(&mut v, 0x6_0000 + 2 * 5, 0x7C00);
+    assert_eq!(px(&draw(&v), 10, 5), at(-10, -5));
+    vram16(&mut v, 0x6_0000 + 2 * 5, 0x8000 | 2 << 10);
+    assert_eq!(px(&draw(&v), 10, 5), BLUE);
+    // the table start: KAst's integer part in entries (2 words: 4 bytes each)
+    v.write(reg::KTAOF, 0);
+    coefficient(&mut v, 0x0001, Rp { kast: 100.0, ..IDENTITY });
+    vram32(&mut v, 4 * 105, fx(3.0));
+    assert_eq!(px(&draw(&v), 10, 5), at(30, 15));
+}
+
+#[test]
+fn coefficients_per_dot_and_from_color_ram() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    // per dot: dKAx 1, dKAst 0; transparent from dot 100
+    for h in 0..320 {
+        vram32(&mut v, 4 * h, if h < 100 { fx(1.0) } else { 0x8000_0000 | fx(1.0) });
+    }
+    v.write(reg::KTCTL, 0x0001);
+    put_param(&mut v, PARAM_A, Rp { dkax: 1.0, ..IDENTITY });
+    let p = draw(&v);
+    assert_eq!((px(&p, 50, 5), px(&p, 150, 5)), (at(50, 5), BLUE));
+    // half a step a dot: dot 199 still reads entry 99
+    put_param(&mut v, PARAM_A, Rp { dkax: 0.5, ..IDENTITY });
+    let p = draw(&v);
+    assert_eq!((px(&p, 199, 5), px(&p, 200, 5)), (at(199, 5), BLUE));
+    // color RAM (CRKTE, color RAM mode 1): 1-word coefficients from 800h
+    v.write(reg::RAMCTL, 0x9000);
+    v.write(reg::KTCTL, 0x0003);
+    put_param(&mut v, PARAM_A, Rp { dkast: 1.0, ..IDENTITY });
+    for line in 0..224 {
+        cram16(&mut v, 0x400 + line, 2 << 10);
+    }
+    assert_eq!(px(&draw(&v), 10, 5), at(20, 10));
+}
+
+#[test]
+fn parameter_modes_switch_a_and_b() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    put_param(&mut v, PARAM_B, Rp { mx: 100.0, ..IDENTITY });
+    // mode 2: A's coefficient MSB (per dot, from dot 160) switches to B
+    for h in 0..320 {
+        vram32(&mut v, 4 * h, if h < 160 { fx(1.0) } else { 0x8000_0000 | fx(1.0) });
+    }
+    v.write(reg::RPMD, 2);
+    v.write(reg::KTCTL, 0x0001);
+    put_param(&mut v, PARAM_A, Rp { dkax: 1.0, ..IDENTITY });
+    let p = draw(&v);
+    assert_eq!((px(&p, 150, 5), px(&p, 170, 5)), (at(150, 5), at(270, 5)));
+    // B's own coefficients (1000h on): their MSB is transparency, and they are read per line
+    // while A's are read per dot (p.162)
+    v.write(reg::KTCTL, 0x0101);
+    put_param(&mut v, PARAM_B, Rp { mx: 100.0, kast: 0x1000 as f64, dkast: 1.0, dkax: 1.0, ..IDENTITY });
+    for line in 0..224 {
+        vram32(&mut v, 0x4000 + 4 * line, fx(1.0));
+    }
+    vram32(&mut v, 0x4000 + 4 * 5, 0x8000_0000 | fx(1.0));
+    vram32(&mut v, 0x4000 + 4 * (6 + 170), 0x8000_0000 | fx(1.0));
+    let p = draw(&v);
+    assert_eq!((px(&p, 170, 5), px(&p, 170, 6), px(&p, 150, 5)), (BLUE, at(270, 6), at(150, 5)));
+    // mode 3: B in the rotation parameter window's active area (window 0 inside, x < 100)
+    v.write(reg::KTCTL, 0);
+    v.write(reg::RPMD, 3);
+    put_param(&mut v, PARAM_A, IDENTITY);
+    put_param(&mut v, PARAM_B, Rp { mx: 200.0, ..IDENTITY });
+    rect(&mut v, 0, 0, 0, 99, 223);
+    v.write(reg::WCTLD, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 50, 5), px(&p, 150, 5)), (at(250, 5), at(150, 5)));
+}
+
+#[test]
+fn coefficient_line_color_data() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    // one line color, color RAM 100h; the coefficients carry line color data 5
+    v.write(reg::LCTAU, 0x0003);
+    v.write(reg::LCTAL, 0xF000);
+    vram16(&mut v, 0x7E000, 0x0100);
+    cram16(&mut v, 0x100, c15(0, 31, 0));
+    cram16(&mut v, 0x105, c15(0, 0, 31));
+    for line in 0..224 {
+        vram32(&mut v, 4 * line, 0x0500_0000 | fx(1.0));
+    }
+    // RBG0's line color insert and color calculation in add mode
+    v.write(reg::LNCLEN, 0x0010);
+    v.write(reg::CCCTL, 0x0110);
+    // without KLCE the table's color
+    coefficient(&mut v, 0x0001, IDENTITY);
+    let top = at(10, 5);
+    assert_eq!(px(&draw(&v), 10, 5), [top[0], 255, top[2]]);
+    // with KLCE: the table's top 4 bits over the coefficient's 7 (Fig 6.6)
+    coefficient(&mut v, 0x0011, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), [top[0], top[1], 248]);
+    // 1-word coefficients have no line color data
+    v.write(reg::KTAOF, 0x0003);
+    for line in 0..224 {
+        vram16(&mut v, 0x6_0000 + 2 * line, 1 << 10);
+    }
+    coefficient(&mut v, 0x0013, IDENTITY);
+    assert_eq!(px(&draw(&v), 10, 5), [top[0], 255, top[2]]);
+}
+
+#[test]
+fn rbg0_priority_window_color_calculation_and_offset() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    // NBG0 as a 256-color bitmap of color 1 (red) at 0, priority 3: RBG0 wins ties (Table 11.1)
+    v.write(reg::BGON, 0x0011);
+    v.write(reg::CHCTLA, 0x0012);
+    v.write(reg::PRINA, 0x0003);
+    v.write(reg::SCXIN0 + 8, 1);
+    v.write(reg::SCXIN0 + 12, 1);
+    v.vram[..0x2_0000].fill(1);
+    cram16(&mut v, 1, c15(31, 0, 0));
+    assert_eq!(px(&draw(&v), 10, 5), at(10, 5));
+    v.write(reg::PRIR, 2);
+    assert_eq!(px(&draw(&v), 10, 5), RED);
+    // RBG0's transparency window: WCTLC's low byte
+    v.write(reg::PRIR, 4);
+    rect(&mut v, 0, 0, 0, 19, 223);
+    v.write(reg::WCTLC, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 5), px(&p, 30, 5)), (RED, at(30, 5)));
+    v.write(reg::WCTLC, 0);
+    // color calculation: CCCTL bit 4, CCRR's ratio (half and half over NBG0's red)
+    v.write(reg::CCCTL, 0x0010);
+    v.write(reg::CCRNA + 4, 15);
+    let top = at(30, 5);
+    assert_eq!(px(&draw(&v), 30, 5), [((top[0] as u16 + 248) / 2) as u8, top[1] / 2, top[2] / 2]);
+    v.write(reg::CCCTL, 0);
+    // color offset A on RBG0 (bit 4)
+    v.write(reg::CLOFEN, 0x0010);
+    v.write(reg::COAR, 0x0008);
+    assert_eq!(px(&draw(&v), 30, 5), [top[0] + 8, top[1], top[2]]);
+    // RBG0's own transparency code bit (12) and color count: a 0 dot shows with R0TPON
+    v.write(reg::CLOFEN, 0);
+    vram16(&mut v, 0x2_0000 + (5 * 512 + 30) * 2, 0x0000);
+    assert_eq!(px(&draw(&v), 30, 5), RED);
+    v.write(reg::BGON, 0x1011);
+    assert_eq!(px(&draw(&v), 30, 5), [0, 0, 0]);
+}
+
+#[test]
+fn rbg1_uses_parameter_b_and_nbg0s_registers() {
+    let mut v = vdp();
+    rbg0_bitmap(&mut v);
+    // RBG1: NBG0's 16-color 1x1 cells with 1-word names (supplement 2: character 800h at
+    // 10000h, color 1 green); parameter B's map: offset 0, every plane page 0 at VRAM 0;
+    // transparent outside, X = H - 100
+    v.write(reg::BGON, 0x0032);
+    v.write(reg::MPOFR, 0x0001);
+    v.write(reg::CHCTLA, 0x3200);
+    v.write(reg::PNCN0, 0x8002);
+    v.write(reg::PRINA, 0x0703);
+    v.write(reg::PRIR, 2);
+    v.write(reg::PLSZ, 0x8000);
+    v.vram[..0x2000].fill(0);
+    v.vram[0x1_0000..0x1_0020].fill(0x11);
+    cram16(&mut v, 1, c15(0, 31, 0));
+    put_param(&mut v, PARAM_B, Rp { mx: -100.0, ..IDENTITY });
+    // NBG1 (an RGB bitmap at priority 7) is not shown beside RBG1
+    v.write(reg::MPOFN, 0x0010);
+    v.write(reg::SCXIN1, 7);
+    v.write(reg::SCXIN1 + 8, 1);
+    v.write(reg::SCXIN1 + 12, 1);
+    let p = draw(&v);
+    assert_eq!((px(&p, 50, 5), px(&p, 150, 5)), (at(50, 5), GREEN));
+    // equal priorities: RBG0 first
+    v.write(reg::PRINA, 0x0702);
+    assert_eq!(px(&draw(&v), 150, 5), at(150, 5));
+    // without RBG1, NBG1 shows
+    v.write(reg::BGON, 0x0012);
+    assert_eq!(px(&draw(&v), 150, 5), at(157, 5));
+}
+
+/// NBG0 as the coordinate bitmap (map offset 1), increments 1; the line scroll table at
+/// 60000h, the vertical cell scroll table at 61000h.
+fn nbg0_coordinates(v: &mut Vdp2) {
+    back(v, c15(0, 0, 31));
+    v.write(reg::BGON, 0x0001);
+    v.write(reg::CHCTLA, 0x0032);
+    v.write(reg::MPOFN, 0x0001);
+    v.write(reg::PRINA, 0x0003);
+    v.write(reg::SCXIN0 + 8, 1);
+    v.write(reg::SCXIN0 + 12, 1);
+    v.write(reg::LSTA0U, 0x0003);
+    v.write(reg::LSTA0U + 2, 0x0000);
+    v.write(reg::VCSTAU, 0x0003);
+    v.write(reg::VCSTAU + 2, 0x0800);
+    coordinate_bitmap(v);
+}
+
+#[test]
+fn line_scroll_horizontal_vertical_and_zoom() {
+    let mut v = vdp();
+    nbg0_coordinates(&mut v);
+    // horizontal: the table's value plus the register (p.131), each line
+    v.write(reg::SCXIN0, 5);
+    for line in 0..224 {
+        vram32(&mut v, 0x6_0000 + 4 * line, (2 * line as u32) << 16);
+    }
+    vram32(&mut v, 0x6_0000 + 4 * 8, 16 << 16 | 0x8000);
+    v.write(reg::SCRCTL, 0x0002);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 7), px(&p, 10, 8), px(&p, 10, 9)), (at(29, 7), at(31, 8), at(33, 9)));
+    // vertical, every 2 lines: the block's value, then the vertical increment (p.133)
+    v.write(reg::SCXIN0, 0);
+    for b in 0..112 {
+        vram32(&mut v, 0x6_0000 + 4 * b, (100 + 10 * b as u32) << 16);
+    }
+    v.write(reg::SCRCTL, 0x0014);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 6), px(&p, 10, 7), px(&p, 10, 8)), (at(10, 130), at(10, 131), at(10, 140)));
+    // every 4 lines with a vertical increment of 2
+    v.write(reg::SCXIN0 + 12, 2);
+    v.write(reg::SCRCTL, 0x0024);
+    assert_eq!(px(&draw(&v), 10, 7), at(10, 110 + 6));
+    v.write(reg::SCXIN0 + 12, 1);
+    // line zoom: the horizontal increment from the table
+    for line in 0..224 {
+        vram32(&mut v, 0x6_0000 + 4 * line, 2 << 16);
+    }
+    v.write(reg::SCRCTL, 0x0008);
+    assert_eq!(px(&draw(&v), 10, 3), at(20, 3));
+    // all three, in table order: horizontal, vertical, increment (12 bytes a line)
+    for line in 0..224u32 {
+        let e = 0x6_0000 + 12 * line as usize;
+        vram32(&mut v, e, line << 16);
+        vram32(&mut v, e + 4, 50 << 16);
+        vram32(&mut v, e + 8, 1 << 16 | 0x8000);
+    }
+    v.write(reg::SCRCTL, 0x000E);
+    let p = draw(&v);
+    assert_eq!((px(&p, 10, 4), px(&p, 11, 4)), (at(19, 50), at(20, 50)));
+    // NBG1's bits are the high byte: NBG0 ignores them
+    v.write(reg::SCRCTL, 0x0E00);
+    assert_eq!(px(&draw(&v), 10, 4), at(10, 4));
+}
+
+#[test]
+fn vertical_cell_scroll() {
+    let mut v = vdp();
+    nbg0_coordinates(&mut v);
+    for c in 0..40u32 {
+        vram32(&mut v, 0x6_1000 + 4 * c as usize, (3 * c) << 16);
+    }
+    v.write(reg::SCRCTL, 0x0001);
+    let p = draw(&v);
+    assert_eq!((px(&p, 7, 5), px(&p, 20, 5), px(&p, 319, 5)), (at(7, 5), at(20, 11), at(319, 5 + 3 * 39)));
+    // with NBG1's on too the entries alternate: NBG0's every 8 bytes
+    for c in 0..40u32 {
+        vram32(&mut v, 0x6_1000 + 8 * c as usize, (3 * c) << 16);
+        vram32(&mut v, 0x6_1000 + 8 * c as usize + 4, 99 << 16);
+    }
+    v.write(reg::SCRCTL, 0x0101);
+    assert_eq!(px(&draw(&v), 20, 5), at(20, 11));
+    // with the vertical line scroll: both add
+    v.write(reg::SCRCTL, 0x0105);
+    for line in 0..224 {
+        vram32(&mut v, 0x6_0000 + 4 * line, 40 << 16);
+    }
+    assert_eq!(px(&draw(&v), 20, 5), at(20, 46));
+}
