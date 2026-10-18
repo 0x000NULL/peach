@@ -74,9 +74,9 @@ fn vdp1test_draws_every_part() {
     assert_eq!((px(&s, 200, 100), px(&s, 239, 139)), (BLUE, BLUE));
     assert_eq!((px(&s, 199, 100), px(&s, 240, 139), px(&s, 180, 80)), (BG, BG, BG));
 
-    if let Ok(dir) = std::env::var("PEACH_VDP1_PNG") {
-        let (w, h) = (320usize, 224usize);
-        let mut rgba = vec![0u8; w * h * 4];
+    let (w, h) = (320usize, 224usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    {
         for y in 0..h {
             for x in 0..w {
                 let c = px(&s, x, y);
@@ -92,6 +92,14 @@ fn vdp1test_draws_every_part() {
                 rgba[o..o + 4].copy_from_slice(&[r, g, b, 255]);
             }
         }
+    }
+    if let Ok(dir) = std::env::var("PEACH_VDP1_PNG") {
         peach_test::write_png(std::path::Path::new(&dir).join("vdp1test.png").as_path(), w as u32, h as u32, &rgba).unwrap();
     }
+    // the golden: the displayed framebuffer's 320 x 224 as the contact sheet showed it
+    // (approved 2026-10-18)
+    let hash = peach_test::frame_hash(w as u32, h as u32, &rgba);
+    assert_eq!(format!("{hash:016x}"), GOLDEN, "vdp1test's picture changed: new contact sheet");
 }
+
+const GOLDEN: &str = "2af0a197e70cd5fc";

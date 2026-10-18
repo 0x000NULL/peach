@@ -1,6 +1,6 @@
 //! VDP2's test screen: `vdp2test` (tests/roms/vdp2test, ours) sets up the back screen and NBG0-NBG3;
-//! these pixels follow from its setup (see the program's header comment). No golden hashes
-//! until the contact sheet is reviewed.
+//! these pixels follow from its setup (see the program's header comment), and the picture is
+//! pinned as a golden after the contact-sheet review.
 
 use peach_core::{Picture, Saturn};
 
@@ -58,4 +58,9 @@ fn the_test_screen() {
     assert_eq!(px(&p, 16, 156), green, "row 20 starts at line 156");
     assert_eq!(px(&p, 16, 155), back);
     assert_eq!(px(&p, 16, 220), back);
+    // the golden (approved 2026-10-18)
+    let hash = peach_test::frame_hash(p.width, p.height, &p.rgba);
+    assert_eq!(format!("{hash:016x}"), GOLDEN, "vdp2test's picture changed: new contact sheet");
 }
+
+const GOLDEN: &str = "02c441fb7b864ab8";

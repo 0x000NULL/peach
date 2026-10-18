@@ -11,8 +11,8 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | cputest | cputest.cue | PASS under both schedules: the manual's worked examples, DIV1, multiply/MAC, TAS, the slot PC-relative rule, DIVU, FRT, the cache (fill, stale, purge, write-through, two-way RAM), TRAPA/illegal/address-error exceptions | `boot.rs` |
 | scutest | scutest.cue | PASS under both schedules: TVSTAT V-blank, 263 H-blank-ins a field, V-blank-in at line 224, taking an interrupt clears IST, Timer 0 at its line, Timer 1 on the Timer 0 line / every line / never when too long, DMA levels 0-2 (GO, B-bus, write add 32, indirect, update bits, V-blank-in start), DMA-illegal, the SMPC interrupt | `boot.rs` |
 | dsptest | dsptest.cue | PASS: a DSP program loaded through PPAF/PPD sums work RAM it fetched by DMA in an LPS loop and writes the sum back by DMA; ENDI's status, E cleared on read, PDA/PDD read-back | `boot.rs` |
-| vdp1test | vdp1test.cue | PASS: one of every part each frame (normal/scaled/distorted sprites in each color mode, polygon, polyline, line, Gouraud, half-transparency, clipping, local coordinates), EDSR CEF polled, MODR/COPR; 30 framebuffer pixels checked | `vdp1.rs` |
-| vdp2test | vdp2test.cue | PASS: back screen, NBG0 16-color checkerboard, NBG1 256-color gradient, NBG2 2x2 character, NBG3 rows, priorities; 17 picture pixels checked (no sprites: covered by host tests) | `vdp2.rs` |
+| vdp1test | vdp1test.cue | PASS: one of every part each frame (normal/scaled/distorted sprites in each color mode, polygon, polyline, line, Gouraud, half-transparency, clipping, local coordinates), EDSR CEF polled, MODR/COPR; 30 framebuffer pixels checked; golden `2af0a197e70cd5fc` (approved 2026-10-18) | `vdp1.rs` |
+| vdp2test | vdp2test.cue | PASS: back screen, NBG0 16-color checkerboard, NBG1 256-color gradient, NBG2 2x2 character, NBG3 rows, priorities; 17 picture pixels checked (no sprites: covered by host tests); golden `02c441fb7b864ab8` (approved 2026-10-18) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)
@@ -39,3 +39,11 @@ and memory manager screens, exact BIOS boot timing.
   (`docs/M1-SYNC.md`). Hardware programs share through the cache-through area (ST-202 p10). A
   title found depending on cached-area ordering is listed here with the evidence before anything
   changes.
+
+## Readings to verify against titles at M2
+
+The approved goldens lock these in; if a title proves one wrong, the golden changes with a new
+contact sheet (expected, not a regression):
+- **The color RAM address offset** taken from Figs 10.2/10.4 (the register page's byte
+  formulas disagree for mode 2).
+- **The 16-bit sprite types' PR/CC/DC bit layout**, reconstructed from a garbled figure.
