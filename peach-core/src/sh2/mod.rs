@@ -1,0 +1,583 @@
+//! The SH7604 (SH-2): the reference interpreter, its memory interface (cache, cache-through,
+//! the purge and array areas, the on-chip registers) and exception processing.
+//!
+//! Sources (CLEAN-ROOM): Hitachi's SH-1/SH-2 Programming Manual (instructions; notes
+//! `sh2-isa.md`) and the SH7604 Hardware Manual (exceptions, cache, on-chip modules; notes
+//! `sh7604-modules.md`). Where the manuals are ambiguous the choice is named at the code and in
+//! CLEAN-ROOM's "Choices on ambiguities".
+
+pub mod cache;
+mod exec;
+pub mod onchip;
+#[cfg(test)]
+mod tests;
+
+use cache::{Cache, Lookup};
+use onchip::OnChip;
+
+/// SR bits (Programming Manual p.16; the I3-I0 mask at bits 7-4).
+pub const T: u32 = 0x001;
+pub const S: u32 = 0x002;
+pub const IMASK: u32 = 0x0F0;
+pub const Q: u32 = 0x100;
+pub const M: u32 = 0x200;
+/// SR bits that LDC, LDC.L and RTE can write (p.94).
+pub const SR_MASK: u32 = 0x3F3;
+
+/// Exception vector numbers (SH7604 Table 4.3).
+pub mod vector {
+    pub const GENERAL_ILLEGAL: u32 = 4;
+    pub const SLOT_ILLEGAL: u32 = 6;
+    pub const CPU_ADDRESS_ERROR: u32 = 9;
+    pub const DMA_ADDRESS_ERROR: u32 = 10;
+    pub const NMI: u32 = 11;
+}
+
+/// The opcode in Peach's HLE BIOS window that traps to Rust: `F0nn` (1111 is unassigned on the
+/// SH-2, p.291), only when fetched from the BIOS ROM window. `nn` names the service.
+pub const HLE_TRAP: u16 = 0xF000;
+
+/// The memory outside the CPU: everything below the on-chip modules (A28-A0 after the cache
+/// decision). `now` is the accessing CPU's local cycle count, so devices can catch up to it.
+pub trait Sh2Bus {
+    fn read8(&mut self, cpu: usize, addr: u32, now: u64) -> u8;
+    fn read16(&mut self, cpu: usize, addr: u32, now: u64) -> u16;
+    fn read32(&mut self, cpu: usize, addr: u32, now: u64) -> u32;
+    fn write8(&mut self, cpu: usize, addr: u32, v: u8, now: u64);
+    fn write16(&mut self, cpu: usize, addr: u32, v: u16, now: u64);
+    fn write32(&mut self, cpu: usize, addr: u32, v: u32, now: u64);
+    /// Extra cycles one external access at `addr` costs (wait states; approximate).
+    fn wait(&self, addr: u32) -> u32;
+}
+
+/// What a step ended with, for the scheduler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// An instruction (or an exception entry) ran.
+    Ran,
+    /// The CPU is in SLEEP with nothing to wake it.
+    Sleeping,
+    /// The CPU fetched an HLE trap `F0nn` in the BIOS window; PC is still at the trap. The
+    /// machine runs service `nn` and then calls [`Sh2::hle_return`].
+    Hle(u8),
+}
+
+pub struct Sh2 {
+    pub r: [u32; 16],
+    pub sr: u32,
+    pub gbr: u32,
+    pub vbr: u32,
+    pub mach: u32,
+    pub macl: u32,
+    pub pr: u32,
+    /// The address of the next instruction to execute.
+    pub pc: u32,
+    /// Local time in CPU clock cycles.
+    pub cycles: u64,
+    pub cache: Cache,
+    pub onchip: OnChip,
+    /// Which CPU this is (0 master, 1 slave): passed to the bus.
+    pub id: usize,
+    /// An external interrupt request from the SCU: (level 1-15, vector). Level 0 = none.
+    pub irl: (u8, u8),
+    /// NMI requested (edge, consumed when taken).
+    pub nmi: bool,
+    pub sleeping: bool,
+    /// Interrupts are not accepted before the next instruction (after LDC/LDS/STC/STS).
+    int_block: bool,
+    /// While executing a delay slot: the branch target (for slot-illegal and PC-relative).
+    slot_target: Option<u32>,
+    /// A CPU address error raised by the current instruction.
+    address_error: bool,
+    /// Instructions executed (for MIPS numbers and traces).
+    pub instructions: u64,
+}
+
+impl Sh2 {
+    pub fn new(id: usize) -> Sh2 {
+        Sh2 {
+            r: [0; 16],
+            sr: IMASK,
+            gbr: 0,
+            vbr: 0,
+            mach: 0,
+            macl: 0,
+            pr: 0,
+            pc: 0,
+            cycles: 0,
+            cache: Cache::default(),
+            onchip: OnChip::default(),
+            id,
+            irl: (0, 0),
+            nmi: false,
+            sleeping: false,
+            int_block: false,
+            slot_target: None,
+            address_error: false,
+            instructions: 0,
+        }
+    }
+
+    /// Power-on reset (SH7604 §4.2): PC and SP from the vector table at 0 and 4, VBR 0, SR.I
+    /// 1111, the on-chip modules initialised, CCR.CE cleared (the cache's tags are not).
+    pub fn power_on<B: Sh2Bus>(&mut self, bus: &mut B) {
+        self.onchip = OnChip::default();
+        self.cache.ccr = 0;
+        self.vbr = 0;
+        self.sr = IMASK;
+        self.sleeping = false;
+        self.int_block = false;
+        self.slot_target = None;
+        self.pc = bus.read32(self.id, 0, self.cycles);
+        self.r[15] = bus.read32(self.id, 4, self.cycles);
+    }
+
+    #[inline]
+    pub fn t(&self) -> bool {
+        self.sr & T != 0
+    }
+
+    #[inline]
+    pub fn set_t(&mut self, v: bool) {
+        self.sr = (self.sr & !T) | v as u32;
+    }
+
+    /// The interrupt mask (SR.I3-I0).
+    pub fn imask(&self) -> u32 {
+        (self.sr & IMASK) >> 4
+    }
+
+    // ---- memory ------------------------------------------------------------------------------
+
+    fn misaligned(&mut self, addr: u32, size: u32) -> bool {
+        if addr & (size - 1) != 0 {
+            self.address_error = true;
+            return true;
+        }
+        false
+    }
+
+    /// A line fill from external memory into way `w`: four longwords, the requested one last
+    /// (Fig 8.4).
+    fn fill<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, w: usize) {
+        let base = addr & 0x1FFF_FFF0;
+        let at = Cache::line(addr, w);
+        let crit = addr & 0xC;
+        for k in 1..=4u32 {
+            let off = (crit + 4 * k) & 0xC;
+            let v = bus.read32(self.id, base | off, self.cycles);
+            self.cycles += 1 + bus.wait(base) as u64;
+            self.cache.data[at + off as usize..at + off as usize + 4].copy_from_slice(&v.to_be_bytes());
+        }
+    }
+
+    /// The cache line holding `addr` (filling it on a miss), or None to go to memory.
+    #[inline]
+    fn cached_line<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, fetch: bool) -> Option<usize> {
+        match self.cache.lookup(addr, fetch) {
+            Lookup::Hit(w) => Some(Cache::line(addr, w)),
+            Lookup::Fill(w) => {
+                self.fill(bus, addr, w);
+                Some(Cache::line(addr, w))
+            }
+            Lookup::Bypass => None,
+        }
+    }
+
+    pub fn read8<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u8 {
+        match addr >> 29 {
+            0 if self.cache.enabled() => match self.cached_line(bus, addr, false) {
+                Some(l) => self.cache.data[l + (addr & 15) as usize],
+                None => self.ext_read8(bus, addr),
+            },
+            0 | 1 => self.ext_read8(bus, addr),
+            6 => self.cache.data[(addr & 0xFFF) as usize],
+            7 => self.onchip_read(addr, 1) as u8,
+            _ => 0,
+        }
+    }
+
+    pub fn read16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
+        if self.misaligned(addr, 2) {
+            return 0;
+        }
+        match addr >> 29 {
+            0 if self.cache.enabled() => match self.cached_line(bus, addr, false) {
+                Some(l) => {
+                    let i = l + (addr & 15) as usize;
+                    u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]])
+                }
+                None => self.ext_read16(bus, addr),
+            },
+            0 | 1 => self.ext_read16(bus, addr),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]])
+            }
+            7 => self.onchip_read(addr, 2) as u16,
+            _ => 0,
+        }
+    }
+
+    pub fn read32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
+        if self.misaligned(addr, 4) {
+            return 0;
+        }
+        match addr >> 29 {
+            0 if self.cache.enabled() => match self.cached_line(bus, addr, false) {
+                Some(l) => {
+                    let i = l + (addr & 15) as usize;
+                    u32::from_be_bytes(self.cache.data[i..i + 4].try_into().unwrap())
+                }
+                None => self.ext_read32(bus, addr),
+            },
+            0 | 1 => self.ext_read32(bus, addr),
+            3 => self.cache.read_address_array(addr),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                u32::from_be_bytes(self.cache.data[i..i + 4].try_into().unwrap())
+            }
+            7 => self.onchip_read(addr, 4),
+            _ => 0,
+        }
+    }
+
+    /// The instruction at `addr` (fetches go through the cache with the ID bit).
+    #[inline]
+    fn fetch<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
+        if addr & 1 != 0 || addr >> 29 == 7 {
+            self.address_error = true;
+            return 0x0009; // NOP; the address error is taken after it
+        }
+        if addr >> 29 == 0
+            && self.cache.enabled()
+            && let Some(l) = self.cached_line(bus, addr, true)
+        {
+            let i = l + (addr & 15) as usize;
+            return u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]]);
+        }
+        match addr >> 29 {
+            0 | 1 => self.ext_read16(bus, addr),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]])
+            }
+            _ => 0,
+        }
+    }
+
+    fn ext_read8<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u8 {
+        let a = addr & 0x1FFF_FFFF;
+        self.cycles += bus.wait(a) as u64;
+        bus.read8(self.id, a, self.cycles)
+    }
+    fn ext_read16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
+        let a = addr & 0x1FFF_FFFF;
+        self.cycles += bus.wait(a) as u64;
+        bus.read16(self.id, a, self.cycles)
+    }
+    fn ext_read32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
+        let a = addr & 0x1FFF_FFFF;
+        self.cycles += bus.wait(a) as u64;
+        bus.read32(self.id, a, self.cycles)
+    }
+
+    /// Writes go to memory; a cached-area write that hits also updates the data array (p235).
+    /// A cache-through write never touches the data array (p236).
+    pub fn write8<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u8) {
+        match addr >> 29 {
+            0 | 1 => {
+                if addr >> 29 == 0
+                    && self.cache.enabled()
+                    && let Some(w) = self.cache.write_hit(addr)
+                {
+                    self.cache.data[Cache::line(addr, w) + (addr & 15) as usize] = v;
+                }
+                let a = addr & 0x1FFF_FFFF;
+                self.cycles += bus.wait(a) as u64;
+                bus.write8(self.id, a, v, self.cycles);
+            }
+            6 => self.cache.data[(addr & 0xFFF) as usize] = v,
+            7 => self.onchip_write(bus, addr, v as u32, 1),
+            _ => {}
+        }
+    }
+
+    pub fn write16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u16) {
+        if self.misaligned(addr, 2) {
+            return;
+        }
+        match addr >> 29 {
+            0 | 1 => {
+                if addr >> 29 == 0
+                    && self.cache.enabled()
+                    && let Some(w) = self.cache.write_hit(addr)
+                {
+                    let i = Cache::line(addr, w) + (addr & 15) as usize;
+                    self.cache.data[i..i + 2].copy_from_slice(&v.to_be_bytes());
+                }
+                let a = addr & 0x1FFF_FFFF;
+                self.cycles += bus.wait(a) as u64;
+                bus.write16(self.id, a, v, self.cycles);
+            }
+            2 => self.cache.purge_line(addr),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                self.cache.data[i..i + 2].copy_from_slice(&v.to_be_bytes());
+            }
+            7 if addr >= 0xFFFF_FE00 => {
+                self.onchip_write(bus, addr, v as u32, 2);
+            } // FFFF8000-FFFFBFFF: the SDRAM mode register writes, nothing to model
+            _ => {}
+        }
+    }
+
+    pub fn write32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u32) {
+        if self.misaligned(addr, 4) {
+            return;
+        }
+        match addr >> 29 {
+            0 | 1 => {
+                if addr >> 29 == 0
+                    && self.cache.enabled()
+                    && let Some(w) = self.cache.write_hit(addr)
+                {
+                    let i = Cache::line(addr, w) + (addr & 15) as usize;
+                    self.cache.data[i..i + 4].copy_from_slice(&v.to_be_bytes());
+                }
+                let a = addr & 0x1FFF_FFFF;
+                self.cycles += bus.wait(a) as u64;
+                bus.write32(self.id, a, v, self.cycles);
+            }
+            2 => self.cache.purge_line(addr),
+            3 => self.cache.write_address_array(addr, v),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                self.cache.data[i..i + 4].copy_from_slice(&v.to_be_bytes());
+            }
+            7 => self.onchip_write(bus, addr, v, 4),
+            _ => {}
+        }
+    }
+
+    /// On-chip registers at FFFFFE00h-FFFFFFFFh. Byte access to FFFFFF00h and up, and longword
+    /// access below it, are CPU address errors (Table 4.6).
+    fn onchip_read(&mut self, addr: u32, size: u32) -> u32 {
+        if addr < 0xFFFF_FE00 {
+            return 0;
+        }
+        if (addr >= 0xFFFF_FF00 && size == 1) || (addr < 0xFFFF_FF00 && size == 4) {
+            self.address_error = true;
+            return 0;
+        }
+        if addr == 0xFFFF_FE92 {
+            return self.cache.ccr as u32;
+        }
+        let (v, stall) = self.onchip.read(addr, size, self.cycles);
+        self.cycles += stall;
+        v
+    }
+
+    fn onchip_write<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u32, size: u32) {
+        if addr < 0xFFFF_FE00 {
+            return;
+        }
+        if (addr >= 0xFFFF_FF00 && size == 1) || (addr < 0xFFFF_FF00 && size == 4) {
+            self.address_error = true;
+            return;
+        }
+        if addr == 0xFFFF_FE92 {
+            self.cache.write_ccr(v as u8);
+            return;
+        }
+        self.cycles += self.onchip.write(addr, v, size, self.cycles);
+        if self.onchip.dma_kick {
+            self.run_dma(bus);
+        }
+    }
+
+    /// Runs the auto-request DMA channels to completion (SH7604 §9). The transfers happen at
+    /// once and their bus time is charged to this CPU; the channel's TE and DEI follow. External
+    /// memory only (the DMAC cannot reach the cache, p301); a channel aimed at the on-chip area is
+    /// stopped with an address error. Approximate timing: M8 revisits it if a title depends on it.
+    fn run_dma<B: Sh2Bus>(&mut self, bus: &mut B) {
+        self.onchip.dma_kick = false;
+        for ch in 0..2 {
+            let c = self.onchip.dma[ch];
+            if c.chcr & 0x203 != 0x201 || self.onchip.dmaor & 7 != 1 {
+                continue;
+            }
+            let ts = c.chcr >> 10 & 3;
+            let unit = [1u32, 2, 4, 16][ts as usize];
+            let step = |mode: u32, unit: u32| -> u32 {
+                match mode {
+                    1 => unit,
+                    2 => unit.wrapping_neg(),
+                    _ => 0,
+                }
+            };
+            let (mut sar, mut dar) = (c.sar, c.dar);
+            let mut tcr = if c.tcr == 0 { 0x100_0000 } else { c.tcr };
+            let (dm, sm) = (c.chcr >> 14 & 3, c.chcr >> 12 & 3);
+            while tcr > 0 {
+                if sar >> 29 >= 2 || dar >> 29 >= 2 {
+                    self.onchip.dmaor |= 4; // AE
+                    break;
+                }
+                let (s, d) = (sar & 0x1FFF_FFFF, dar & 0x1FFF_FFFF);
+                let now = self.cycles;
+                match ts {
+                    0 => {
+                        let v = bus.read8(self.id, s, now);
+                        bus.write8(self.id, d, v, now);
+                    }
+                    1 => {
+                        let v = bus.read16(self.id, s, now);
+                        bus.write16(self.id, d, v, now);
+                    }
+                    2 => {
+                        let v = bus.read32(self.id, s, now);
+                        bus.write32(self.id, d, v, now);
+                    }
+                    _ => {
+                        // 16 bytes: four longword reads then four writes; TCR counts longwords
+                        let mut b = [0u32; 4];
+                        for (i, x) in b.iter_mut().enumerate() {
+                            *x = bus.read32(self.id, s + 4 * i as u32, now);
+                        }
+                        let writes = tcr.min(4);
+                        for (i, x) in b.iter().take(writes as usize).enumerate() {
+                            bus.write32(self.id, d + 4 * i as u32, *x, now);
+                        }
+                    }
+                }
+                self.cycles += 2 + bus.wait(s) as u64 + bus.wait(d) as u64;
+                // the source of a 16-byte transfer always advances by 16 (p254)
+                sar = sar.wrapping_add(if ts == 3 { 16 } else { step(sm, unit) });
+                dar = dar.wrapping_add(step(dm, unit));
+                tcr -= if ts == 3 { tcr.min(4) } else { 1 };
+            }
+            let c = &mut self.onchip.dma[ch];
+            c.sar = sar;
+            c.dar = dar;
+            c.tcr = tcr & 0xFF_FFFF;
+            if tcr == 0 {
+                c.chcr |= 2; // TE
+            }
+        }
+    }
+
+    // ---- exceptions --------------------------------------------------------------------------
+
+    /// Pushes SR and `ret`, then jumps through VBR + 4 * `vec` (SH7604 §4.1.2, Fig 5.6).
+    fn exception<B: Sh2Bus>(&mut self, bus: &mut B, vec: u32, ret: u32) {
+        let sp = self.r[15].wrapping_sub(4);
+        self.write32(bus, sp, self.sr);
+        let sp = sp.wrapping_sub(4);
+        self.write32(bus, sp, ret);
+        self.r[15] = sp;
+        // no further address errors are accepted during the sequence (§4.8)
+        self.address_error = false;
+        self.pc = self.read32(bus, self.vbr.wrapping_add(vec * 4));
+        self.address_error = false;
+        self.cycles += 8;
+    }
+
+    /// The highest-priority interrupt that SR's mask accepts: (level, vector). NMI is level 16
+    /// and sets the mask to 15 (p89). IRL wins ties with on-chip modules (Table 4.1's order).
+    fn pending_interrupt(&mut self) -> Option<(u32, u32)> {
+        if self.nmi {
+            return Some((16, vector::NMI));
+        }
+        let mask = self.imask();
+        let mut best = None;
+        if self.irl.0 as u32 > mask {
+            best = Some((self.irl.0 as u32, self.irl.1 as u32));
+        }
+        if let Some((lvl, vec)) = self.onchip.pending(self.cycles)
+            && lvl > mask
+            && best.is_none_or(|(b, _)| lvl > b)
+        {
+            best = Some((lvl, vec));
+        }
+        best
+    }
+
+    /// The time the next on-chip event (FRT, DIVU, WDT, DMAC) is due, for the scheduler.
+    pub fn next_onchip_event(&self) -> u64 {
+        self.onchip.next_event()
+    }
+
+    /// Runs one instruction (with its delay slot, if a branch) or takes one exception.
+    pub fn step<B: Sh2Bus>(&mut self, bus: &mut B) -> Step {
+        if !self.int_block
+            && let Some((lvl, vec)) = self.pending_interrupt()
+        {
+            if lvl == 16 {
+                self.nmi = false;
+            }
+            self.sleeping = false;
+            let pc = self.pc;
+            self.exception(bus, vec, pc);
+            self.sr = (self.sr & !IMASK) | (lvl.min(15) << 4);
+            return Step::Ran;
+        }
+        if self.sleeping {
+            return Step::Sleeping;
+        }
+        self.int_block = false;
+        let pc = self.pc;
+        let op = self.fetch(bus, pc);
+        if op & 0xFF00 == HLE_TRAP && pc < 0x0008_0000 {
+            return Step::Hle(op as u8);
+        }
+        self.instructions += 1;
+        self.cycles += 1;
+        self.pc = pc.wrapping_add(2);
+        self.execute(bus, op, pc);
+        if self.address_error {
+            self.address_error = false;
+            let ret = self.pc;
+            self.exception(bus, vector::CPU_ADDRESS_ERROR, ret);
+        }
+        Step::Ran
+    }
+
+    /// After the machine ran HLE service `nn`: return to PR, as the trampoline's `RTS` would.
+    pub fn hle_return(&mut self) {
+        self.pc = self.pr;
+        self.cycles += 4;
+    }
+
+    /// Runs the instruction in the delay slot at `slot` for a branch to `target`. Branches
+    /// and undefined codes there raise a slot illegal instruction exception, which saves the
+    /// branch target (§4.5, Table 4.11).
+    fn delay_slot<B: Sh2Bus>(&mut self, bus: &mut B, slot: u32, target: u32) {
+        let op = self.fetch(bus, slot);
+        self.instructions += 1;
+        self.cycles += 1;
+        if exec::changes_pc(op) || exec::is_illegal(op) {
+            self.exception(bus, vector::SLOT_ILLEGAL, target);
+            return;
+        }
+        // The branch completes after its slot: PC is the target while the slot runs (a
+        // PC-relative slot instruction uses the target, below), and the slot cannot branch.
+        self.slot_target = Some(target);
+        self.pc = target;
+        self.execute(bus, op, slot);
+        self.slot_target = None;
+    }
+
+    /// The `PC` an instruction at `addr` computes with: its address + 4, or in a delay slot the
+    /// branch destination + 2 (Programming Manual p.110, p.118: "the PC points to an address
+    /// specified by (the starting address of the branch destination) + 2"; the worked example on
+    /// p.111 agrees). Only PC-relative loads and MOVA read it in a slot (the rest cannot be
+    /// there). CLEAN-ROOM "Choices on ambiguities".
+    #[inline]
+    fn pc_of(&self, addr: u32) -> u32 {
+        match self.slot_target {
+            Some(t) => t.wrapping_add(2),
+            None => addr.wrapping_add(4),
+        }
+    }
+}

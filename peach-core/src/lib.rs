@@ -5,6 +5,7 @@
 //! (`peach-prompt.md`); at M0 the core is the disc layer and the IP.BIN reader.
 
 pub mod disc;
+pub mod sh2;
 
 /// The picture the machine shows: width, height and RGBA8 rows. Until VDP2 exists (M2) it is
 /// the black 320 x 224 screen a Saturn shows with the display off.
@@ -17,7 +18,7 @@ pub struct Picture {
 impl Picture {
     pub fn black(width: u32, height: u32) -> Picture {
         let mut rgba = vec![0u8; (width * height * 4) as usize];
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             px[3] = 255;
         }
         Picture { width, height, rgba }
