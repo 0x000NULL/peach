@@ -56,6 +56,40 @@ value: S = 64 cycles (about 2.2 us), to be measured, not assumed.
   (computed from its local time and FRC state, so the captured value is exact even when it is
   behind or ahead), sets ICF, and raises its interrupt if enabled.
 
+## The other clocked agents (review, 2026-10-18)
+
+The same two schedules and the same equality gate cover every agent:
+- **The 68000 (SCSP side, M5)** is a **third CPU** in both schedules: in the reference it is
+  stepped when its local time is lowest, like the SH-2s; in slices it runs its slice after the
+  slave. Its accesses to sound RAM and SCSP registers are private to the sound side; an SH-2
+  access to sound RAM or the SCSP brings the 68000 up to the SH-2's time first (rule (a)).
+- **The SCU DSP (M2)** is a **slaved agent**: it has no observable timing of its own except its
+  end flag, DMA and interrupt, so it runs inside the event queue, caught up to the accessor's
+  time whenever an SH-2 touches the SCU (rule (a)) and at each slice boundary.
+- **The CD block HLE (M1 read path, M4 in full)** is **event-driven**: its periodic status
+  report, seek and sector-arrival timings are events on the queue; an SH-2 access to its
+  registers catches it up first (rule (a)). It never runs on host time.
+- **VDP1 and VDP2 worker threads (M2/M3)** only ever compute what the emulated timeline already
+  decided: their work is handed over at emulated times and joined before anything that can
+  observe it (a CPU framebuffer access, a VDP status read, the frame's end). Their results never
+  depend on how fast a host thread runs.
+
+## Invariants, each with a test
+
+1. **The spin-wait rule only ends a slice early. It never changes what a CPU sees**: the read
+   returns what memory holds at that point in the schedule either way; the rule only moves the
+   slice boundary. Test (`peach-core` dual-CPU tests and our `spin` program): the master spins on
+   a cache-through word that the slave writes after a delay, under both schedules; the final
+   state (both CPUs' registers, the TTY, the iteration count recorded by each CPU) is identical
+   between the two, and identical with the rule disabled.
+2. **Determinism.** Slice boundaries depend only on emulated time and these rules, never on host
+   time or thread scheduling (the VDP workers included). Test: the same program run twice under
+   each schedule gives an identical trace hash (every instruction's PC and cycle, both CPUs, plus
+   every event's time), asserted in CI.
+3. **The gate is not homebrew-only.** At M1/M2 the reference schedule is run locally against at
+   least one checkpoint of two titles: Virtua Fighter 2 (dual CPU) and Daytona USA (the CD path),
+   frame hash and RAM hash equal to the slice schedule's; the result goes in PROGRESS.
+
 ## What is deliberately not done at M1
 
 - No run-ahead with checkpoints and rollback (Starfruit's RSP phase A). Only if M6 measures that
