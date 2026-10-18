@@ -2,13 +2,15 @@
 //! interrupts and timers (VDP2 User's Manual ST-058 §2; SCU Precautions ST-210 No.30-31).
 //! The renderer arrives at M2.
 //!
-//! Timing (CLEAN-ROOM "Choices on ambiguities"): an NTSC field is 263 lines (ST-210 No.30). A
-//! line is 1708 system clocks in the 320/640 modes and 1820 in the 352/704 modes: Timer 1
-//! counts a line at a quarter of the system clock and ST-210 No.31 gives its last count as
-//! 1AAh and 1C6h, so 427 and 455 counts a line. H-blank begins after the active dots (4 clocks
-//! a dot, 2 in hi-res). V-blank-in is at the start of the first line past the visible height,
+//! Timing: an NTSC field is 263 lines of 1708 clocks in the 320/640 modes (VDP1 User's Manual
+//! ST-013 Table 4.4; ST-210 No.30), 1820 in the 352/704 modes (Table 4.4's 352 row; ST-210
+//! No.31's Timer 1 range, 1C6h counts at a quarter of the clock, agrees). Choices (CLEAN-ROOM
+//! "Choices on ambiguities"): H-blank begins after the active dots (4 clocks a dot, 2 in
+//! hi-res). V-blank-in is at the start of the first line past the visible height,
 //! V-blank-out at the start of the field's last line (ST-210 No.30: T0C = 1 is the H-blank-in
 //! just before the first visible line, and T0C = 0 fires with V-blank-out).
+
+pub mod render;
 
 pub const VRAM_SIZE: usize = 0x8_0000;
 pub const CRAM_SIZE: usize = 0x1000;

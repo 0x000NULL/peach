@@ -11,6 +11,7 @@ pub mod disc;
 pub mod scu;
 pub mod sh2;
 pub mod smpc;
+pub mod vdp1;
 pub mod vdp2;
 
 use bus::Bus;
@@ -283,7 +284,10 @@ impl Saturn {
             Some((c, t)) => t + smpc::duration_us(c) * self.clock / 1_000_000,
             None => u64::MAX,
         };
-        smpc.min(self.next_video_event()).min(self.bus.scu.timer1_at.unwrap_or(u64::MAX)).min(self.bus.scu.next_dma_end())
+        smpc.min(self.next_video_event())
+            .min(self.bus.scu.timer1_at.unwrap_or(u64::MAX))
+            .min(self.bus.scu.next_dma_end())
+            .min(self.bus.vdp1.draw_ends.unwrap_or(u64::MAX))
     }
 
     fn next_video_event(&self) -> u64 {
@@ -325,6 +329,9 @@ impl Saturn {
                 if self.bus.scu.vblank_out() {
                     self.scu_signal(scu::irq::TIMER0, scu::factor::TIMER0, t);
                 }
+                if self.bus.vdp1.field_change() {
+                    self.bus.vdp1_start_draw(t);
+                }
             }
         }
         if let Some(t) = self.bus.scu.timer1_at
@@ -332,6 +339,12 @@ impl Saturn {
         {
             self.bus.scu.timer1_at = None;
             self.scu_signal(scu::irq::TIMER1, scu::factor::TIMER1, t);
+        }
+        if let Some(t) = self.bus.vdp1.draw_ends
+            && t <= now
+            && self.bus.vdp1.finish_draw()
+        {
+            self.scu_signal(scu::irq::SPRITE_END, scu::factor::SPRITE_END, t);
         }
     }
 
@@ -457,9 +470,11 @@ impl Saturn {
         self.frame
     }
 
-    /// The displayed picture.
+    /// The displayed picture: VDP2's screens over its sprite layer, the displayed VDP1 framebuffer.
     pub fn picture(&self) -> Picture {
-        Picture::black(320, 224)
+        let v1 = &self.bus.vdp1;
+        let sprite = vdp2::render::SpriteLayer { fb: v1.display(), width: v1.fb_width(), eight_bit: v1.eight_bit() };
+        vdp2::render::render(&self.bus.vdp2, &sprite)
     }
 
     /// Our test programs' mailbox, if one was written.

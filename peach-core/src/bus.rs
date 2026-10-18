@@ -9,6 +9,7 @@
 use crate::scu::{self, Scu};
 use crate::sh2::Sh2Bus;
 use crate::smpc::Smpc;
+use crate::vdp1::Vdp1;
 use crate::vdp2::Vdp2;
 
 pub const BIOS_SIZE: usize = 0x8_0000;
@@ -29,12 +30,9 @@ pub struct Bus {
     pub backup: Box<[u8]>,
     pub smpc: Smpc,
     pub scu: Scu,
+    pub vdp1: Vdp1,
     pub vdp2: Vdp2,
-    /// Plain storage until their milestones: VDP1 VRAM + framebuffer window, VDP1 registers,
-    /// the sound region, the CD block window.
-    pub vdp1_vram: Box<[u8]>,
-    pub vdp1_fb: Box<[u8]>,
-    pub vdp1_regs: Box<[u8]>,
+    /// Plain storage until their milestones: the sound region, the CD block window.
     pub sound: Box<[u8]>,
     pub cdb: Box<[u8]>,
     /// FRT captures requested since the scheduler last looked.
@@ -58,10 +56,8 @@ impl Default for Bus {
             backup: mem(0x1_0000),
             smpc: Smpc::default(),
             scu: Scu::default(),
+            vdp1: Vdp1::default(),
             vdp2: Vdp2::default(),
-            vdp1_vram: mem(0x8_0000),
-            vdp1_fb: mem(0x4_0000),
-            vdp1_regs: mem(0x20),
             sound: mem(0x10_0000),
             cdb: mem(0x10_0000),
             captures: Vec::new(),
@@ -77,6 +73,7 @@ enum Target<'a> {
     Smpc(u32),
     Init(usize),
     Scu(u32),
+    Vdp1(usize),
     Vdp2(usize),
     /// A-bus cartridge space with no cartridge: reads all ones.
     Open,
@@ -97,9 +94,10 @@ impl Bus {
             0x200..=0x57F => Target::Open,
             0x580..=0x58F => Target::Mem(&mut self.cdb, a as usize & 0xF_FFFF),
             0x5A0..=0x5BF => Target::Mem(&mut self.sound, a as usize & 0xF_FFFF),
-            0x5C0..=0x5C7 => Target::Mem(&mut self.vdp1_vram, a as usize & 0x7_FFFF),
-            0x5C8..=0x5CF => Target::Mem(&mut self.vdp1_fb, a as usize & 0x3_FFFF),
-            0x5D0 => Target::Mem(&mut self.vdp1_regs, a as usize & 0x1F),
+            0x5C0..=0x5C7 => Target::Mem(&mut self.vdp1.vram, a as usize & 0x7_FFFF),
+            // the CPU sees the framebuffer being drawn (p38)
+            0x5C8..=0x5CF => Target::Mem(&mut self.vdp1.fb[self.vdp1.draw_fb], a as usize & 0x3_FFFF),
+            0x5D0 => Target::Vdp1(a as usize & 0x1F),
             0x5E0..=0x5EF => Target::Mem(&mut self.vdp2.vram, a as usize & 0x7_FFFF),
             0x5F0..=0x5F7 => Target::Mem(&mut self.vdp2.cram, a as usize & 0xFFF),
             0x5F8 => Target::Vdp2(a as usize & 0x1FF),
@@ -130,6 +128,18 @@ impl Bus {
         }
     }
 
+    fn vdp1_write(&mut self, o: usize, v: u16, now: u64) {
+        if self.vdp1.write(o, v) {
+            self.vdp1_start_draw(now);
+        }
+    }
+
+    /// Starts a VDP1 drawing at `now`: drawn at once, its end is an event.
+    pub fn vdp1_start_draw(&mut self, now: u64) {
+        let cycles = self.vdp1.start_draw();
+        self.vdp1.draw_ends = Some(now + cycles);
+    }
+
     fn init_write(&mut self, cpu: usize, now: u64) {
         self.captures.push(Capture { cpu, time: now });
         self.sync_request = true;
@@ -158,6 +168,7 @@ impl Sh2Bus for Bus {
             Target::Mem(m, i) => m[i],
             Target::Smpc(r) => self.smpc.read(r, now),
             Target::Scu(o) => (self.scu_read(o, now) >> ((3 - (o & 3)) * 8)) as u8,
+            Target::Vdp1(o) => (self.vdp1.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Vdp2(o) => (self.vdp2.read(o, now) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Open => 0xFF,
             Target::Init(_) => 0,
@@ -173,6 +184,7 @@ impl Sh2Bus for Bus {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
             Target::Smpc(_) => u16::from_be_bytes([0, self.read8(cpu, a | 1, now)]),
             Target::Scu(o) => (self.scu_read(o, now) >> ((2 - (o & 2)) * 8)) as u16,
+            Target::Vdp1(o) => self.vdp1.read(o),
             Target::Vdp2(o) => self.vdp2.read(o, now),
             Target::Open => 0xFFFF,
             Target::Init(_) => 0,
@@ -188,6 +200,7 @@ impl Sh2Bus for Bus {
             Target::Mem(m, i) => u32::from_be_bytes(rd(m, i)),
             Target::Smpc(_) => (self.read16(cpu, a, now) as u32) << 16 | self.read16(cpu, a + 2, now) as u32,
             Target::Scu(o) => self.scu_read(o, now),
+            Target::Vdp1(o) => (self.vdp1.read(o) as u32) << 16 | self.vdp1.read(o + 2) as u32,
             Target::Vdp2(o) => (self.vdp2.read(o, now) as u32) << 16 | self.vdp2.read(o + 2, now) as u32,
             Target::Open => 0xFFFF_FFFF,
             Target::Init(_) => 0,
@@ -212,6 +225,7 @@ impl Sh2Bus for Bus {
             }
             Target::Init(cpu) => self.init_write(cpu, now),
             Target::Scu(o) => self.scu_write(o, v as u32, 1, now),
+            Target::Vdp1(_) => {} // word access only (p23)
             Target::Vdp2(o) => {
                 // a byte write to a VDP2 register: merged with the other byte
                 let old = self.vdp2.reg16(o);
@@ -233,6 +247,7 @@ impl Sh2Bus for Bus {
             Target::Smpc(_) => self.write8(cpu, a | 1, v as u8, now),
             Target::Init(c) => self.init_write(c, now),
             Target::Scu(o) => self.scu_write(o, v as u32, 2, now),
+            Target::Vdp1(o) => self.vdp1_write(o, v, now),
             Target::Vdp2(o) => self.vdp2.write(o, v),
             Target::Open => {}
             Target::None => self.unmapped += 1,
@@ -252,6 +267,11 @@ impl Sh2Bus for Bus {
             }
             Target::Init(c) => self.init_write(c, now),
             Target::Scu(o) => self.scu_write(o, v, 4, now),
+            Target::Vdp1(o) => {
+                // long writes are not allowed (ST-210 No.03); taken as two words
+                self.vdp1_write(o, (v >> 16) as u16, now);
+                self.vdp1_write(o + 2, v as u16, now);
+            }
             Target::Vdp2(o) => {
                 self.vdp2.write(o, (v >> 16) as u16);
                 self.vdp2.write(o + 2, v as u16);
