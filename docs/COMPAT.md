@@ -17,7 +17,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | smpctest | smpctest.cue | PASS: INTBACK status then peripherals, each announced by the SMPC interrupt status; continue by toggling CONT brings the port block (a pad held by the test comes back 0-when-pressed, SR C0h); break ends it with no block | `smpc.rs` |
 | rastertest | rastertest.cue | PASS: the back screen changed by the Timer 0 interrupt (T0C = 100) shows from line 99 on and V-blank-out's change from line 0: lines are drawn at their own H-blank-in; golden `cb60785bfe0ac6ab` (approved 2026-10-18) | `vdp2.rs` |
 | vdp2fx | vdp2fx.cue | PASS: color calculation (a half red / half green blend), window W0 (no blend inside), W1 (no blend in dots 240-319); pixels checked golden `db7fbdb878134dc7` (approved 2026-10-18) | `vdp2.rs` |
-| rotatetest | rotatetest.cue | PASS: RBG0 as a 30-degree turned checkerboard floor in perspective (per-line 2-word coefficients, lines 0-55 transparent by the coefficient MSB) over NBG0's line-scrolled stripes; over 1000 RBG0 dots checked against §6.1 computed from the setup, NBG0 dots against the line scroll table; no golden yet (contact sheet pending) | `vdp2.rs` |
+| rotatetest | rotatetest.cue | PASS: RBG0 as a 30-degree turned checkerboard floor in perspective (per-line 2-word coefficients, lines 0-55 transparent by the coefficient MSB) over NBG0's line-scrolled stripes; over 1000 RBG0 dots checked against §6.1 computed from the setup, NBG0 dots against the line scroll table; golden `3c652d59136332bc` (approved 2026-10-18) | `vdp2.rs` |
 | sndtest | sndtest.cue | PASS: the 68000 (SNDON) checks the SCSP's DMA both ways and with the gate, its end interrupt, the per-sample interrupt and timer A at level 5, then plays nine sections, each announced by a sound request (MCIPD bit 5, SCU vector 46h): 9 requests in order; the same text and audio sample for sample under both schedules; 440 Hz and 220 Hz within 2%, the pan's silent sides, FM's partials, the silence after (docs/SCSP.md). Audio golden pending the listening pass | `sound.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
@@ -67,6 +67,11 @@ contact sheet (expected, not a regression):
 - **The 16-bit sprite types' PR/CC/DC bit layout**, reconstructed from a garbled figure.
 - **Extended color calculation (ST-058 Table 12.2)**, garbled in our copy; read as written in
   `vdp2/render.rs`.
+- **RPRCTL is not modelled**: the rotation parameters are re-read from the table every line
+  (exact unless a title rewrites the table mid-frame or relies on RPRCTL's latch).
+- **The rotation parameters' fixed-point formats**, our reading of ST-058 Fig 6.2 (sign bits,
+  fraction widths, the low 6 bits ignored; CLEAN-ROOM "Choices").
+- **Quarter-reduction (ZMCTL 1/4) is not done**: ST-058 Fig 4.16 is illegible in our copy.
 
 ## 68000 SingleStepTests
 

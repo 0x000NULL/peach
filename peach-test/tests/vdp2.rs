@@ -159,8 +159,8 @@ fn a_mid_field_change_shows_from_the_next_line() {
 }
 
 /// `rotatetest`: RBG0 as a floor turned 30 degrees in perspective (per-line coefficients) and
-/// NBG0 with line scroll above it (see the program's header comment). No golden yet: pixels
-/// only, computed from the program's setup.
+/// NBG0 with line scroll above it (see the program's header comment). Pixels computed from the
+/// program's setup, and the golden (contact sheet approved 2026-10-18).
 #[test]
 fn a_rotated_floor_and_line_scroll() {
     let disc = peach_test::own_roms().join("rotatetest.cue");
@@ -213,6 +213,7 @@ fn a_rotated_floor_and_line_scroll() {
         }
     }
     assert!(checked > 1000, "{checked} dots checked");
+    golden(&p, "rotatetest", "3c652d59136332bc");
 }
 
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
