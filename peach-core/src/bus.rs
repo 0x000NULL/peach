@@ -10,7 +10,7 @@ use crate::scu::{self, Scu};
 use crate::sh2::Sh2Bus;
 use crate::smpc::Smpc;
 use crate::vdp1::Vdp1;
-use crate::vdp2::Vdp2;
+use crate::vdp2::{self, Vdp2};
 
 pub const BIOS_SIZE: usize = 0x8_0000;
 pub const WRAM_SIZE: usize = 0x10_0000;
@@ -75,6 +75,8 @@ enum Target<'a> {
     Scu(u32),
     Vdp1(usize),
     Vdp2(usize),
+    /// VDP2 VRAM or CRAM: writes are logged for the render worker.
+    Vdp2Mem(vdp2::Mem, usize),
     /// A-bus cartridge space with no cartridge: reads all ones.
     Open,
     None,
@@ -98,8 +100,8 @@ impl Bus {
             // the CPU sees the framebuffer being drawn (p38)
             0x5C8..=0x5CF => Target::Mem(&mut self.vdp1.fb[self.vdp1.draw_fb], a as usize & 0x3_FFFF),
             0x5D0 => Target::Vdp1(a as usize & 0x1F),
-            0x5E0..=0x5EF => Target::Mem(&mut self.vdp2.vram, a as usize & 0x7_FFFF),
-            0x5F0..=0x5F7 => Target::Mem(&mut self.vdp2.cram, a as usize & 0xFFF),
+            0x5E0..=0x5EF => Target::Vdp2Mem(vdp2::Mem::Vram, a as usize & 0x7_FFFF),
+            0x5F0..=0x5F7 => Target::Vdp2Mem(vdp2::Mem::Cram, a as usize & 0xFFF),
             0x5F8 => Target::Vdp2(a as usize & 0x1FF),
             0x5FE => Target::Scu(a & 0xFF),
             // Work RAM-H; 06100000h-07FFFFFFh taken as its mirror (the map does not say)
@@ -170,6 +172,7 @@ impl Sh2Bus for Bus {
             Target::Scu(o) => (self.scu_read(o, now) >> ((3 - (o & 3)) * 8)) as u8,
             Target::Vdp1(o) => (self.vdp1.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Vdp2(o) => (self.vdp2.read(o, now) >> ((1 - (o & 1)) * 8)) as u8,
+            Target::Vdp2Mem(m, i) => self.vdp2.mem(m)[i],
             Target::Open => 0xFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -186,6 +189,7 @@ impl Sh2Bus for Bus {
             Target::Scu(o) => (self.scu_read(o, now) >> ((2 - (o & 2)) * 8)) as u16,
             Target::Vdp1(o) => self.vdp1.read(o),
             Target::Vdp2(o) => self.vdp2.read(o, now),
+            Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
             Target::Open => 0xFFFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -202,6 +206,7 @@ impl Sh2Bus for Bus {
             Target::Scu(o) => self.scu_read(o, now),
             Target::Vdp1(o) => (self.vdp1.read(o) as u32) << 16 | self.vdp1.read(o + 2) as u32,
             Target::Vdp2(o) => (self.vdp2.read(o, now) as u32) << 16 | self.vdp2.read(o + 2, now) as u32,
+            Target::Vdp2Mem(m, i) => u32::from_be_bytes(rd(self.vdp2.mem(m), i)),
             Target::Open => 0xFFFF_FFFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -232,6 +237,7 @@ impl Sh2Bus for Bus {
                 let v = if o & 1 == 0 { (old & 0xFF) | (v as u16) << 8 } else { (old & 0xFF00) | v as u16 };
                 self.vdp2.write(o, v);
             }
+            Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &[v]),
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
@@ -249,6 +255,7 @@ impl Sh2Bus for Bus {
             Target::Scu(o) => self.scu_write(o, v as u32, 2, now),
             Target::Vdp1(o) => self.vdp1_write(o, v, now),
             Target::Vdp2(o) => self.vdp2.write(o, v),
+            Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
@@ -276,6 +283,7 @@ impl Sh2Bus for Bus {
                 self.vdp2.write(o, (v >> 16) as u16);
                 self.vdp2.write(o + 2, v as u16);
             }
+            Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
@@ -286,6 +294,7 @@ impl Sh2Bus for Bus {
     fn peek16(&mut self, a: u32) -> u16 {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
+            Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
             Target::Open => 0xFFFF,
             _ => 0,
         }

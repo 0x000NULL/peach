@@ -1,0 +1,112 @@
+//! VDP2's render worker: a thread that draws the field's lines while the CPUs run on.
+//!
+//! Deterministic by construction (CONTRIBUTING.md "One renderer, deterministic"): the worker keeps
+//! its own copy of VRAM, CRAM and the registers and replays, in order, every write the machine
+//! logged before each line; it gets a copy of the displayed VDP1 framebuffer at each frame
+//! change. So a line is drawn from exactly the state it would be drawn from on the emulation
+//! thread, whatever either thread's timing. The machine collects the field at V-blank-in.
+
+use super::render::{SpriteLayer, render_line};
+use super::{Vdp2, Write};
+use crate::Picture;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+
+enum Msg {
+    Writes(Vec<Write>),
+    /// The displayed VDP1 framebuffer.
+    Sprite(Box<[u8]>),
+    /// Draw `line` of a field of `width` x `height`, with the sprite layer `sprite_width` wide
+    /// and 8 or 16 bits a dot.
+    Line {
+        line: u32,
+        width: u32,
+        height: u32,
+        sprite_width: usize,
+        eight_bit: bool,
+    },
+    /// Send the field back.
+    EndField,
+}
+
+pub struct Worker {
+    tx: Option<Sender<Msg>>,
+    rx: Receiver<Picture>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Worker {
+    pub fn new() -> Worker {
+        let (tx, jobs) = channel::<Msg>();
+        let (done, rx) = channel::<Picture>();
+        let handle = std::thread::Builder::new()
+            .name("peach-vdp2".into())
+            .spawn(move || {
+                let mut mirror = Vdp2::default();
+                let mut sprite: Box<[u8]> = vec![0; crate::vdp1::FB_SIZE].into_boxed_slice();
+                let mut field = Picture::black(320, 224);
+                for msg in jobs {
+                    match msg {
+                        Msg::Writes(ws) => ws.iter().for_each(|w| mirror.apply(w)),
+                        Msg::Sprite(fb) => sprite = fb,
+                        Msg::Line { line, width, height, sprite_width, eight_bit } => {
+                            if (field.width, field.height) != (width, height) {
+                                field = Picture::black(width, height);
+                            }
+                            let row = width as usize * 4;
+                            let layer = SpriteLayer { fb: &sprite, width: sprite_width, eight_bit };
+                            render_line(&mirror, &layer, line, &mut field.rgba[line as usize * row..(line as usize + 1) * row]);
+                        }
+                        Msg::EndField => {
+                            let next = Picture::black(field.width, field.height);
+                            if done.send(std::mem::replace(&mut field, next)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            })
+            .expect("spawn the VDP2 worker");
+        Worker { tx: Some(tx), rx, handle: Some(handle) }
+    }
+
+    fn send(&self, m: Msg) {
+        if let Some(tx) = &self.tx {
+            tx.send(m).expect("the VDP2 worker stopped");
+        }
+    }
+
+    /// Hands over the writes logged since the last line, then line `line` to draw.
+    pub fn line(&self, writes: Vec<Write>, line: u32, size: (u32, u32), sprite_width: usize, eight_bit: bool) {
+        if !writes.is_empty() {
+            self.send(Msg::Writes(writes));
+        }
+        self.send(Msg::Line { line, width: size.0, height: size.1, sprite_width, eight_bit });
+    }
+
+    /// The displayed VDP1 framebuffer changed (a frame change or an erase): the worker's copy.
+    pub fn sprite(&self, fb: &[u8]) {
+        self.send(Msg::Sprite(fb.into()));
+    }
+
+    /// Waits for the field's lines and returns the picture.
+    pub fn end_field(&self) -> Picture {
+        self.send(Msg::EndField);
+        self.rx.recv().expect("the VDP2 worker stopped")
+    }
+}
+
+impl Default for Worker {
+    fn default() -> Self {
+        Worker::new()
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.tx = None;
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}

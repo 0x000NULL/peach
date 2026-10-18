@@ -121,3 +121,20 @@ fn a_mid_field_change_shows_from_the_next_line() {
     assert_eq!(px(&p, 10, 99), orange);
     assert_eq!(px(&p, 300, 223), orange);
 }
+
+/// The render worker gives the same pictures as drawing on the emulation thread, field after
+/// field, including mid-field changes and the sprite layer.
+#[test]
+fn the_worker_draws_what_the_emulation_thread_draws() {
+    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test"] {
+        let disc = peach_test::own_roms().join(format!("{name}.cue"));
+        let mut threaded = peach_test::open(&disc).unwrap();
+        let mut here = peach_test::open(&disc).unwrap();
+        here.without_worker();
+        for f in 0..12 {
+            threaded.run_frame();
+            here.run_frame();
+            assert!(threaded.picture() == here.picture(), "{name} frame {f}");
+        }
+    }
+}

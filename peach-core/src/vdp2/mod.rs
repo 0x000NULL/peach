@@ -11,6 +11,7 @@
 //! just before the first visible line, and T0C = 0 fires with V-blank-out).
 
 pub mod render;
+pub mod worker;
 
 pub const VRAM_SIZE: usize = 0x8_0000;
 pub const CRAM_SIZE: usize = 0x1000;
@@ -38,6 +39,26 @@ pub struct Vdp2 {
     pub line_cycles: u64,
     /// The H and V counters latched by the last read of EXTEN (EXLTEN = 0, p19).
     latch: (u16, u16),
+    /// Every write to VRAM, CRAM and the registers since the render worker was last sent them,
+    /// when a worker draws the lines (`worker`); None when lines are drawn here.
+    pub log: Option<Vec<Write>>,
+}
+
+/// Which of VDP2's memories a write went to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mem {
+    Vram,
+    Cram,
+    Regs,
+}
+
+/// One write to VDP2, as the render worker replays it.
+#[derive(Clone, Copy, Debug)]
+pub struct Write {
+    pub mem: Mem,
+    pub off: u32,
+    pub len: u8,
+    pub data: [u8; 4],
 }
 
 impl Default for Vdp2 {
@@ -49,6 +70,7 @@ impl Default for Vdp2 {
             field_start: 0,
             line_cycles: LINE_CYCLES_320,
             latch: (0, 0),
+            log: None,
         }
     }
 }
@@ -137,6 +159,38 @@ impl Vdp2 {
         if matches!(o, reg::TVSTAT | reg::HCNT | reg::VCNT) {
             return;
         }
-        self.regs[o..o + 2].copy_from_slice(&v.to_be_bytes());
+        self.poke(Mem::Regs, o, &v.to_be_bytes());
+    }
+
+    /// Writes `bytes` (1, 2 or 4) at `off` in one of the memories, logging it for the worker.
+    pub fn poke(&mut self, mem: Mem, off: usize, bytes: &[u8]) {
+        let m = match mem {
+            Mem::Vram => &mut self.vram,
+            Mem::Cram => &mut self.cram,
+            Mem::Regs => &mut self.regs,
+        };
+        if off + bytes.len() > m.len() {
+            return;
+        }
+        m[off..off + bytes.len()].copy_from_slice(bytes);
+        if let Some(log) = &mut self.log {
+            let mut data = [0; 4];
+            data[..bytes.len()].copy_from_slice(bytes);
+            log.push(Write { mem, off: off as u32, len: bytes.len() as u8, data });
+        }
+    }
+
+    /// One of the memories, for reading.
+    pub fn mem(&self, mem: Mem) -> &[u8] {
+        match mem {
+            Mem::Vram => &self.vram,
+            Mem::Cram => &self.cram,
+            Mem::Regs => &self.regs,
+        }
+    }
+
+    /// Replays a logged write (the worker's mirror).
+    pub fn apply(&mut self, w: &Write) {
+        self.poke(w.mem, w.off as usize, &w.data[..w.len as usize]);
     }
 }

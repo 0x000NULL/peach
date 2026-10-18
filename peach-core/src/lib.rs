@@ -97,11 +97,19 @@ pub struct Saturn {
     /// completed (shown from V-blank-in).
     drawing: Picture,
     shown: Picture,
+    /// VDP2's render worker (`vdp2::worker`); None draws the lines on this thread.
+    worker: Option<vdp2::worker::Worker>,
 }
 
 impl Saturn {
     fn new() -> Saturn {
-        let bus = Bus { bios: bios::image(), ..Default::default() };
+        let mut bus = Bus { bios: bios::image(), ..Default::default() };
+        // the worker by default; PEACH_VDP2_WORKER=0 draws on the emulation thread (the same
+        // pictures: vdp2::worker)
+        let worker = (std::env::var("PEACH_VDP2_WORKER").as_deref() != Ok("0")).then(vdp2::worker::Worker::new);
+        if worker.is_some() {
+            bus.vdp2.log = Some(Vec::new());
+        }
         let clock = CLOCK_320_NTSC;
         Saturn {
             cpu: [Sh2::new(0), Sh2::new(1)],
@@ -120,6 +128,7 @@ impl Saturn {
             trace: None,
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
+            worker,
         }
     }
 
@@ -339,7 +348,10 @@ impl Saturn {
                 self.start_field_picture();
             }
             if self.line == self.bus.vdp2.vres() {
-                std::mem::swap(&mut self.shown, &mut self.drawing);
+                match &self.worker {
+                    Some(w) => self.shown = w.end_field(),
+                    None => std::mem::swap(&mut self.shown, &mut self.drawing),
+                }
                 self.start_field_picture();
                 self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
             }
@@ -348,7 +360,11 @@ impl Saturn {
                 if self.bus.scu.vblank_out() {
                     self.scu_signal(scu::irq::TIMER0, scu::factor::TIMER0, t);
                 }
-                if self.bus.vdp1.field_change() {
+                let draw = self.bus.vdp1.field_change();
+                if let Some(w) = &self.worker {
+                    w.sprite(self.bus.vdp1.display());
+                }
+                if draw {
                     self.bus.vdp1_start_draw(t);
                 }
             }
@@ -494,6 +510,13 @@ impl Saturn {
         self.shown.clone()
     }
 
+    /// Draws VDP2's lines on this thread from now on instead of the worker (the reference path;
+    /// both give the same pictures). Takes effect at the next field.
+    pub fn without_worker(&mut self) {
+        self.worker = None;
+        self.bus.vdp2.log = None;
+    }
+
     /// A field picture at the display's current size (the size is taken at line 0; a mode
     /// change within a field shows from the next).
     fn start_field_picture(&mut self) {
@@ -511,8 +534,13 @@ impl Saturn {
         if line >= self.drawing.height {
             return;
         }
-        let row = self.drawing.width as usize * 4;
         let v1 = &self.bus.vdp1;
+        if let Some(w) = &self.worker {
+            let writes = self.bus.vdp2.log.as_mut().map(std::mem::take).unwrap_or_default();
+            w.line(writes, line, (self.drawing.width, self.drawing.height), v1.fb_width(), v1.eight_bit());
+            return;
+        }
+        let row = self.drawing.width as usize * 4;
         let sprite = vdp2::render::SpriteLayer { fb: v1.display(), width: v1.fb_width(), eight_bit: v1.eight_bit() };
         let out = &mut self.drawing.rgba[line as usize * row..(line as usize + 1) * row];
         vdp2::render::render_line(&self.bus.vdp2, &sprite, line, out);
