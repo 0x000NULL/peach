@@ -63,6 +63,14 @@ fn scutest_passes_under_both_schedules_alike() {
 }
 
 #[test]
+fn dsptest_passes() {
+    for sync in [Sync::Exact, Sync::Slices(64)] {
+        let s = run_to_done("dsptest", sync, 20);
+        assert_pass(&s, "dsptest");
+    }
+}
+
+#[test]
 fn dualcpu_passes_and_both_schedules_agree() {
     let exact = run_to_done("dualcpu", Sync::Exact, 60);
     assert_pass(&exact, "dualcpu exact");
