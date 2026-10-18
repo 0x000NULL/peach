@@ -9,9 +9,11 @@ pub mod bios;
 pub mod bus;
 pub mod disc;
 pub mod m68k;
+pub mod scsp;
 pub mod scu;
 pub mod sh2;
 pub mod smpc;
+pub mod sound;
 pub mod vdp1;
 pub mod vdp2;
 
@@ -100,6 +102,12 @@ pub struct Saturn {
     shown: Picture,
     /// VDP2's render worker (`vdp2::worker`); None draws the lines on this thread.
     worker: Option<vdp2::worker::Worker>,
+    /// The sound side's sample clock: sample `sound_n` ends at `sound_base + sound_n * clock /
+    /// 44100` (rebased at a clock change).
+    sound_base: u64,
+    sound_n: u64,
+    /// The SCSP's interrupt line to the SCU as last seen (it requests on the rising edge).
+    sound_irq: bool,
 }
 
 impl Saturn {
@@ -130,6 +138,9 @@ impl Saturn {
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
             worker,
+            sound_base: 0,
+            sound_n: 0,
+            sound_irq: false,
         }
     }
 
@@ -311,6 +322,32 @@ impl Saturn {
             .min(self.bus.scu.timer1_at.unwrap_or(u64::MAX))
             .min(self.bus.scu.next_dma_end())
             .min(self.bus.vdp1.draw_ends.unwrap_or(u64::MAX))
+            .min(self.next_sample())
+    }
+
+    /// When the sound side's next sample is due.
+    fn next_sample(&self) -> u64 {
+        self.sound_base + (self.sound_n + 1) * self.clock / scsp::SAMPLE_RATE
+    }
+
+    /// The sound side's samples due by `now` (each runs the 68000 then the SCSP), and the SCSP's
+    /// interrupt to the SCU ("sound request") on its rising edge.
+    fn sound_events(&mut self, now: u64) {
+        loop {
+            let t = self.next_sample();
+            if t <= now {
+                self.sound_n += 1;
+                self.bus.sound.run_sample();
+            }
+            let line = self.bus.sound.side.scsp.main_irq();
+            if line && !self.sound_irq {
+                self.scu_signal(scu::irq::SOUND, scu::factor::SOUND, t.min(now));
+            }
+            self.sound_irq = line;
+            if t > now {
+                break;
+            }
+        }
     }
 
     fn next_video_event(&self) -> u64 {
@@ -414,6 +451,7 @@ impl Saturn {
             }
         }
         self.video_events(now);
+        self.sound_events(now);
         self.bus.scu_events(now);
         self.cpu[0].irl = self.bus.scu.irl;
     }
@@ -431,8 +469,13 @@ impl Saturn {
             }
             cmd::SSHOFF => self.slave_on = false,
             cmd::NMIREQ => self.cpu[0].nmi = true,
+            cmd::SNDON => self.bus.sound.sound_on(),
+            cmd::SNDOFF => self.bus.sound.sound_off(),
             cmd::CKCHG320 | cmd::CKCHG352 => {
                 let wide = c == cmd::CKCHG352;
+                // the sample clock carries on from the last sample in the new clock
+                self.sound_base += self.sound_n * self.clock / scsp::SAMPLE_RATE;
+                self.sound_n = 0;
                 self.clock = if wide { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
                 // a clock change resets the slave (ST-202 p7); the field restarts in the new
                 // line length (the VDPs' and SCU's own resets follow with their state, M2)
@@ -499,6 +542,11 @@ impl Saturn {
         }
         self.frame += 1;
         self.frame_end += self.bus.vdp2.field_cycles();
+    }
+
+    /// The audio produced since the last call: 44.1 kHz stereo.
+    pub fn drain_audio(&mut self) -> Vec<[i16; 2]> {
+        std::mem::take(&mut self.bus.sound.out)
     }
 
     /// Frames run since power-on.

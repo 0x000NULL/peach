@@ -148,6 +148,41 @@ pub fn frame_hash(width: u32, height: u32, rgba: &[u8]) -> u64 {
     h.digest()
 }
 
+/// xxh3-64 of 44.1 kHz stereo PCM (left then right, i16 LE), the audio golden's hash.
+pub fn pcm_hash(pcm: &[[i16; 2]]) -> u64 {
+    let mut h = xxhash_rust::xxh3::Xxh3::new();
+    for s in pcm {
+        h.update(&s[0].to_le_bytes());
+        h.update(&s[1].to_le_bytes());
+    }
+    h.digest()
+}
+
+/// Writes 44.1 kHz stereo 16-bit PCM as a WAV file (for the listening FLACs).
+pub fn write_wav(path: &Path, pcm: &[[i16; 2]]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let data = pcm.len() as u32 * 4;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+    f.write_all(b"RIFF")?;
+    f.write_all(&(36 + data).to_le_bytes())?;
+    f.write_all(b"WAVEfmt ")?;
+    f.write_all(&16u32.to_le_bytes())?;
+    f.write_all(&1u16.to_le_bytes())?; // PCM
+    f.write_all(&2u16.to_le_bytes())?;
+    f.write_all(&44_100u32.to_le_bytes())?;
+    f.write_all(&(44_100u32 * 4).to_le_bytes())?;
+    f.write_all(&4u16.to_le_bytes())?;
+    f.write_all(&16u16.to_le_bytes())?;
+    f.write_all(b"data")?;
+    f.write_all(&data.to_le_bytes())?;
+    for s in pcm {
+        f.write_all(&s[0].to_le_bytes())?;
+        f.write_all(&s[1].to_le_bytes())?;
+    }
+    f.flush()?;
+    Ok(())
+}
+
 /// Writes RGBA8 rows as a PNG.
 pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> anyhow::Result<()> {
     let f = std::io::BufWriter::new(std::fs::File::create(path)?);

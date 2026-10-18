@@ -128,12 +128,30 @@ every event check. The master's IRL is refreshed from the SCU after every event 
 taking an SCU interrupt clears its status at once. `scutest` gives the same registers and
 frame count under both schedules (`boot.rs`).
 
+### As built: the sound side (2026-10-18; review: "an equivalent simplification")
+
+The 68000 is not stepped as a third CPU instruction by instruction. The sound side (the 68000
+and the SCSP) advances in **whole samples at sample events** on the SH-2 timeline. Sample n ends
+at `base + n × clock / 44100`, rebased at a clock change. At each one, the 68000 runs its
+256 clocks (11.2896 MHz / 44.1 kHz), then the SCSP computes the sample. This is equivalent to
+the third-CPU plan because the sound side touches nothing of the main side except through:
+- **SH-2 accesses** to 25A00000h-25BFFFFFh. These are shared (area 0 devices), so every SH-2
+  access waits until the other CPU has caught up. Both schedules then order them identically
+  against the sample events, which fire when both CPUs have reached them.
+- **The sound request** to the SCU (the rising edge of MCIPD & MCIEB). It is raised during an
+  event check: after a sample event (stamped with the sample's time), or after the SH-2 step that
+  wrote MCIEB/MCIPD.
+
+Test: `peach-test/tests/sound.rs`. sndtest's nine sound requests, its TTY text and its whole
+audio stream (466,000+ samples) are identical under the reference schedule and slices of 64.
+
 ## What is deliberately not done at M1
 
 - No run-ahead with checkpoints and rollback (Starfruit's RSP phase A). Only if M6 measures that
   slices cost too much.
 - No per-title slice lengths. If a title needs one, COMPAT gets the evidence first.
-- The 68000 and SCU DSP join the same queue at M5 and M2, under the same two rules.
+- The SCU DSP joined at M2 and the sound side at M5 (pulled forward), under the same two rules
+  (see the "As built" notes above).
 
 ## Cost estimate, to be checked at M1's first speed number
 

@@ -1,6 +1,6 @@
 # tests/roms: sources, then outputs (scripts/build-test-roms.sh)
 # image peach-roms:a17e11704cf6
-# compiler sh-elf-gcc (GCC) 15.2.0
+# compiler sh-elf-gcc (GCC) 15.2.0; sound: m68k-linux-gnu-gcc (Debian 12.2.0-13) 12.2.0
 3c42efee226e801c1cc0fb7b33651dd1174d5865  tests/roms/common/crt0.S
 38fd2c9c3b3fd7066d6956c5da053d0c5c7f98c9  tests/roms/common/ip.S
 16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
@@ -19,6 +19,12 @@ d41b662018350dedad3ea7d28b0ccca352409deb  tests/roms/rotatetest/main.c
 571ca3fa4ad0157abf6f7b8c42a856d2fe8bf05d  tests/roms/scutest/irq.S
 26ad69cb22859b015e6d5b4fdb5c61014306b832  tests/roms/scutest/main.c
 b8cb80470624be1f056fda32a88099ab28a4eb2e  tests/roms/smpctest/main.c
+5e59c8db56f5d226dcdf1c23eca525f7b22934d2  tests/roms/sndtest/irq.S
+b567123928337b376d7ed440b87260c34963dabc  tests/roms/sndtest/main.c
+9dcd1147e2db8068e2db19ce613e91cc77165b49  tests/roms/sndtest/snd.h
+4c9140042b35c1df66b909b388a8b9bbc0302876  tests/roms/sndtest/snd/crt0.S
+5e1bad9d61eabe55303822f694e39afcf921bd4d  tests/roms/sndtest/snd/main.c
+7cfce09c424847d81fa2ae7c063c9d8a025d9d14  tests/roms/sndtest/snd/snd.ld
 c5b73b2e8e38a029a8b3a91260181c1ec92be963  tests/roms/spritetest/main.c
 b739ebf0b65324f68519df0515b66830836e8a7d  tests/roms/vdp1test/main.c
 23e6ce6ec337118f19726c69804392fd0505c397  tests/roms/vdp1test/vdp1.h
@@ -29,7 +35,7 @@ a4767cc3a47cdfbe69ff4ce02e33688b59be39f9  tests/roms/vdp2test/vdp2.h
 2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
 94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
 76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
-cc22702a269c1f46e0a5666cbda7790fde203cdc  scripts/rom-compile.sh
+9719bb1a3cb847281545048e0ae43286d1a4dccd  scripts/rom-compile.sh
 765f3bfed03a0352ec1a8b507aea037048e24d2a  scripts/rom-toolchain-pin.txt
 16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
 2bb7965996ed36f181be22c8baa008de7968c2f5  tests/roms/bin/cputest.bin
@@ -48,6 +54,8 @@ b5498e1193a3a704b1a120265e9f50e95b545b39  tests/roms/bin/rastertest.cue
 1312893e81bb8691ea712af7e508d35a2c925417  tests/roms/bin/scutest.cue
 5c8cfe3e1514568eafd19d52aca0466fd961fed0  tests/roms/bin/smpctest.bin
 6899109a0311e6e9cdb14bda3e9e178c17ddf57e  tests/roms/bin/smpctest.cue
+126e860f31291583fcc948d5960c3b3d1d82fe63  tests/roms/bin/sndtest.bin
+182cbfe90e324efc7ab0cb109a433bf52e7aac8b  tests/roms/bin/sndtest.cue
 78cdf31189aac8a6e0624f9a5c34649fc8bae9f6  tests/roms/bin/spritetest.bin
 32fb7743c7301ff075c1297e4008eec51cb5efdd  tests/roms/bin/spritetest.cue
 ec003af1d85f53cc6ffa8c518304382e1f5831d1  tests/roms/bin/vdp1test.bin

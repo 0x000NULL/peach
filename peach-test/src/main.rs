@@ -28,6 +28,9 @@ struct Args {
     /// Print our test programs' TTY at the end; with --expect absent, a FAIL status exits 1.
     #[arg(long)]
     tty: bool,
+    /// Write the audio of the whole run as a WAV (44.1 kHz stereo 16-bit) and print its hash.
+    #[arg(long)]
+    wav: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -47,7 +50,16 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         let mut disc = peach_test::open_disc(&args.disc)?;
         println!("{}", peach_test::describe(&mut disc)?);
     }
-    let saturn = peach_test::run(&args.disc, args.frames)?;
+    let mut saturn = peach_test::open(&args.disc)?;
+    let mut pcm = Vec::new();
+    for _ in 0..args.frames {
+        saturn.run_frame();
+        pcm.extend(saturn.drain_audio());
+    }
+    if let Some(p) = &args.wav {
+        peach_test::write_wav(p, &pcm)?;
+        println!("audio {} samples xxh3 {:016x}", pcm.len(), peach_test::pcm_hash(&pcm));
+    }
     if args.cpu {
         for (i, c) in saturn.cpu.iter().enumerate() {
             println!(

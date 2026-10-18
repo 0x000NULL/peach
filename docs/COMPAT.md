@@ -18,6 +18,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | rastertest | rastertest.cue | PASS: the back screen changed by the Timer 0 interrupt (T0C = 100) shows from line 99 on and V-blank-out's change from line 0: lines are drawn at their own H-blank-in; golden `cb60785bfe0ac6ab` (approved 2026-10-18) | `vdp2.rs` |
 | vdp2fx | vdp2fx.cue | PASS: color calculation (a half red / half green blend), window W0 (no blend inside), W1 (no blend in dots 240-319); pixels checked golden `db7fbdb878134dc7` (approved 2026-10-18) | `vdp2.rs` |
 | rotatetest | rotatetest.cue | PASS: RBG0 as a 30-degree turned checkerboard floor in perspective (per-line 2-word coefficients, lines 0-55 transparent by the coefficient MSB) over NBG0's line-scrolled stripes; over 1000 RBG0 dots checked against §6.1 computed from the setup, NBG0 dots against the line scroll table; no golden yet (contact sheet pending) | `vdp2.rs` |
+| sndtest | sndtest.cue | PASS: the 68000 (SNDON) checks the SCSP's DMA both ways and with the gate, its end interrupt, the per-sample interrupt and timer A at level 5, then plays nine sections, each announced by a sound request (MCIPD bit 5, SCU vector 46h): 9 requests in order; the same text and audio sample for sample under both schedules; 440 Hz and 220 Hz within 2%, the pan's silent sides, FM's partials, the silence after (docs/SCSP.md). Audio golden pending the listening pass | `sound.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)
@@ -44,6 +45,18 @@ and memory manager screens, exact BIOS boot timing.
   (`docs/M1-SYNC.md`). Hardware programs share through the cache-through area (ST-202 p10). A
   title found depending on cached-area ordering is listed here with the evidence before anything
   changes.
+
+## Known limits of the sound side
+
+- **The SCSP DSP does not execute** (ST-077 gives the microword's fields, not their bit
+  positions; 2026-10-18). Its registers are kept and CPU-visible, so titles play
+  dry: no reverb, echo or chorus. A title that routes everything through the DSP (DISDL 0, sound
+  only via EFREG) would be silent. Each such title is listed here when found. At M5 the layout
+  may be inferred by observing titles under Mango's rule.
+- The EG's rate law, the attack curve, key scaling, MVOL's curve, the FM shift clip and the
+  timers' shared prescaler are our own arithmetic (docs/SCSP.md), to verify by ear and against
+  titles at M5.
+- The 68000 has no memory wait states. SCSP DMA is instant. There is no MIDI port.
 
 ## Readings to verify against titles at M2
 

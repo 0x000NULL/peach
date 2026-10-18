@@ -9,6 +9,7 @@
 use crate::scu::{self, Scu};
 use crate::sh2::Sh2Bus;
 use crate::smpc::Smpc;
+use crate::sound::Sound;
 use crate::vdp1::Vdp1;
 use crate::vdp2::{self, Vdp2};
 
@@ -32,8 +33,9 @@ pub struct Bus {
     pub scu: Scu,
     pub vdp1: Vdp1,
     pub vdp2: Vdp2,
-    /// Plain storage until their milestones: the sound region, the CD block window.
-    pub sound: Box<[u8]>,
+    /// The sound side: the SCSP, sound RAM and the 68000.
+    pub sound: Sound,
+    /// Plain storage until its milestone: the CD block window.
     pub cdb: Box<[u8]>,
     /// FRT captures requested since the scheduler last looked.
     pub captures: Vec<Capture>,
@@ -58,7 +60,7 @@ impl Default for Bus {
             scu: Scu::default(),
             vdp1: Vdp1::default(),
             vdp2: Vdp2::default(),
-            sound: mem(0x10_0000),
+            sound: Sound::default(),
             cdb: mem(0x10_0000),
             captures: Vec::new(),
             sync_request: false,
@@ -77,6 +79,8 @@ enum Target<'a> {
     Vdp2(usize),
     /// VDP2 VRAM or CRAM: writes are logged for the render worker.
     Vdp2Mem(vdp2::Mem, usize),
+    /// An SCSP register (the offset from 25B00000h).
+    Scsp(u32),
     /// A-bus cartridge space with no cartridge: reads all ones.
     Open,
     None,
@@ -95,7 +99,9 @@ impl Bus {
             0x180..=0x187 => Target::Init(0), // SINIT: signals the master
             0x200..=0x57F => Target::Open,
             0x580..=0x58F => Target::Mem(&mut self.cdb, a as usize & 0xF_FFFF),
-            0x5A0..=0x5BF => Target::Mem(&mut self.sound, a as usize & 0xF_FFFF),
+            // sound RAM (512 KB, mirrored) and the SCSP's registers (ST-077 Fig 4.1)
+            0x5A0..=0x5AF => Target::Mem(&mut self.sound.side.scsp.ram, a as usize & (crate::scsp::RAM_SIZE - 1)),
+            0x5B0..=0x5BF => Target::Scsp(a & 0xFFF),
             0x5C0..=0x5C7 => Target::Mem(&mut self.vdp1.vram, a as usize & 0x7_FFFF),
             // the CPU sees the framebuffer being drawn (p38)
             0x5C8..=0x5CF => Target::Mem(&mut self.vdp1.fb[self.vdp1.draw_fb], a as usize & 0x3_FFFF),
@@ -173,6 +179,7 @@ impl Sh2Bus for Bus {
             Target::Vdp1(o) => (self.vdp1.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Vdp2(o) => (self.vdp2.read(o, now) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Vdp2Mem(m, i) => self.vdp2.mem(m)[i],
+            Target::Scsp(o) => (self.sound.side.scsp.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Open => 0xFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -190,6 +197,7 @@ impl Sh2Bus for Bus {
             Target::Vdp1(o) => self.vdp1.read(o),
             Target::Vdp2(o) => self.vdp2.read(o, now),
             Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
+            Target::Scsp(o) => self.sound.side.scsp.read(o),
             Target::Open => 0xFFFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -207,6 +215,10 @@ impl Sh2Bus for Bus {
             Target::Vdp1(o) => (self.vdp1.read(o) as u32) << 16 | self.vdp1.read(o + 2) as u32,
             Target::Vdp2(o) => (self.vdp2.read(o, now) as u32) << 16 | self.vdp2.read(o + 2, now) as u32,
             Target::Vdp2Mem(m, i) => u32::from_be_bytes(rd(self.vdp2.mem(m), i)),
+            Target::Scsp(o) => {
+                let s = &self.sound.side.scsp;
+                (s.read(o) as u32) << 16 | s.read(o + 2) as u32
+            }
             Target::Open => 0xFFFF_FFFF,
             Target::Init(_) => 0,
             Target::None => {
@@ -238,6 +250,10 @@ impl Sh2Bus for Bus {
                 self.vdp2.write(o, v);
             }
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &[v]),
+            Target::Scsp(o) => {
+                let sh = (1 - (o & 1)) * 8;
+                self.sound.side.scsp.write(o, (v as u16) << sh, 0xFF << sh);
+            }
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
@@ -256,6 +272,7 @@ impl Sh2Bus for Bus {
             Target::Vdp1(o) => self.vdp1_write(o, v, now),
             Target::Vdp2(o) => self.vdp2.write(o, v),
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
+            Target::Scsp(o) => self.sound.side.scsp.write(o, v, 0xFFFF),
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
@@ -284,6 +301,10 @@ impl Sh2Bus for Bus {
                 self.vdp2.write(o + 2, v as u16);
             }
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
+            Target::Scsp(o) => {
+                self.sound.side.scsp.write(o, (v >> 16) as u16, 0xFFFF);
+                self.sound.side.scsp.write(o + 2, v as u16, 0xFFFF);
+            }
             Target::Open => {}
             Target::None => self.unmapped += 1,
         }
