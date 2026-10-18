@@ -174,6 +174,12 @@ impl Saturn {
         m.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
         // SCU RSEL = 1: the boot ROM sets the SDRAM size (ST-210 No.34)
         self.bus.scu.rsel = 1;
+        // NBG0/NBG1 coordinate increments 1.0 (ZMXIN/ZMYIN): their power-on 0 shows one
+        // coordinate across the screen (ST-058 p.127); what the boot ROM leaves is not
+        // documented (CLEAN-ROOM "Choices on ambiguities")
+        for r in [0x78, 0x7C, 0x88, 0x8C] {
+            self.bus.vdp2.write(r, 1);
+        }
         self.bus.smpc.area = area_code(&header.areas);
         self.log.push(format!(
             "boot: {} {} loaded, IP {:#x} bytes, first read {:#x} bytes at {:08X}",
