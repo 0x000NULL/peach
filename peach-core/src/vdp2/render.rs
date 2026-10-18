@@ -348,6 +348,9 @@ struct Screen {
     ratio: u8,
     /// The horizontal mosaic size in dots (1: none; §4.11 p.118).
     mosaic: u32,
+    /// The last cell's pattern name: (the map's address, the 8x8 cell in map space, the name).
+    /// A line is drawn from frozen VRAM and registers, so the dots of a cell share one lookup.
+    pn_cache: std::cell::Cell<(usize, u32, Option<PatternName>)>,
 }
 
 /// A screen's dot before its color: (dot code, palette, special priority bit, special color
@@ -444,6 +447,7 @@ impl Screen {
             sccm: v.reg16(reg::SFCCMD) >> (2 * n) & 3,
             ratio: (v.reg16(reg::CCRNA + 2 * (n >> 1)) >> (8 * (n & 1)) & 0x1F) as u8,
             mosaic: 1,
+            pn_cache: std::cell::Cell::new((0, 0, None)),
         }
     }
 
@@ -575,7 +579,7 @@ impl Screen {
     /// at the map offset * 20000h (p.86) and repeats past its size (p.114).
     fn bitmap_code(&self, v: &Vdp2, offset: u32, x: u32, y: u32) -> Code {
         let (w, h) = self.bitmap_dims();
-        let (x, y) = (x % w, y % h);
+        let (x, y) = (x & (w - 1), y & (h - 1)); // 512 or 1024 by 256 or 512
         let bits = dot_bits(self.colors) as u32;
         let base = offset * 0x2_0000;
         let bit = (y * w + x) * bits;
@@ -586,27 +590,45 @@ impl Screen {
 
     /// A cell-format dot at map position (x, y); the map repeats (Table 4.12, p.114).
     fn cell_code(&self, v: &Vdp2, map: &Map, x: u32, y: u32) -> Code {
-        let (pw, ph) = map.pages();
+        // every size here is a power of two (planes of 1 or 2 pages each way, maps of 2 or 4
+        // planes), so masks and shifts stand for the divisions: this runs for every dot
         let (mw, mh) = map.size();
-        let (x, y) = (x % mw, y % mh);
-        let plane = (y / (ph * 512)) * map.across + x / (pw * 512);
-        let (px, py) = (x % (pw * 512), y % (ph * 512));
-        let page = (py / 512) * pw + px / 512;
-        let (cx, cy) = (px % 512 / 8, py % 512 / 8);
+        debug_assert!(mw.is_power_of_two() && mh.is_power_of_two());
+        let (x, y) = (x & (mw - 1), y & (mh - 1));
+        let id = map as *const Map as usize;
+        let cell = (x >> 3) | (y >> 3) << 16;
+        let name = match self.pn_cache.get() {
+            (i, c, Some(name)) if i == id && c == cell => name,
+            _ => {
+                let name = self.cell_name(v, map, x, y);
+                self.pn_cache.set((id, cell, Some(name)));
+                name
+            }
+        };
+        self.char_code(v, name, x, y)
+    }
+
+    /// The pattern name covering map position (x, y), already wrapped to the map.
+    fn cell_name(&self, v: &Vdp2, map: &Map, x: u32, y: u32) -> PatternName {
+        let (pw, ph) = map.pages();
+        let (pws, phs) = ((pw * 512).trailing_zeros(), (ph * 512).trailing_zeros());
+        let plane = (y >> phs) * map.across + (x >> pws);
+        let (px, py) = (x & ((1 << pws) - 1), y & ((1 << phs) - 1));
+        let page = (py >> 9) * pw + (px >> 9);
+        let (cx, cy) = ((px & 511) >> 3, (py & 511) >> 3);
         let two_word = self.pncn & 0x8000 == 0;
         let pn_bytes = if two_word { 4 } else { 2 };
         let chars_per_row = if self.wide { 32 } else { 64 };
-        let page_bytes = chars_per_row * chars_per_row * pn_bytes;
+        let page_bytes: u32 = chars_per_row * chars_per_row * pn_bytes;
         // the map register value (map offset on top, Fig 4.14) in page units, the plane's low
         // bits cleared for planes of 2 and 4 pages (Table 4.8, p.83); 4 Mbit of VRAM drops the
         // top bit (the address wraps in 512 KB)
         let value = map.offset << 6 | map.maps[plane as usize];
-        let value = value & (0x10_0000 / page_bytes - 1) & !(pw * ph - 1);
+        let value = value & ((0x10_0000 >> page_bytes.trailing_zeros()) - 1) & !(pw * ph - 1);
         let (col, row) = if self.wide { (cx / 2, cy / 2) } else { (cx, cy) };
         let addr = value * page_bytes + page * page_bytes + (row * chars_per_row + col) * pn_bytes;
         let data = if two_word { read32(v, addr) } else { read16(v, addr) as u32 };
-        let name = decode_pattern_name(data, two_word, self.pncn, self.wide, self.colors == 0);
-        self.char_code(v, name, x, y)
+        decode_pattern_name(data, two_word, self.pncn, self.wide, self.colors == 0)
     }
 
     /// The dot of a character at (x, y) in character space (only x and y mod 16 count).
@@ -946,7 +968,7 @@ impl Surface {
             Surface::Normal(s) => s.mosaic,
             Surface::Rotation(r) => r.screen.mosaic,
         };
-        let x = x - x % m;
+        let x = if m > 1 { x - x % m } else { x };
         match self {
             Surface::Normal(s) => (s.dot(v, cram, x), None),
             Surface::Rotation(r) => r.sample(v, cram, x, rotation_window),
