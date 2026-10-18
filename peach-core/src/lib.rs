@@ -414,7 +414,7 @@ impl Saturn {
                 self.hblank_done = false;
                 self.frame_end = at + v.field_cycles();
             }
-            cmd::INTBACK => self.bus.scu.raise(scu::irq::SMPC),
+            cmd::INTBACK | cmd::CONTINUE => self.bus.scu.raise(scu::irq::SMPC),
             _ => {}
         }
         self.log.push(format!("smpc: command {c:02X} done"));

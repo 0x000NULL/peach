@@ -23,6 +23,8 @@ pub mod cmd {
     pub const NMIREQ: u8 = 0x18;
     pub const RESENAB: u8 = 0x19;
     pub const RESDISA: u8 = 0x1A;
+    /// Not a command: INTBACK's next peripheral block after a continue (p50), timed like one.
+    pub const CONTINUE: u8 = 0xF0;
 }
 
 /// A command's execution time in microseconds (SMPC p22 and the per-command pages; INTBACK's
@@ -31,7 +33,7 @@ pub fn duration_us(c: u8) -> u64 {
     match c {
         cmd::CDON | cmd::CDOFF | cmd::SETSMEM => 40_000,
         cmd::SYSRES | cmd::CKCHG352 | cmd::CKCHG320 => 100_000,
-        cmd::INTBACK => 300,
+        cmd::INTBACK | cmd::CONTINUE => 300,
         cmd::SETTIME => 70_000,
         _ => 30_000,
     }
@@ -80,6 +82,9 @@ pub struct Smpc {
     pub pads: [Option<u16>; 2],
     /// The RTC: seconds since 1993-12-31 23:59:59 (the cold-reset time, p49) at emulated time 0.
     pub rtc_base: u64,
+    /// INTBACK is waiting for continue or break (peripheral data follows), and IREG0's CONT
+    /// bit as it was when the wait began (a toggle continues, p47).
+    awaiting: Option<u8>,
 }
 
 impl Default for Smpc {
@@ -102,6 +107,7 @@ impl Default for Smpc {
             pending: None,
             pads: [Some(0), None],
             rtc_base: 0,
+            awaiting: None,
         }
     }
 }
@@ -129,10 +135,20 @@ impl Smpc {
             0x01..=0x0D if r & 1 == 1 => {
                 let i = ((r - 1) / 2) as usize;
                 self.ireg[i] = v;
-                // INTBACK's continue/break during peripheral collection (p50)
-                if i == 0 && self.comreg == cmd::INTBACK && self.pending.is_none() && self.sr & 0x20 != 0 && v & 0x40 != 0 {
-                    self.sr &= !0x20;
-                    self.sf = false;
+                // INTBACK's continue (CONT toggled) or break (BR = 1) while peripheral data
+                // waits (p47, p50)
+                if i == 0
+                    && let Some(cont) = self.awaiting
+                {
+                    if v & 0x40 != 0 {
+                        self.awaiting = None;
+                        self.sr &= !0x20;
+                        self.sf = false;
+                    } else if v & 0x80 != cont {
+                        self.awaiting = None;
+                        self.pending = Some((cmd::CONTINUE, now));
+                        return true;
+                    }
                 }
             }
             0x1F => {
@@ -160,6 +176,11 @@ impl Smpc {
     /// command's effect on the rest of the system). `seconds` is emulated time since power-on.
     pub fn complete(&mut self, seconds: u64) -> Option<u8> {
         let (c, _) = self.pending.take()?;
+        if c == cmd::CONTINUE {
+            self.write_peripherals();
+            self.sf = false;
+            return Some(c);
+        }
         match c {
             cmd::INTBACK => self.intback(seconds),
             cmd::SETSMEM => self.smem.copy_from_slice(&self.ireg[..4]),
@@ -184,6 +205,9 @@ impl Smpc {
         if status {
             self.write_status(seconds);
             self.sr = 0x40 | if periph { 0x20 } else { 0 };
+            if periph {
+                self.awaiting = Some(self.ireg[0] & 0x80);
+            }
         } else if periph {
             self.write_peripherals();
         }
@@ -221,7 +245,8 @@ impl Smpc {
             }
         }
         self.oreg[..out.len()].copy_from_slice(&out);
-        self.sr = 0x80 | 0x40; // the 1st block, nothing more
+        // the 1st block, nothing more (NPE = 0); the ports' modes from IREG1 (p76)
+        self.sr = 0x80 | 0x40 | (self.ireg[1] >> 4 & 3) | (self.ireg[1] >> 6 & 3) << 2;
     }
 }
 
@@ -273,5 +298,38 @@ mod tests {
         s.pads[0] = Some(pad::START | pad::A);
         s.write_peripherals();
         assert_eq!((s.oreg[0], s.oreg[1], s.oreg[2], s.oreg[3], s.oreg[4]), (0xF1, 0x02, !0x0Cu8, 0xFF, 0xF0));
+    }
+
+    fn status_then_peripherals() -> Smpc {
+        let mut s = Smpc::default();
+        s.write(0x63, 1, 0);
+        s.write(0x01, 1, 0);
+        s.write(0x03, 0x08, 0);
+        s.write(0x05, 0xF0, 0);
+        s.write(0x1F, cmd::INTBACK, 0);
+        s.complete(0);
+        s
+    }
+
+    #[test]
+    fn intback_continue_toggles_cont_and_brings_the_peripheral_block() {
+        let mut s = status_then_peripherals();
+        assert!(s.sf, "busy until continue or break");
+        assert!(!s.write(0x01, 0x01, 10), "CONT not toggled: nothing");
+        assert!(s.write(0x01, 0x81, 10), "CONT toggled: the next block");
+        assert_eq!(s.pending, Some((cmd::CONTINUE, 10)));
+        assert_eq!(s.complete(0), Some(cmd::CONTINUE));
+        assert!(!s.sf);
+        assert_eq!(s.oreg[0..2], [0xF1, 0x02]);
+        assert_eq!(s.sr, 0xC0, "peripheral SR: 1, PDL, no more data, 15-byte modes (p76)");
+    }
+
+    #[test]
+    fn intback_break_ends_it() {
+        let mut s = status_then_peripherals();
+        assert!(!s.write(0x01, 0x40, 10));
+        assert!(!s.sf);
+        assert_eq!(s.sr & 0x20, 0);
+        assert!(!s.write(0x01, 0x80, 20), "no longer waiting");
     }
 }
