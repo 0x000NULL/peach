@@ -1,0 +1,31 @@
+[package]
+name = "peach-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+default-run = "peach-test"
+description = "Peach's headless harness: open a disc, run N frames, hash and dump the picture, read our test programs' mailbox; and peach-mkdisc, which builds our own test discs (our IP.BIN, never Sega's security code)."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "peach-test"
+path = "src/main.rs"
+
+[[bin]]
+name = "peach-mkdisc"
+path = "src/bin/mkdisc.rs"
+
+[dependencies]
+peach-core = { path = "../peach-core", features = ["savestate"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+png = "0.18"
+chd = "0.3.4"
+
+[dev-dependencies]
+sha1_smol = "1"

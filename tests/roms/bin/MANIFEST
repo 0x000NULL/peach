@@ -1,0 +1,16 @@
+# tests/roms: sources, then outputs (scripts/build-test-roms.sh)
+# image peach-roms:a17e11704cf6
+# compiler sh-elf-gcc (GCC) 15.2.0
+3c42efee226e801c1cc0fb7b33651dd1174d5865  tests/roms/common/crt0.S
+16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
+c34a0456543b7e744c2f6dd6bceb25608eba7ed3  tests/roms/common/mrt.h
+35376e8c8f12b5ce47ca4b4e7cd877579747ee5a  tests/roms/common/peach.ld
+6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
+2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
+94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
+76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
+3416e424516aa8ba38bb3f8b76d1f23650875ae2  scripts/rom-compile.sh
+765f3bfed03a0352ec1a8b507aea037048e24d2a  scripts/rom-toolchain-pin.txt
+16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
+7034956195943bda710251e8afe071b89281dbf5  tests/roms/bin/hello.bin
+b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue

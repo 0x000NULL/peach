@@ -1,0 +1,18 @@
+[package]
+name = "peach-frontend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Peach, the desktop player for peach-core. At M0 the headless runner only; the window, library, input, saves and audio (on the fruit-basket crates) arrive at M4."
+
+[[bin]]
+name = "peach"
+path = "src/main.rs"
+
+[dependencies]
+peach-core = { path = "../peach-core" }
+peach-test = { path = "../peach-test" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }

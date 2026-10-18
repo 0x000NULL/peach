@@ -1,0 +1,62 @@
+//! The exit titles (PEACH_ROMS, read only; skipped when unset): each disc opens from its cue
+//! sheet and its IP.BIN header reads as recorded here (observed at M0, CLEAN-ROOM). Set
+//! PEACH_ROMS_SHA1=1 to also check every file against the folder's MANIFEST (3.1 GiB).
+
+use peach_core::disc::ip;
+
+struct Title {
+    dir: &'static str,
+    product: &'static str,
+    areas: &'static str,
+    first_read: u32,
+    tracks: usize,
+    audio: usize,
+}
+
+const TITLES: &[Title] = &[
+    Title { dir: "Guardian Heroes (USA)", product: "MK-81035", areas: "UT", first_read: 0x0600_4000, tracks: 24, audio: 23 },
+    Title { dir: "Panzer Dragoon II Zwei (USA)", product: "MK-81022", areas: "JTU", first_read: 0x0600_8000, tracks: 4, audio: 3 },
+    Title { dir: "Virtua Fighter 2 (USA) (RE)", product: "MK-81014", areas: "U", first_read: 0x0600_4000, tracks: 34, audio: 33 },
+    Title { dir: "X-Men vs. Street Fighter (Japan) (3M)", product: "T-1226G", areas: "J", first_read: 0x0600_8000, tracks: 41, audio: 40 },
+    Title { dir: "Daytona USA (USA)", product: "MK-81200", areas: "BKUT", first_read: 0x0600_3000, tracks: 22, audio: 21 },
+    Title { dir: "Panzer Dragoon Saga (USA) (Disc 1)", product: "MK-81307", areas: "U", first_read: 0x0600_6000, tracks: 3, audio: 2 },
+];
+
+#[test]
+fn exit_titles_open_and_their_headers_read() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    for t in TITLES {
+        let cue = roms.join(t.dir).join(format!("{}.cue", t.dir));
+        let mut disc = peach_test::open_disc(&cue).unwrap();
+        let h = ip::read_header(&mut disc).unwrap();
+        assert_eq!((h.product.as_str(), h.areas.as_str(), h.first_read_addr), (t.product, t.areas, t.first_read), "{}", t.dir);
+        assert_eq!((disc.tracks.len(), disc.audio_tracks().count()), (t.tracks, t.audio), "{}", t.dir);
+        let ipbin = ip::read_ip(&mut disc, &h).unwrap();
+        assert_eq!(ipbin.len(), h.ip_size as usize, "{}", t.dir);
+    }
+}
+
+#[test]
+fn exit_titles_match_the_manifest() {
+    let (Some(roms), Ok("1")) = (peach_test::roms_dir(), std::env::var("PEACH_ROMS_SHA1").as_deref()) else {
+        eprintln!("PEACH_ROMS or PEACH_ROMS_SHA1=1 unset: skipped");
+        return;
+    };
+    let manifest = std::fs::read_to_string(roms.join("MANIFEST")).unwrap();
+    for t in TITLES {
+        let mut n = 0;
+        for line in manifest.lines().filter(|l| !l.starts_with('#')) {
+            let Some((want, rel)) = line.split_once("  ") else { continue };
+            if !rel.starts_with(t.dir) {
+                continue;
+            }
+            let bytes = std::fs::read(roms.join(rel)).unwrap();
+            assert_eq!(sha1_smol::Sha1::from(bytes).digest().to_string(), want, "{rel}");
+            n += 1;
+        }
+        assert_eq!(n, t.tracks + 1, "{}: one cue and a bin a track", t.dir);
+    }
+}

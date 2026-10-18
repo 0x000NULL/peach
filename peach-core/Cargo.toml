@@ -1,0 +1,15 @@
+[package]
+name = "peach-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Peach's Sega Saturn emulator core: disc images, the HLE BIOS and boot, the SH-2s, the SCU, VDP1/VDP2, the SCSP, the CD block and SMPC HLEs. No dependencies."
+
+[dependencies]
+
+[features]
+default = []
+# Save states (M4).
+savestate = []

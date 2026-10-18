@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+# our test discs: hashed in tests/roms/bin/MANIFEST, so never normalised
+*.cue binary
+*.bin binary
+*.png binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.profdata binary
