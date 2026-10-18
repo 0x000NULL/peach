@@ -108,6 +108,12 @@ impl Cache {
         }
     }
 
+    /// The data-array offset of `addr`'s line if it is cached, touching nothing.
+    #[inline]
+    pub fn peek(&self, addr: u32) -> Option<usize> {
+        self.find(addr).map(|w| Self::line(addr, w))
+    }
+
     /// A cached-area read of `addr` by an instruction fetch (`fetch`) or a data access.
     #[inline]
     pub fn lookup(&mut self, addr: u32, fetch: bool) -> Lookup {

@@ -21,4 +21,7 @@ for dir in "$ROMS"/*/; do
         "$COMMON/crt0.S" "$COMMON/mrt.c" $srcs
     sh-elf-objcopy -O binary "$OUT/$name.elf" "$OUT/$name.bin"
 done
+# our IP code (placed after the system ID by peach-mkdisc)
+sh-elf-gcc -m2 -mb -c -o "$OUT/ip.o" "$COMMON/ip.S"
+sh-elf-objcopy -O binary "$OUT/ip.o" "$OUT/ip.code"
 sh-elf-gcc --version | head -1 > "$OUT/compiler.txt"

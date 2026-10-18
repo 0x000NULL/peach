@@ -2,10 +2,17 @@
 //!
 //! No BIOS, no CD block ROM and no SMPC ROM, ever: the boot and those firmwares are HLE'd
 //! (`docs/HLE-BIOS.md`, `docs/CD-BLOCK.md`). The machine arrives milestone by milestone
-//! (`peach-prompt.md`); at M0 the core is the disc layer and the IP.BIN reader.
+//! (`peach-prompt.md`). The two SH-2s are scheduled as `docs/M1-SYNC.md` describes: one clock,
+//! an exact reference schedule and a sliced one that must give the same results.
 
+pub mod bios;
+pub mod bus;
 pub mod disc;
 pub mod sh2;
+pub mod smpc;
+
+use bus::Bus;
+use sh2::{Sh2, Step};
 
 /// The picture the machine shows: width, height and RGBA8 rows. Until VDP2 exists (M2) it is
 /// the black 320 x 224 screen a Saturn shows with the display off.
@@ -25,24 +32,97 @@ impl Picture {
     }
 }
 
-/// The Saturn. At M0 it holds the disc and its IP.BIN header; the processors arrive at M1.
+/// How the two SH-2s are interleaved (`docs/M1-SYNC.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sync {
+    /// The reference: always step the CPU whose local time is lowest, one instruction at a time.
+    Exact,
+    /// The master runs a slice of this many cycles (cut short at sync points), then the slave
+    /// catches up to it.
+    Slices(u32),
+}
+
+impl Sync {
+    /// The default, or `PEACH_SYNC=exact` / `PEACH_SYNC=<cycles>`.
+    pub fn from_env() -> Sync {
+        match std::env::var("PEACH_SYNC").as_deref() {
+            Ok("exact") => Sync::Exact,
+            Ok(n) => n.parse().map(Sync::Slices).unwrap_or(Sync::Slices(64)),
+            Err(_) => Sync::Slices(64),
+        }
+    }
+}
+
+/// CPU clocks (SMPC p13): the 320 and 352 modes, NTSC.
+pub const CLOCK_320_NTSC: u64 = 26_874_100;
+pub const CLOCK_352_NTSC: u64 = 28_636_400;
+
+/// The TTY mailbox our test programs write (tests/roms/common/mrt.h).
+pub const TTY_ADDR: u32 = 0x060F_F000;
+
+/// Our test programs' mailbox, read back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tty {
+    pub status: u32,
+    pub heartbeat: u32,
+    pub text: String,
+}
+
 pub struct Saturn {
+    pub cpu: [Sh2; 2],
+    pub bus: Bus,
+    pub slave_on: bool,
+    pub sync: Sync,
     disc: Option<disc::Disc>,
     ip: Option<disc::ip::IpHeader>,
     frame: u64,
+    clock: u64,
+    /// Where the current frame ends, in master cycles.
+    frame_end: u64,
+    /// CPUs parked on an exception nobody handled.
+    halted: [bool; 2],
+    /// HLE and diagnostic events, in order.
+    pub log: Vec<String>,
+    /// FNV-1a 64 over every step (CPU, PC, cycles) when enabled: the determinism check.
+    pub trace: Option<u64>,
 }
 
 impl Saturn {
-    /// A machine with the disc in the tray. The disc must carry a Saturn system area
-    /// (`SEGA SEGASATURN ` at the start of its first data sector).
-    pub fn with_disc(mut disc: disc::Disc) -> Result<Saturn, disc::DiscError> {
-        let ip = disc::ip::read_header(&mut disc)?;
-        Ok(Saturn { disc: Some(disc), ip: Some(ip), frame: 0 })
+    fn new() -> Saturn {
+        let bus = Bus { bios: bios::image(), ..Default::default() };
+        let clock = CLOCK_320_NTSC;
+        Saturn {
+            cpu: [Sh2::new(0), Sh2::new(1)],
+            bus,
+            slave_on: false,
+            sync: Sync::from_env(),
+            disc: None,
+            ip: None,
+            frame: 0,
+            clock,
+            frame_end: frame_cycles(clock),
+            halted: [false; 2],
+            log: Vec::new(),
+            trace: None,
+        }
     }
 
-    /// A machine with no disc (the tray empty).
+    /// A machine with the disc in the tray, booted through the HLE BIOS: the disc's IP.BIN and
+    /// first-read file are loaded and the master enters the IP code.
+    pub fn with_disc(mut disc: disc::Disc) -> Result<Saturn, disc::DiscError> {
+        let ip = disc::ip::read_header(&mut disc)?;
+        let mut s = Saturn::new();
+        s.disc = Some(disc);
+        s.ip = Some(ip);
+        s.boot_master()?;
+        Ok(s)
+    }
+
+    /// A machine with no disc (the tray empty): the master parks in Peach's BIOS.
     pub fn empty() -> Saturn {
-        Saturn { disc: None, ip: None, frame: 0 }
+        let mut s = Saturn::new();
+        s.cpu[0].power_on(&mut s.bus);
+        s
     }
 
     /// The disc's IP.BIN header, if a disc is in.
@@ -54,9 +134,235 @@ impl Saturn {
         self.disc.as_mut()
     }
 
-    /// Runs one frame. At M0 nothing executes yet; the frame counter advances.
+    /// The HLE boot of the master (ST-079B's flow, ST-040's IP): load the IP and the first-read
+    /// file, set the state the boot leaves, enter the IP code. The security and area checks are
+    /// not made: Peach plays the disc in its own region (`docs/HLE-BIOS.md`).
+    fn boot_master(&mut self) -> Result<(), disc::DiscError> {
+        let (ip_bytes, first, header) = {
+            let disc = self.disc.as_mut().expect("boot needs a disc");
+            let header = self.ip.clone().expect("header read");
+            let ip_bytes = disc::ip::read_ip(disc, &header)?;
+            let first = first_read_file(disc)?;
+            (ip_bytes, first, header)
+        };
+        let wram = &mut self.bus.wram_h;
+        let at = (bios::IP_ADDR & 0xF_FFFF) as usize;
+        wram[at..at + ip_bytes.len()].copy_from_slice(&ip_bytes);
+        if header.first_read_addr != 0 {
+            let a = (header.first_read_addr & 0xF_FFFF) as usize;
+            let n = first.len().min(wram.len() - a);
+            wram[a..a + n].copy_from_slice(&first[..n]);
+        }
+        bios::fill_vectors(&mut self.bus, bios::MASTER_VBR);
+        bios::fill_vectors(&mut self.bus, bios::SLAVE_VBR);
+        let m = &mut self.cpu[0];
+        m.power_on(&mut self.bus);
+        m.vbr = bios::MASTER_VBR;
+        m.r[15] = if header.master_stack != 0 { header.master_stack } else { bios::MASTER_SP_DEFAULT };
+        m.sr = sh2::IMASK;
+        m.pc = bios::IP_ENTRY;
+        // the boot enables the FRT input capture on the master too (ST-202 p10)
+        m.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        // SCU RSEL = 1 (PREC p14): plain storage until M2
+        self.bus.scu_regs[0xC4..0xC8].copy_from_slice(&1u32.to_be_bytes());
+        self.bus.smpc.area = area_code(&header.areas);
+        self.log.push(format!(
+            "boot: {} {} loaded, IP {:#x} bytes, first read {:#x} bytes at {:08X}",
+            header.product,
+            header.version,
+            ip_bytes.len(),
+            first.len(),
+            header.first_read_addr
+        ));
+        Ok(())
+    }
+
+    /// The slave's boot (ST-202 p8): VBR 06000400h, SP 06001000h (or the IP's STACK-S), only the
+    /// FRT input capture enabled (vector 64h, level 1), then the entry the master registered
+    /// with SYS_SETSINT(164h), which is the slave's vector 64h. Entered directly, not through an
+    /// interrupt (CLEAN-ROOM "Choices on ambiguities").
+    fn boot_slave(&mut self) {
+        let sp = self.ip.as_ref().map_or(0, |h| h.slave_stack);
+        let entry_at = ((bios::SLAVE_VBR + bios::FRT_IC_VECTOR * 4) & 0xF_FFFF) as usize;
+        let entry = u32::from_be_bytes(self.bus.wram_h[entry_at..entry_at + 4].try_into().unwrap());
+        let s = &mut self.cpu[1];
+        s.vbr = bios::SLAVE_VBR;
+        s.r[15] = if sp != 0 { sp } else { bios::SLAVE_SP };
+        s.onchip.iprb = 0x0100;
+        s.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        s.onchip.frt.tier = 0x81;
+        s.sr = 0;
+        s.pc = entry;
+        self.log.push(format!("slave: boot, entry {entry:08X}"));
+    }
+
+    /// Runs one HLE trap on CPU `c`.
+    fn hle(&mut self, c: usize, n: u8) {
+        match n {
+            bios::trap::BOOT if c == 1 => self.boot_slave(),
+            bios::trap::BOOT => {
+                if self.disc.is_some() {
+                    let _ = self.boot_master();
+                } else {
+                    self.halted[0] = true;
+                }
+            }
+            _ => {
+                let sp = self.cpu[c].r[15];
+                let ret = self.read_long(sp);
+                let sr = self.read_long(sp.wrapping_add(4));
+                self.log.push(format!("cpu {c}: unhandled exception, return PC {ret:08X}, SR {sr:08X}"));
+                self.halted[c] = true;
+            }
+        }
+    }
+
+    fn read_long(&self, a: u32) -> u32 {
+        let i = (a & 0xF_FFFF) as usize;
+        if (a >> 24) & 7 == 6 && i + 4 <= self.bus.wram_h.len() {
+            u32::from_be_bytes(self.bus.wram_h[i..i + 4].try_into().unwrap())
+        } else {
+            0
+        }
+    }
+
+    /// Steps CPU `c` once, handling HLE traps, and the sleeping state up to `limit`.
+    #[inline]
+    fn step_cpu(&mut self, c: usize, limit: u64) -> Step {
+        if self.halted[c] {
+            self.cpu[c].cycles = self.cpu[c].cycles.max(limit);
+            return Step::Sleeping;
+        }
+        if let Some(h) = self.trace.as_mut() {
+            let cpu = &self.cpu[c];
+            for v in [c as u64, cpu.pc as u64, cpu.cycles] {
+                *h = (*h ^ v).wrapping_mul(0x100_0000_01B3);
+            }
+        }
+        let r = self.cpu[c].step(&mut self.bus);
+        match r {
+            Step::Ran | Step::Yield => {}
+            Step::Sleeping => {
+                let cpu = &mut self.cpu[c];
+                let wake = limit.min(cpu.next_onchip_event()).max(cpu.cycles + 1);
+                cpu.cycles = cpu.cycles.max(wake);
+            }
+            Step::Hle(n) => {
+                self.hle(c, n);
+                if n != bios::trap::BOOT && !self.halted[c] {
+                    self.cpu[c].hle_return();
+                }
+            }
+        }
+        r
+    }
+
+    /// The earliest time of every running CPU: devices are never ahead of it.
+    fn now(&self) -> u64 {
+        if self.slave_on { self.cpu[0].cycles.min(self.cpu[1].cycles) } else { self.cpu[0].cycles }
+    }
+
+    /// When the next device event is due (the SMPC's command end; the SCU and VDPs join at M2).
+    fn next_event(&self) -> u64 {
+        match self.bus.smpc.pending {
+            Some((c, t)) => t + smpc::duration_us(c) * self.clock / 1_000_000,
+            None => u64::MAX,
+        }
+    }
+
+    /// Delivers the FRT captures (stamped with the writer's time), and completes the SMPC
+    /// command once every running CPU has reached its end time.
+    fn events(&mut self) {
+        if !self.bus.captures.is_empty() {
+            for cap in std::mem::take(&mut self.bus.captures) {
+                if cap.cpu == 1 && !self.slave_on {
+                    continue;
+                }
+                self.cpu[cap.cpu].onchip.frt.capture(cap.time);
+            }
+        }
+        if let Some((c, _)) = self.bus.smpc.pending {
+            let due = self.next_event();
+            if self.now() >= due {
+                let secs = due / self.clock;
+                self.bus.smpc.complete(secs);
+                self.smpc_effect(c, due);
+            }
+        }
+    }
+
+    fn smpc_effect(&mut self, c: u8, at: u64) {
+        use smpc::cmd;
+        match c {
+            cmd::SSHON => {
+                let mut s = Sh2::new(1);
+                s.cycles = at;
+                s.power_on(&mut self.bus);
+                self.cpu[1] = s;
+                self.slave_on = true;
+                self.halted[1] = false;
+            }
+            cmd::SSHOFF => self.slave_on = false,
+            cmd::NMIREQ => self.cpu[0].nmi = true,
+            cmd::CKCHG320 | cmd::CKCHG352 => {
+                self.clock = if c == cmd::CKCHG352 { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
+                // a clock change resets the slave (ST-202 p7); the VDPs and SCU follow at M2
+                self.slave_on = false;
+            }
+            _ => {}
+        }
+        self.log.push(format!("smpc: command {c:02X} done"));
+    }
+
+    /// Runs CPU `c` until its time reaches `t` (the other CPU is at or after `t`, so it never
+    /// yields).
+    fn catch_up(&mut self, c: usize, t: u64) {
+        while self.cpu[c].cycles < t {
+            self.cpu[c].yield_shared = false;
+            self.step_cpu(c, t);
+            self.events();
+        }
+    }
+
+    /// Runs one frame (one field's worth of master cycles; the VDPs arrive at M2).
+    ///
+    /// Both schedules order every cache-through access (shared memory, MINIT/SINIT, the SMPC,
+    /// the SCU) after everything the other CPU did before it, and fire every device event when
+    /// both CPUs have reached it; so they give the same results (`docs/M1-SYNC.md`).
     pub fn run_frame(&mut self) {
+        let end = self.frame_end;
+        match self.sync {
+            Sync::Exact => {
+                while self.cpu[0].cycles < end {
+                    let c = if self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles { 1 } else { 0 };
+                    self.cpu[c].yield_shared = false;
+                    let lim = self.cpu[c].cycles + 1;
+                    self.step_cpu(c, lim);
+                    self.events();
+                }
+            }
+            Sync::Slices(s) => {
+                while self.cpu[0].cycles < end {
+                    let target = (self.cpu[0].cycles + s as u64).min(end).min(self.next_event().max(self.cpu[0].cycles + 1));
+                    while self.cpu[0].cycles < target {
+                        self.cpu[0].yield_shared = self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles;
+                        if self.step_cpu(0, target) == Step::Yield {
+                            let t = self.cpu[0].cycles;
+                            self.catch_up(1, t);
+                            continue;
+                        }
+                        self.events();
+                    }
+                    if self.slave_on {
+                        let t = self.cpu[0].cycles;
+                        self.catch_up(1, t);
+                    }
+                    self.events();
+                }
+            }
+        }
         self.frame += 1;
+        self.frame_end += frame_cycles(self.clock);
     }
 
     /// Frames run since power-on.
@@ -68,4 +374,51 @@ impl Saturn {
     pub fn picture(&self) -> Picture {
         Picture::black(320, 224)
     }
+
+    /// Our test programs' mailbox, if one was written.
+    pub fn tty(&self) -> Option<Tty> {
+        let at = (TTY_ADDR & 0xF_FFFF) as usize;
+        let w = &self.bus.wram_h;
+        let long = |i: usize| u32::from_be_bytes(w[at + i..at + i + 4].try_into().unwrap());
+        if long(0) != 0x5054_5459 {
+            return None;
+        }
+        let len = (long(12) as usize).min(1008);
+        Some(Tty { status: long(4), heartbeat: long(8), text: String::from_utf8_lossy(&w[at + 16..at + 16 + len]).into_owned() })
+    }
+
+    /// Total instructions run by each CPU.
+    pub fn instructions(&self) -> [u64; 2] {
+        [self.cpu[0].instructions, self.cpu[1].instructions]
+    }
+}
+
+/// Master cycles in one NTSC frame (59.94 Hz).
+fn frame_cycles(clock: u64) -> u64 {
+    clock * 1001 / 60_000
+}
+
+/// The SMPC area code for the disc's area symbols (ST-040 symbols to SMPC codes as inferred in
+/// the notes): U before J before T before E, so a multi-region disc runs as North American
+/// unless the user picks otherwise.
+fn area_code(areas: &str) -> u8 {
+    for (sym, code) in [('U', 4), ('J', 1), ('T', 2), ('E', 0xC)] {
+        if areas.contains(sym) {
+            return code;
+        }
+    }
+    4
+}
+
+/// The first-read file: ISO9660 file identifier [2] (ST-040 p35-36), the root's third record,
+/// the first after "." and "..".
+fn first_read_file(disc: &mut disc::Disc) -> Result<Vec<u8>, disc::DiscError> {
+    use disc::iso9660;
+    let root = iso9660::root(disc)?;
+    let first = iso9660::list(disc, &root)?
+        .into_iter()
+        .next()
+        .filter(|e| !e.is_dir)
+        .ok_or_else(|| disc::DiscError::NotFound("the first-read file".into()))?;
+    iso9660::read(disc, &first)
 }

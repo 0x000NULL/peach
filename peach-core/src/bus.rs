@@ -1,0 +1,245 @@
+//! The Saturn's memory map as the SH-2s see it below the cache (A28-A0). Sources: the SCU User's
+//! Manual's address maps (Figs 1.3/1.5), the Overview Manual and the Dual CPU Guide (notes
+//! `saturn-system.md` §1-2). Devices that later milestones model (SCU, VDP1, VDP2, SCSP, the CD
+//! block) are plain memory and register files until then, so writes and reads round-trip.
+//!
+//! Wait states are approximate (no permitted document gives the bus timings); they are one table
+//! here, to be measured against titles at M8.
+
+use crate::sh2::Sh2Bus;
+use crate::smpc::Smpc;
+
+pub const BIOS_SIZE: usize = 0x8_0000;
+pub const WRAM_SIZE: usize = 0x10_0000;
+
+/// One SH-2's FRT input capture, requested by the other CPU's write to MINIT or SINIT at `time`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capture {
+    pub cpu: usize,
+    pub time: u64,
+}
+
+pub struct Bus {
+    pub bios: Box<[u8]>,
+    pub wram_l: Box<[u8]>,
+    pub wram_h: Box<[u8]>,
+    /// The backup RAM window (64 KB; 32 KB of data on the odd bytes, by observation pending).
+    pub backup: Box<[u8]>,
+    pub smpc: Smpc,
+    /// Plain storage until their milestones: VDP1 VRAM + framebuffer window, VDP1 registers,
+    /// VDP2 VRAM, CRAM, registers, the SCU registers, the sound region, the CD block window.
+    pub vdp1_vram: Box<[u8]>,
+    pub vdp1_fb: Box<[u8]>,
+    pub vdp1_regs: Box<[u8]>,
+    pub vdp2_vram: Box<[u8]>,
+    pub vdp2_cram: Box<[u8]>,
+    pub vdp2_regs: Box<[u8]>,
+    pub scu_regs: Box<[u8]>,
+    pub sound: Box<[u8]>,
+    pub cdb: Box<[u8]>,
+    /// FRT captures requested since the scheduler last looked.
+    pub captures: Vec<Capture>,
+    /// A CPU touched something that ends its slice early (MINIT/SINIT, SMPC COMREG).
+    pub sync_request: bool,
+    /// Accesses to unmapped addresses, for diagnostics.
+    pub unmapped: u64,
+}
+
+fn mem(n: usize) -> Box<[u8]> {
+    vec![0u8; n].into_boxed_slice()
+}
+
+impl Default for Bus {
+    fn default() -> Self {
+        Bus {
+            bios: mem(BIOS_SIZE),
+            wram_l: mem(WRAM_SIZE),
+            wram_h: mem(WRAM_SIZE),
+            backup: mem(0x1_0000),
+            smpc: Smpc::default(),
+            vdp1_vram: mem(0x8_0000),
+            vdp1_fb: mem(0x4_0000),
+            vdp1_regs: mem(0x20),
+            vdp2_vram: mem(0x8_0000),
+            vdp2_cram: mem(0x1000),
+            vdp2_regs: mem(0x200),
+            scu_regs: mem(0x100),
+            sound: mem(0x10_0000),
+            cdb: mem(0x10_0000),
+            captures: Vec::new(),
+            sync_request: false,
+            unmapped: 0,
+        }
+    }
+}
+
+/// Where an address lands: a slice and the offset in it, or a device with side effects.
+enum Target<'a> {
+    Mem(&'a mut [u8], usize),
+    Smpc(u32),
+    Init(usize),
+    /// A-bus cartridge space with no cartridge: reads all ones.
+    Open,
+    None,
+}
+
+impl Bus {
+    #[inline]
+    fn target(&mut self, a: u32) -> Target<'_> {
+        let a = a & 0x07FF_FFFF;
+        match a >> 16 {
+            0x000..=0x00F => Target::Mem(&mut self.bios, a as usize & (BIOS_SIZE - 1)),
+            0x010 => Target::Smpc(a & 0x7F),
+            0x018 => Target::Mem(&mut self.backup, a as usize & 0xFFFF),
+            0x020..=0x02F => Target::Mem(&mut self.wram_l, a as usize & (WRAM_SIZE - 1)),
+            0x100..=0x107 => Target::Init(1), // MINIT: signals the slave
+            0x180..=0x187 => Target::Init(0), // SINIT: signals the master
+            0x200..=0x57F => Target::Open,
+            0x580..=0x58F => Target::Mem(&mut self.cdb, a as usize & 0xF_FFFF),
+            0x5A0..=0x5BF => Target::Mem(&mut self.sound, a as usize & 0xF_FFFF),
+            0x5C0..=0x5C7 => Target::Mem(&mut self.vdp1_vram, a as usize & 0x7_FFFF),
+            0x5C8..=0x5CF => Target::Mem(&mut self.vdp1_fb, a as usize & 0x3_FFFF),
+            0x5D0 => Target::Mem(&mut self.vdp1_regs, a as usize & 0x1F),
+            0x5E0..=0x5EF => Target::Mem(&mut self.vdp2_vram, a as usize & 0x7_FFFF),
+            0x5F0..=0x5F7 => Target::Mem(&mut self.vdp2_cram, a as usize & 0xFFF),
+            0x5F8 => Target::Mem(&mut self.vdp2_regs, a as usize & 0x1FF),
+            0x5FE => Target::Mem(&mut self.scu_regs, a as usize & 0xFF),
+            // Work RAM-H; 06100000h-07FFFFFFh taken as its mirror (the map does not say)
+            0x600..=0x7FF => Target::Mem(&mut self.wram_h, a as usize & (WRAM_SIZE - 1)),
+            _ => Target::None,
+        }
+    }
+
+    fn init_write(&mut self, cpu: usize, now: u64) {
+        self.captures.push(Capture { cpu, time: now });
+        self.sync_request = true;
+    }
+}
+
+#[inline]
+fn rd<const N: usize>(m: &[u8], i: usize) -> [u8; N] {
+    let mut b = [0u8; N];
+    if i + N <= m.len() {
+        b.copy_from_slice(&m[i..i + N]);
+    }
+    b
+}
+
+#[inline]
+fn wr(m: &mut [u8], i: usize, v: &[u8]) {
+    if i + v.len() <= m.len() {
+        m[i..i + v.len()].copy_from_slice(v);
+    }
+}
+
+impl Sh2Bus for Bus {
+    fn read8(&mut self, _cpu: usize, a: u32, now: u64) -> u8 {
+        match self.target(a) {
+            Target::Mem(m, i) => m[i],
+            Target::Smpc(r) => self.smpc.read(r, now),
+            Target::Open => 0xFF,
+            Target::Init(_) => 0,
+            Target::None => {
+                self.unmapped += 1;
+                0
+            }
+        }
+    }
+
+    fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
+        match self.target(a) {
+            Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
+            Target::Smpc(_) => u16::from_be_bytes([0, self.read8(cpu, a | 1, now)]),
+            Target::Open => 0xFFFF,
+            Target::Init(_) => 0,
+            Target::None => {
+                self.unmapped += 1;
+                0
+            }
+        }
+    }
+
+    fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
+        match self.target(a) {
+            Target::Mem(m, i) => u32::from_be_bytes(rd(m, i)),
+            Target::Smpc(_) => (self.read16(cpu, a, now) as u32) << 16 | self.read16(cpu, a + 2, now) as u32,
+            Target::Open => 0xFFFF_FFFF,
+            Target::Init(_) => 0,
+            Target::None => {
+                self.unmapped += 1;
+                0
+            }
+        }
+    }
+
+    fn write8(&mut self, _cpu: usize, a: u32, v: u8, now: u64) {
+        match self.target(a) {
+            Target::Mem(m, i) => {
+                if a & 0x07FF_FFFF >= 0x0010_0000 {
+                    m[i] = v;
+                } // the BIOS ROM is read only
+            }
+            Target::Smpc(r) => {
+                if self.smpc.write(r, v, now) {
+                    self.sync_request = true;
+                }
+            }
+            Target::Init(cpu) => self.init_write(cpu, now),
+            Target::Open => {}
+            Target::None => self.unmapped += 1,
+        }
+    }
+
+    fn write16(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
+        match self.target(a) {
+            Target::Mem(m, i) => {
+                if a & 0x07FF_FFFF >= 0x0010_0000 {
+                    wr(m, i, &v.to_be_bytes());
+                }
+            }
+            Target::Smpc(_) => self.write8(cpu, a | 1, v as u8, now),
+            Target::Init(c) => self.init_write(c, now),
+            Target::Open => {}
+            Target::None => self.unmapped += 1,
+        }
+    }
+
+    fn write32(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
+        match self.target(a) {
+            Target::Mem(m, i) => {
+                if a & 0x07FF_FFFF >= 0x0010_0000 {
+                    wr(m, i, &v.to_be_bytes());
+                }
+            }
+            Target::Smpc(_) => {
+                self.write16(cpu, a, (v >> 16) as u16, now);
+                self.write16(cpu, a + 2, v as u16, now);
+            }
+            Target::Init(c) => self.init_write(c, now),
+            Target::Open => {}
+            Target::None => self.unmapped += 1,
+        }
+    }
+
+    /// Approximate wait states per region (see the module note).
+    #[inline]
+    fn peek16(&mut self, a: u32) -> u16 {
+        match self.target(a) {
+            Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
+            Target::Open => 0xFFFF,
+            _ => 0,
+        }
+    }
+
+    fn wait(&self, a: u32) -> u32 {
+        match (a & 0x07FF_FFFF) >> 16 {
+            0x600..=0x7FF => 1, // Work RAM-H (SDRAM)
+            0x000..=0x00F => 2, // BIOS ROM
+            0x020..=0x02F => 3, // Work RAM-L (DRAM)
+            0x010 | 0x018 => 4, // SMPC, backup RAM
+            0x200..=0x58F => 8, // A-bus
+            0x5A0..=0x5FD => 6, // B-bus
+            _ => 3,
+        }
+    }
+}

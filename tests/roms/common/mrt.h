@@ -7,6 +7,7 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 typedef signed int s32;
+typedef signed short s16;
 
 /* The mailbox at 060FF000h (high work RAM, above the stack): magic "PTTY", status, heartbeat,
    text length, then the text. peach-test reads it (--tty). */

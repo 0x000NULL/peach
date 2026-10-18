@@ -61,6 +61,10 @@ impl Frt {
     /// Advances FRC to `now`, setting the compare-match and overflow flags it passes. Exact for
     /// any gap: the counter is stepped event to event, not count by count.
     fn sync(&mut self, now: u64) {
+        // already counted past `now` (the other CPU's events run behind this one): nothing to do
+        if now < self.base_time {
+            return;
+        }
         let Some(div) = self.divider() else {
             self.base_time = now;
             return;
@@ -105,9 +109,16 @@ impl Frt {
 
     /// An edge on FTI at `now` (the other CPU wrote MINIT/SINIT): FRC is copied to ICR and ICF
     /// set (p315).
+    /// The time may be behind this CPU's own (the writer ran behind it in the schedule): FRC is
+    /// then counted back to the writer's time, so the captured value is the same either way.
     pub fn capture(&mut self, now: u64) {
-        self.sync(now);
-        self.icr = self.frc;
+        if now >= self.base_time {
+            self.sync(now);
+            self.icr = self.frc;
+        } else {
+            let back = self.divider().map_or(0, |d| (self.base_time - now).div_ceil(d));
+            self.icr = self.frc.wrapping_sub(back as u16);
+        }
         self.ftcsr |= ICF;
     }
 }
@@ -178,6 +189,10 @@ impl Wdt {
 
     /// Advances WTCNT; an overflow in interval mode sets OVF (p342).
     fn sync(&mut self, now: u64) {
+        // already counted past `now` (the other CPU's events run behind this one): nothing to do
+        if now < self.base_time {
+            return;
+        }
         if self.wtcsr & 0x20 == 0 {
             self.base_time = now;
             return;

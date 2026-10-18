@@ -31,6 +31,9 @@ impl Sh2Bus for Ram {
     fn wait(&self, _: u32) -> u32 {
         0
     }
+    fn peek16(&mut self, a: u32) -> u16 {
+        self.read16(0, a, 0)
+    }
 }
 
 /// A CPU and RAM with `code` at 1000h, VBR 0, SP F000h, exception vectors pointing at 8000h+4n.

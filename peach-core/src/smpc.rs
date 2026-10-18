@@ -1,0 +1,277 @@
+//! The SMPC, HLE'd at its register interface (SMPC User's Manual; notes `saturn-system.md` §3).
+//! Registers sit on the odd bytes of 00100000h-0010007Fh. A command written to COMREG completes
+//! after the manual's execution time; the machine applies its effect then (slave on/off, the
+//! clock change, ...) and the SMPC clears SF.
+//!
+//! No SMPC ROM is ever used: this is the command set as documented.
+
+/// Command codes (SMPC p22).
+pub mod cmd {
+    pub const MSHON: u8 = 0x00;
+    pub const SSHON: u8 = 0x02;
+    pub const SSHOFF: u8 = 0x03;
+    pub const SNDON: u8 = 0x06;
+    pub const SNDOFF: u8 = 0x07;
+    pub const CDON: u8 = 0x08;
+    pub const CDOFF: u8 = 0x09;
+    pub const SYSRES: u8 = 0x0D;
+    pub const CKCHG352: u8 = 0x0E;
+    pub const CKCHG320: u8 = 0x0F;
+    pub const INTBACK: u8 = 0x10;
+    pub const SETTIME: u8 = 0x16;
+    pub const SETSMEM: u8 = 0x17;
+    pub const NMIREQ: u8 = 0x18;
+    pub const RESENAB: u8 = 0x19;
+    pub const RESDISA: u8 = 0x1A;
+}
+
+/// A command's execution time in microseconds (SMPC p22 and the per-command pages; INTBACK's
+/// status phase ends about 300 us after issue, p27).
+pub fn duration_us(c: u8) -> u64 {
+    match c {
+        cmd::CDON | cmd::CDOFF | cmd::SETSMEM => 40_000,
+        cmd::SYSRES | cmd::CKCHG352 | cmd::CKCHG320 => 100_000,
+        cmd::INTBACK => 300,
+        cmd::SETTIME => 70_000,
+        _ => 30_000,
+    }
+}
+
+/// The standard pad's buttons, as the SMPC reports them (SMPC p92): bit set = pressed here, and
+/// inverted (0 = pressed) on the way out.
+pub mod pad {
+    pub const B: u16 = 1 << 0;
+    pub const C: u16 = 1 << 1;
+    pub const A: u16 = 1 << 2;
+    pub const START: u16 = 1 << 3;
+    pub const UP: u16 = 1 << 4;
+    pub const DOWN: u16 = 1 << 5;
+    pub const LEFT: u16 = 1 << 6;
+    pub const RIGHT: u16 = 1 << 7;
+    pub const L: u16 = 1 << 11;
+    pub const Z: u16 = 1 << 12;
+    pub const Y: u16 = 1 << 13;
+    pub const X: u16 = 1 << 14;
+    pub const R: u16 = 1 << 15;
+}
+
+pub struct Smpc {
+    pub ireg: [u8; 7],
+    pub oreg: [u8; 32],
+    pub sr: u8,
+    pub sf: bool,
+    pub comreg: u8,
+    pub pdr: [u8; 2],
+    pub ddr: [u8; 2],
+    pub iosel: u8,
+    pub exle: u8,
+    pub smem: [u8; 4],
+    /// Reset button NMI disabled (the power-on default, p44).
+    pub resd: bool,
+    /// SETTIME has been done since the SMPC's cold reset.
+    pub ste: bool,
+    /// SMPC area code (1 Japan, 4 North America, C Europe, ...).
+    pub area: u8,
+    /// 352 mode (DOTSEL).
+    pub dotsel: bool,
+    /// The running command and when it was written.
+    pub pending: Option<(u8, u64)>,
+    /// Buttons held on the two ports' standard pads (bits per [`pad`]); None = unplugged.
+    pub pads: [Option<u16>; 2],
+    /// The RTC: seconds since 1993-12-31 23:59:59 (the cold-reset time, p49) at emulated time 0.
+    pub rtc_base: u64,
+}
+
+impl Default for Smpc {
+    fn default() -> Self {
+        Smpc {
+            ireg: [0; 7],
+            oreg: [0; 32],
+            sr: 0,
+            sf: false,
+            comreg: 0,
+            pdr: [0x7F; 2],
+            ddr: [0; 2],
+            iosel: 0,
+            exle: 0,
+            smem: [0; 4],
+            resd: true,
+            ste: false,
+            area: 4,
+            dotsel: false,
+            pending: None,
+            pads: [Some(0), None],
+            rtc_base: 0,
+        }
+    }
+}
+
+fn bcd(v: u32) -> u8 {
+    (((v / 10 % 10) << 4) | (v % 10)) as u8
+}
+
+impl Smpc {
+    pub fn read(&mut self, r: u32, _now: u64) -> u8 {
+        match r {
+            0x21..=0x5F if r & 1 == 1 => self.oreg[((r - 0x21) / 2) as usize],
+            0x61 => self.sr,
+            0x63 => self.sf as u8,
+            0x75 => self.pdr[0],
+            0x77 => self.pdr[1],
+            _ => 0,
+        }
+    }
+
+    /// A register write. Returns true when it started a command (a sync point for the
+    /// scheduler).
+    pub fn write(&mut self, r: u32, v: u8, now: u64) -> bool {
+        match r {
+            0x01..=0x0D if r & 1 == 1 => {
+                let i = ((r - 1) / 2) as usize;
+                self.ireg[i] = v;
+                // INTBACK's continue/break during peripheral collection (p50)
+                if i == 0 && self.comreg == cmd::INTBACK && self.pending.is_none() && self.sr & 0x20 != 0 && v & 0x40 != 0 {
+                    self.sr &= !0x20;
+                    self.sf = false;
+                }
+            }
+            0x1F => {
+                self.comreg = v;
+                self.pending = Some((v, now));
+                return true;
+            }
+            0x63 => {
+                if v & 1 != 0 {
+                    self.sf = true; // only the SMPC clears it (p16)
+                }
+            }
+            0x75 => self.pdr[0] = v & 0x7F,
+            0x77 => self.pdr[1] = v & 0x7F,
+            0x79 => self.ddr[0] = v & 0x7F,
+            0x7B => self.ddr[1] = v & 0x7F,
+            0x7D => self.iosel = v & 3,
+            0x7F => self.exle = v & 3,
+            _ => {}
+        }
+        false
+    }
+
+    /// Completes the pending command (the machine calls this at its end time and applies the
+    /// command's effect on the rest of the system). `seconds` is emulated time since power-on.
+    pub fn complete(&mut self, seconds: u64) -> Option<u8> {
+        let (c, _) = self.pending.take()?;
+        match c {
+            cmd::INTBACK => self.intback(seconds),
+            cmd::SETSMEM => self.smem.copy_from_slice(&self.ireg[..4]),
+            cmd::SETTIME => self.ste = true,
+            cmd::RESENAB => self.resd = false,
+            cmd::RESDISA => self.resd = true,
+            cmd::CKCHG352 => self.dotsel = true,
+            cmd::CKCHG320 => self.dotsel = false,
+            _ => {}
+        }
+        self.oreg[31] = c;
+        if c != cmd::INTBACK || self.sr & 0x20 == 0 {
+            self.sf = false;
+        }
+        Some(c)
+    }
+
+    /// INTBACK: the status block (IREG0 = 1) and/or one block of peripheral data (IREG1 PEN).
+    fn intback(&mut self, seconds: u64) {
+        let status = self.ireg[0] & 1 != 0;
+        let periph = self.ireg[1] & 0x08 != 0;
+        if status {
+            self.write_status(seconds);
+            self.sr = 0x40 | if periph { 0x20 } else { 0 };
+        } else if periph {
+            self.write_peripherals();
+        }
+    }
+
+    /// The status result (SMPC p49-51).
+    fn write_status(&mut self, seconds: u64) {
+        let o = &mut self.oreg;
+        o[0] = (self.ste as u8) << 7 | (self.resd as u8) << 6;
+        let (y, mo, d, wd, h, mi, s) = civil(self.rtc_base + seconds);
+        o[1] = bcd(y / 100);
+        o[2] = bcd(y % 100);
+        o[3] = (wd as u8) << 4 | mo as u8;
+        o[4] = bcd(d);
+        o[5] = bcd(h);
+        o[6] = bcd(mi);
+        o[7] = bcd(s);
+        o[8] = 0; // cartridge code
+        o[9] = self.area;
+        o[10] = (self.dotsel as u8) << 6 | 0x34;
+        o[11] = 0;
+        o[12..16].copy_from_slice(&self.smem);
+    }
+
+    /// One block of peripheral data: each port's status, then its pad (SMPC p72, Table 3.18).
+    pub fn write_peripherals(&mut self) {
+        let mut out = Vec::with_capacity(8);
+        for p in self.pads {
+            match p {
+                Some(b) => {
+                    let b = !b;
+                    out.extend_from_slice(&[0xF1, 0x02, b as u8, (b >> 8) as u8 | 0x07]);
+                }
+                None => out.push(0xF0),
+            }
+        }
+        self.oreg[..out.len()].copy_from_slice(&out);
+        self.sr = 0x80 | 0x40; // the 1st block, nothing more
+    }
+}
+
+/// Date and time from seconds after 1993-12-31 23:59:59 (a Friday): (year, month, day, weekday
+/// 0 = Sunday, hour, minute, second).
+fn civil(t: u64) -> (u32, u32, u32, u32, u32, u32, u32) {
+    let t = t + (23 * 3600 + 59 * 60 + 59);
+    let (days, secs) = ((t / 86400) as u32, (t % 86400) as u32);
+    let wd = (5 + days) % 7;
+    let (mut y, mut mo) = (1993u32, 12u32);
+    let mut d = 31 + days;
+    // walk forward from 1993-12-00
+    let leap = |y: u32| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+    let mlen = |y: u32, m: u32| [31, if leap(y) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize];
+    while d > mlen(y, mo) {
+        d -= mlen(y, mo);
+        mo += 1;
+        if mo > 12 {
+            mo = 1;
+            y += 1;
+        }
+    }
+    (y, mo, d, wd, secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cold_reset_clock_and_a_day_later() {
+        assert_eq!(civil(0), (1993, 12, 31, 5, 23, 59, 59));
+        assert_eq!(civil(1), (1994, 1, 1, 6, 0, 0, 0));
+        assert_eq!(civil(1 + 86400 * 59), (1994, 3, 1, 2, 0, 0, 0));
+    }
+
+    #[test]
+    fn intback_status_and_a_pad() {
+        let mut s = Smpc::default();
+        s.write(0x63, 1, 0);
+        s.write(0x01, 1, 0);
+        s.write(0x03, 0x08, 0);
+        s.write(0x05, 0xF0, 0);
+        assert!(s.write(0x1F, cmd::INTBACK, 0));
+        assert!(s.sf);
+        assert_eq!(s.complete(1), Some(cmd::INTBACK));
+        assert_eq!((s.read(0x21, 0), s.read(0x23, 0), s.read(0x25, 0), s.read(0x33, 0)), (0x40, 0x19, 0x94, 4));
+        assert_eq!(s.read(0x61, 0) & 0x20, 0x20, "peripheral data follows");
+        s.pads[0] = Some(pad::START | pad::A);
+        s.write_peripherals();
+        assert_eq!((s.oreg[0], s.oreg[1], s.oreg[2], s.oreg[3], s.oreg[4]), (0xF1, 0x02, !0x0Cu8, 0xFF, 0xF0));
+    }
+}

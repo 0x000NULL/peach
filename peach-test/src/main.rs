@@ -22,6 +22,12 @@ struct Args {
     /// Print the disc's IP.BIN header and tracks.
     #[arg(long)]
     info: bool,
+    /// Print each CPU's state and the machine log at the end.
+    #[arg(long)]
+    cpu: bool,
+    /// Print our test programs' TTY at the end; with --expect absent, a FAIL status exits 1.
+    #[arg(long)]
+    tty: bool,
 }
 
 fn main() -> ExitCode {
@@ -42,6 +48,28 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         println!("{}", peach_test::describe(&mut disc)?);
     }
     let saturn = peach_test::run(&args.disc, args.frames)?;
+    if args.cpu {
+        for (i, c) in saturn.cpu.iter().enumerate() {
+            println!(
+                "cpu {i}: pc {:08X} sr {:03X} pr {:08X} vbr {:08X} r15 {:08X} insns {} cycles {} r {:08X?}",
+                c.pc, c.sr, c.pr, c.vbr, c.r[15], c.instructions, c.cycles, c.r
+            );
+        }
+        for l in &saturn.log {
+            println!("log: {l}");
+        }
+    }
+    if args.tty {
+        match saturn.tty() {
+            Some(t) => {
+                print!("tty status {} heartbeat {}\n{}", t.status, t.heartbeat, t.text);
+                if args.expect.is_none() && t.status == 2 {
+                    return Ok(false);
+                }
+            }
+            None => println!("tty: none"),
+        }
+    }
     let pic = saturn.picture();
     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
     println!("frame {} {}x{} xxh3 {hash:016x}", saturn.frame(), pic.width, pic.height);

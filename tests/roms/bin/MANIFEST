@@ -2,15 +2,24 @@
 # image peach-roms:a17e11704cf6
 # compiler sh-elf-gcc (GCC) 15.2.0
 3c42efee226e801c1cc0fb7b33651dd1174d5865  tests/roms/common/crt0.S
+38fd2c9c3b3fd7066d6956c5da053d0c5c7f98c9  tests/roms/common/ip.S
 16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
-c34a0456543b7e744c2f6dd6bceb25608eba7ed3  tests/roms/common/mrt.h
+80599c7cc511da78eb708ba13f6acb2168a9fe4c  tests/roms/common/mrt.h
 35376e8c8f12b5ce47ca4b4e7cd877579747ee5a  tests/roms/common/peach.ld
+3677df31a8f5aa0828344c3810242cabe929500e  tests/roms/common/saturn.h
+813103c2b4032654075b9871b8f1a0aba1e31515  tests/roms/cputest/main.c
+5077d1ca2fc5503cfb598cb01026dc83c947f80c  tests/roms/cputest/ops.S
+4ad0e04f52442e80cf49f0a2c011c7881e8c015b  tests/roms/dualcpu/main.c
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
 2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
 94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
 76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
-3416e424516aa8ba38bb3f8b76d1f23650875ae2  scripts/rom-compile.sh
+cc22702a269c1f46e0a5666cbda7790fde203cdc  scripts/rom-compile.sh
 765f3bfed03a0352ec1a8b507aea037048e24d2a  scripts/rom-toolchain-pin.txt
 16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
-7034956195943bda710251e8afe071b89281dbf5  tests/roms/bin/hello.bin
+2bb7965996ed36f181be22c8baa008de7968c2f5  tests/roms/bin/cputest.bin
+b87aaaee71811ec5c85ce0993081e977407cde6c  tests/roms/bin/cputest.cue
+c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
+0a8b80f70541bdb838ed2e72384663b930c143ae  tests/roms/bin/dualcpu.cue
+560969a165178eb7de97b7e7a288d2d6656ab4aa  tests/roms/bin/hello.bin
 b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue

@@ -43,6 +43,32 @@ pub fn changes_pc(op: u16) -> bool {
     }
 }
 
+/// Delayed branches: their slot runs in the same step (p.50).
+pub fn is_delayed(op: u16) -> bool {
+    match op >> 12 {
+        0x0 => matches!(op & 0xFF, 0x03 | 0x23) || matches!(op, 0x000B | 0x002B),
+        0x4 => matches!(op & 0xFF, 0x0B | 0x2B),
+        0x8 => matches!(op >> 8 & 15, 0xD | 0xF),
+        0xA | 0xB => true,
+        _ => false,
+    }
+}
+
+/// Addresses the other CPU can change or see, so a CPU ahead of it must not touch them before
+/// it catches up (docs/M1-SYNC.md): the cache-through area (A31-A29 = 001), where the CPUs
+/// share memory and reach MINIT/SINIT, the SMPC and the SCU; the same devices reached through
+/// the cached area (everything there but the BIOS ROM and both work RAMs); and the FRT's
+/// registers, whose capture flag and ICR the other CPU sets.
+#[inline]
+pub fn shared(a: u32) -> bool {
+    match a >> 29 {
+        1 => true,
+        0 => !matches!((a & 0x07FF_FFFF) >> 16, 0x000..=0x00F | 0x020..=0x02F | 0x600..=0x7FF),
+        7 => a & 0xFFFF_FFF0 == 0xFFFF_FE10,
+        _ => false,
+    }
+}
+
 /// Unassigned codes (Table A.51; blank cells are general illegal instructions, p.52).
 pub fn is_illegal(op: u16) -> bool {
     match op >> 12 {
@@ -72,6 +98,50 @@ pub fn is_illegal(op: u16) -> bool {
 }
 
 impl Sh2 {
+    /// True when `op` (at `addr`) reads or writes something the other CPU can change or see
+    /// (`shared`). TAS.B always reads cache-through (p237). A delayed branch is judged with its
+    /// slot (`slot`, the instruction at `addr + 2`), since both run in one step.
+    pub(super) fn touches_shared(&self, op: u16, addr: u32, slot: impl FnOnce() -> u16) -> bool {
+        if is_delayed(op) {
+            // RTE's slot runs after R15 is popped; a stack in shared memory is not modelled
+            return self.op_touches_shared(slot(), addr.wrapping_add(2));
+        }
+        self.op_touches_shared(op, addr)
+    }
+
+    fn op_touches_shared(&self, op: u16, addr: u32) -> bool {
+        let r = &self.r;
+        let (rn, rm) = (r[n(op)], r[m(op)]);
+        let through = shared;
+        match op >> 12 {
+            0x0 => match op & 15 {
+                0x4..=0x6 => through(rn.wrapping_add(r[0])),
+                0xC..=0xE => through(rm.wrapping_add(r[0])),
+                0xF => through(rn) || through(rm),
+                _ => false,
+            },
+            0x1 => through(rn.wrapping_add(d4(op) * 4)),
+            0x2 => matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) && through(rn.wrapping_sub(4)) | through(rn),
+            0x4 => match op & 15 {
+                0x2 | 0x3 => through(rn.wrapping_sub(4)),
+                0x6 | 0x7 => through(rn),
+                0xB => op >> 4 & 15 == 1,
+                0xF => through(rn) || through(rm),
+                _ => false,
+            },
+            0x5 => through(rm.wrapping_add(d4(op) * 4)),
+            0x6 => matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) && through(rm),
+            0x8 => matches!(op >> 8 & 15, 0x0 | 0x1 | 0x4 | 0x5) && through(rm.wrapping_add(d4(op) * 2)),
+            0x9 | 0xD => through(addr.wrapping_add(4).wrapping_add(d8(op) * 4)),
+            0xC => match op >> 8 & 15 {
+                0x0..=0x2 | 0x4..=0x6 => through(self.gbr.wrapping_add(d8(op) * 4)),
+                0xC..=0xF => through(self.gbr.wrapping_add(r[0])),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     pub(super) fn execute<B: Sh2Bus>(&mut self, bus: &mut B, op: u16, addr: u32) {
         let (rn, rm) = (n(op), m(op));
         match op >> 12 {

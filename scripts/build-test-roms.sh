@@ -39,7 +39,7 @@ mkdisc() {
 for b in "$ROMS"/build/*.bin; do
     name="$(basename "$b" .bin)"
     upper="$(echo "$name" | tr '[:lower:]' '[:upper:]')"
-    mkdisc --first "tests/roms/build/$name.bin" --name "$upper.BIN" --title "PEACH $upper" \
+    mkdisc --first "tests/roms/build/$name.bin" --ip-code tests/roms/build/ip.code --name "$upper.BIN" --title "PEACH $upper" \
         --product "PEACH-TEST" --out "tests/roms/bin/$name"
 done
 compiler="$(cat "$ROMS/build/compiler.txt")"

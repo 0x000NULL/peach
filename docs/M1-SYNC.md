@@ -90,6 +90,34 @@ The same two schedules and the same equality gate cover every agent:
    least one checkpoint of two titles: Virtua Fighter 2 (dual CPU) and Daytona USA (the CD path),
    frame hash and RAM hash equal to the slice schedule's; the result goes in PROGRESS.
 
+## As built at M1 (supersedes the spin-wait cut above)
+
+The cut-short heuristic was replaced by a stricter rule that makes slices give the reference
+schedule's results by construction, not just within the hash gate:
+- **Shared accesses wait for the other CPU.** While the other CPU is behind, an instruction that
+  would touch a shared address is not run: the step returns `Yield`, the other CPU is caught up
+  to this one's time, and the instruction runs then. Shared (`sh2::exec::shared`): the
+  cache-through area (shared RAM, MINIT/SINIT, the SMPC, the SCU), the same devices through the
+  cached area (anything but the BIOS ROM and the two work RAMs), and the CPU's own FRT
+  registers (the other CPU sets ICF and ICR). A delayed branch is judged by its slot.
+- **A yielded step has no effect.** The decision is made on a side-effect-free peek of the
+  opcode, before the fetch charges wait states or fills the cache.
+- **Capture interrupts.** A CPU with ICIE on yields before every instruction while the other is
+  behind, so it takes a capture interrupt at the same boundary as the reference. That is lockstep
+  for such a CPU; the slave usually runs behind and pays nothing. Measured cost at M2 with titles.
+- **Slices end at the next device event** (the SMPC's command end for now), and events run with
+  `now` = the lowest running CPU's time; a CPU's FRT/WDT already counted past that is left alone.
+- **Not ordered:** writes to work RAM through the *cached* area. Programs share through the
+  cache-through area (ST-202 p10); a title that does not goes in COMPAT with the evidence.
+- A sleeping CPU's clock at a frame boundary may differ by a few cycles between schedules (it is
+  advanced to the slice end); nothing it can observe differs, and it reconverges at its wake-up.
+
+Tests (`peach-test/tests/boot.rs`): `dualcpu` (the slave started through SSHON, SINIT capture
+polled, the spin test) gives the same TTY text (with the master's spin count), shared words,
+registers and PCs under the reference and slices of 16, 64 and 1000 cycles; each schedule run
+twice gives the same trace hash. The first version (yield after the fetch, FRT reads not
+shared) failed this test (spins E3 vs F3), which is what the test is for.
+
 ## What is deliberately not done at M1
 
 - No run-ahead with checkpoints and rollback (Starfruit's RSP phase A). Only if M6 measures that

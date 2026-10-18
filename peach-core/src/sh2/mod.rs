@@ -48,6 +48,8 @@ pub trait Sh2Bus {
     fn write32(&mut self, cpu: usize, addr: u32, v: u32, now: u64);
     /// Extra cycles one external access at `addr` costs (wait states; approximate).
     fn wait(&self, addr: u32) -> u32;
+    /// A 16-bit read with no side effects, to look at an instruction before running it.
+    fn peek16(&mut self, addr: u32) -> u16;
 }
 
 /// What a step ended with, for the scheduler.
@@ -60,6 +62,10 @@ pub enum Step {
     /// The CPU fetched an HLE trap `F0nn` in the BIOS window; PC is still at the trap. The
     /// machine runs service `nn` and then calls [`Sh2::hle_return`].
     Hle(u8),
+    /// The instruction would access the cache-through area while `yield_shared` is set: it was
+    /// not executed. The scheduler runs the other CPU up to this one's time and steps again
+    /// (`docs/M1-SYNC.md`, the shared-access rule).
+    Yield,
 }
 
 pub struct Sh2 {
@@ -91,6 +97,9 @@ pub struct Sh2 {
     address_error: bool,
     /// Instructions executed (for MIPS numbers and traces).
     pub instructions: u64,
+    /// Set by the scheduler while the other CPU is behind this one in time: an access to the
+    /// cache-through area (shared memory, MINIT/SINIT, the SMPC and SCU registers) yields first.
+    pub yield_shared: bool,
 }
 
 impl Sh2 {
@@ -115,6 +124,7 @@ impl Sh2 {
             slot_target: None,
             address_error: false,
             instructions: 0,
+            yield_shared: false,
         }
     }
 
@@ -263,6 +273,28 @@ impl Sh2 {
                 u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]])
             }
             _ => 0,
+        }
+    }
+
+    /// The instruction at `addr` as `fetch` would see it, without its time or cache effects.
+    fn peek<B: Sh2Bus>(&self, bus: &mut B, addr: u32) -> Option<u16> {
+        if addr & 1 != 0 {
+            return None;
+        }
+        if addr >> 29 == 0
+            && self.cache.enabled()
+            && let Some(l) = self.cache.peek(addr)
+        {
+            let i = l + (addr & 15) as usize;
+            return Some(u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]]));
+        }
+        match addr >> 29 {
+            0 | 1 => Some(bus.peek16(addr & 0x1FFF_FFFF)),
+            6 => {
+                let i = (addr & 0xFFF) as usize;
+                Some(u16::from_be_bytes([self.cache.data[i], self.cache.data[i + 1]]))
+            }
+            _ => None,
         }
     }
 
@@ -510,6 +542,11 @@ impl Sh2 {
 
     /// Runs one instruction (with its delay slot, if a branch) or takes one exception.
     pub fn step<B: Sh2Bus>(&mut self, bus: &mut B) -> Step {
+        // An input-capture interrupt the other CPU may still raise must not be missed: with ICIE
+        // on, a CPU ahead of the other waits for it before every instruction.
+        if self.yield_shared && self.onchip.frt.tier & 0x80 != 0 {
+            return Step::Yield;
+        }
         if !self.int_block
             && let Some((lvl, vec)) = self.pending_interrupt()
         {
@@ -527,6 +564,14 @@ impl Sh2 {
         }
         self.int_block = false;
         let pc = self.pc;
+        // judged before the fetch, which costs time and may fill the cache: a yielded step has
+        // no effect at all
+        if self.yield_shared
+            && let Some(op) = self.peek(bus, pc)
+            && self.touches_shared(op, pc, || self.peek(bus, pc.wrapping_add(2)).unwrap_or(0x0009))
+        {
+            return Step::Yield;
+        }
         let op = self.fetch(bus, pc);
         if op & 0xFF00 == HLE_TRAP && pc < 0x0008_0000 {
             return Step::Hle(op as u8);
