@@ -163,7 +163,15 @@ impl Vdp2 {
     }
 
     /// Writes `bytes` (1, 2 or 4) at `off` in one of the memories, logging it for the worker.
+    /// In color RAM mode 0 a write to the first half lands in the second half too (p.46).
     pub fn poke(&mut self, mem: Mem, off: usize, bytes: &[u8]) {
+        if mem == Mem::Cram && off < CRAM_SIZE / 2 && self.reg16(0x0E) >> 12 & 3 == 0 {
+            self.poke_one(mem, off + CRAM_SIZE / 2, bytes);
+        }
+        self.poke_one(mem, off, bytes);
+    }
+
+    fn poke_one(&mut self, mem: Mem, off: usize, bytes: &[u8]) {
         let m = match mem {
             Mem::Vram => &mut self.vram,
             Mem::Cram => &mut self.cram,
@@ -189,8 +197,29 @@ impl Vdp2 {
         }
     }
 
-    /// Replays a logged write (the worker's mirror).
+    /// Replays a logged write (the worker's mirror; a mode-0 mirror write is logged on its own).
     pub fn apply(&mut self, w: &Write) {
-        self.poke(w.mem, w.off as usize, &w.data[..w.len as usize]);
+        self.poke_one(w.mem, w.off as usize, &w.data[..w.len as usize]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_ram_mode_0_writes_both_halves() {
+        let mut v = Vdp2 { log: Some(Vec::new()), ..Default::default() };
+        v.poke(Mem::Cram, 0x10, &[0x12, 0x34]);
+        assert_eq!((&v.cram[0x10..0x12], &v.cram[0x810..0x812]), (&[0x12, 0x34][..], &[0x12, 0x34][..]));
+        v.write(0x0E, 0x1000);
+        v.poke(Mem::Cram, 0x20, &[0x56, 0x78]);
+        assert_eq!(&v.cram[0x820..0x822], &[0, 0], "mode 1: one write");
+        // the mirror replays the log to the same memory
+        let mut m = Vdp2::default();
+        for w in v.log.as_ref().unwrap() {
+            m.apply(w);
+        }
+        assert_eq!(m.cram, v.cram);
     }
 }
