@@ -13,6 +13,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | dsptest | dsptest.cue | PASS: a DSP program loaded through PPAF/PPD sums work RAM it fetched by DMA in an LPS loop and writes the sum back by DMA; ENDI's status, E cleared on read, PDA/PDD read-back | `boot.rs` |
 | vdp1test | vdp1test.cue | PASS: one of every part each frame (normal/scaled/distorted sprites in each color mode, polygon, polyline, line, Gouraud, half-transparency, clipping, local coordinates), EDSR CEF polled, MODR/COPR; 30 framebuffer pixels checked; golden `2af0a197e70cd5fc` (approved 2026-10-18) | `vdp1.rs` |
 | vdp2test | vdp2test.cue | PASS: back screen, NBG0 16-color checkerboard, NBG1 256-color gradient, NBG2 2x2 character, NBG3 rows, priorities; 17 picture pixels checked (no sprites: covered by host tests); golden `02c441fb7b864ab8` (approved 2026-10-18) | `vdp2.rs` |
+| spritetest | spritetest.cue | PASS: VDP1 polygons composited by VDP2 (sprite type 0, PRISA, SPCLMD RGB dots) against NBG0's checkerboard: priority 5 over it, priority 2 only through transparent cells, 0000h erase is no sprite; 10 picture pixels checked (golden pending a contact sheet) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)

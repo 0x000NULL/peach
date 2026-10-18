@@ -14,6 +14,7 @@ c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
 571ca3fa4ad0157abf6f7b8c42a856d2fe8bf05d  tests/roms/scutest/irq.S
 26ad69cb22859b015e6d5b4fdb5c61014306b832  tests/roms/scutest/main.c
+c5b73b2e8e38a029a8b3a91260181c1ec92be963  tests/roms/spritetest/main.c
 b739ebf0b65324f68519df0515b66830836e8a7d  tests/roms/vdp1test/main.c
 23e6ce6ec337118f19726c69804392fd0505c397  tests/roms/vdp1test/vdp1.h
 d6c1bc434d2bff17fead952ec65dfb048c04f291  tests/roms/vdp2test/main.c
@@ -34,6 +35,8 @@ c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
 b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue
 046fbf5090d98b70660ae3dfe21559e96b9bae12  tests/roms/bin/scutest.bin
 1312893e81bb8691ea712af7e508d35a2c925417  tests/roms/bin/scutest.cue
+78cdf31189aac8a6e0624f9a5c34649fc8bae9f6  tests/roms/bin/spritetest.bin
+32fb7743c7301ff075c1297e4008eec51cb5efdd  tests/roms/bin/spritetest.cue
 ec003af1d85f53cc6ffa8c518304382e1f5831d1  tests/roms/bin/vdp1test.bin
 c1c15fa3291c017f095e504a2fe4b03d732caa99  tests/roms/bin/vdp1test.cue
 6a4fe8307323b056f67217339003405c37da1ac8  tests/roms/bin/vdp2test.bin

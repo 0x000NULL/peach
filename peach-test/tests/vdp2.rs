@@ -64,3 +64,37 @@ fn the_test_screen() {
 }
 
 const GOLDEN: &str = "02c441fb7b864ab8";
+
+/// `spritetest`: VDP1's sprites in VDP2's priority order (see the program's header comment).
+#[test]
+fn sprites_sort_against_the_scroll_screens() {
+    let disc = peach_test::own_roms().join("spritetest.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    s.run_frame();
+    let p = s.picture();
+    let (back, red) = (c(0, 0, 8), c(31, 0, 0));
+    let (yellow, cyan, magenta) = (c(31, 31, 0), c(0, 31, 31), c(31, 0, 31));
+    // A (priority 5) covers NBG0's red and transparent cells alike
+    assert_eq!(px(&p, 44, 44), yellow);
+    assert_eq!(px(&p, 52, 44), yellow);
+    assert_eq!(px(&p, 119, 119), yellow);
+    // B (priority 2) shows only through NBG0's transparent cells
+    assert_eq!(px(&p, 164, 44), cyan, "cell (20, 5) is transparent");
+    assert_eq!(px(&p, 172, 44), red, "cell (21, 5) is solid");
+    // C: an RGB dot (SPCLMD = 1) at priority register 0
+    assert_eq!(px(&p, 44, 144), magenta);
+    // away from the sprites: NBG0 over the back screen, the 0000h erase is no sprite
+    assert_eq!(px(&p, 300, 200), red);
+    assert_eq!(px(&p, 308, 200), back);
+    assert_eq!(px(&p, 120, 120), red, "just past A: cell (15, 15) is solid");
+    assert_eq!(px(&p, 128, 120), back, "cell (16, 15) is transparent");
+}
