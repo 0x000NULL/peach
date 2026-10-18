@@ -1,0 +1,209 @@
+//! The SCU's DMA transfers and the DSP's catch-up, run against the bus (SCU User's Manual ST-097
+//! §2.1 and §3.2; SCU Precautions ST-210 No.01-04, 16-25).
+//!
+//! Choices (CLEAN-ROOM "Choices on ambiguities"): a transfer moves its data at once when it
+//! starts and its end interrupt fires after an estimated duration (each long word costs a read
+//! and a write at the bus's wait states; B-bus writes are two 16-bit writes). While a level is
+//! "running" in that window a new start factor is held once (No.22). A count of 0 is the
+//! largest count (1 MB at level 0, 4 KB at levels 1-2). Direct transfers that read the VDP2
+//! area or work RAM-L, or write the A-bus or work RAM-L (No.01, 02, 04), raise DMA-illegal
+//! instead and move nothing; indirect ones never do (No.24).
+
+use super::dsp::CYCLES_PER_STEP as DSP_CYCLES_PER_STEP;
+use super::irq;
+use crate::bus::Bus;
+use crate::sh2::Sh2Bus;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Area {
+    WramH,
+    WramL,
+    ABus,
+    Vdp2,
+    BBus,
+    Other,
+}
+
+fn area(a: u32) -> Area {
+    match a & 0x07FF_FFFF {
+        0x0600_0000..=0x07FF_FFFF => Area::WramH,
+        0x0020_0000..=0x002F_FFFF => Area::WramL,
+        0x0200_0000..=0x058F_FFFF => Area::ABus,
+        0x05E0_0000..=0x05FB_FFFF => Area::Vdp2,
+        0x05A0_0000..=0x05DF_FFFF => Area::BBus,
+        _ => Area::Other,
+    }
+}
+
+fn b_bus(a: Area) -> bool {
+    matches!(a, Area::BBus | Area::Vdp2)
+}
+
+impl Bus {
+    /// Starts DMA level `l` at `now` (a start factor arrived with the level enabled).
+    pub fn scu_dma_start(&mut self, l: usize, now: u64) {
+        if self.scu.dma[l].ends.is_some() {
+            self.scu.dma[l].held = true;
+            return;
+        }
+        let d = self.scu.dma[l];
+        let cycles = if d.indirect() {
+            let mut t = d.w;
+            let mut cycles = 0;
+            // a table is at most 1 MB of work RAM; stop runaway tables there
+            for _ in 0..0x1_5556 {
+                let c = self.read32(0, t, now);
+                let w = self.read32(0, t + 4, now);
+                let r = self.read32(0, t + 8, now);
+                t += 12;
+                let (_, _, n) = self.dma_copy(r & 0x07FF_FFFF, w & 0x07FF_FFFF, count(l, c), &d, now);
+                cycles += n;
+                if r & 0x8000_0000 != 0 {
+                    break;
+                }
+            }
+            if d.write_update() {
+                self.scu.dma[l].w = t & 0x07FF_FFFF;
+            }
+            cycles
+        } else {
+            let (src, dst) = (area(d.r), area(d.w));
+            let legal = matches!(src, Area::WramH | Area::ABus | Area::BBus) && matches!(dst, Area::WramH | Area::BBus | Area::Vdp2);
+            if !legal {
+                self.scu.raise(irq::DMA_ILLEGAL);
+                return;
+            }
+            let (r, w, n) = self.dma_copy(d.r, d.w, count(l, d.c), &d, now);
+            if d.read_update() {
+                self.scu.dma[l].r = r;
+            }
+            if d.write_update() {
+                self.scu.dma[l].w = w;
+            }
+            n
+        };
+        self.scu.dma[l].ends = Some(now + cycles.max(1));
+    }
+
+    /// Copies `n` bytes from `r` to `w` with the level's add values. Returns the read and write
+    /// addresses after the transfer and its estimated cycles.
+    fn dma_copy(&mut self, r: u32, w: u32, n: u32, d: &super::DmaLevel, now: u64) -> (u32, u32, u64) {
+        let (radd, wadd) = (d.read_add(), d.write_add());
+        let wait_r = self.wait(r) as u64 + 1;
+        let wait_w = self.wait(w) as u64 + 1;
+        // the source as a byte stream: contiguous with a read add of 4, else the same long
+        // word over and over (an I/O port in A-bus CS2)
+        let mut src = Vec::with_capacity(n as usize);
+        if radd == 4 {
+            for k in 0..n {
+                src.push(self.read8(0, r.wrapping_add(k), now));
+            }
+        } else {
+            let mut long = [0u8; 4];
+            for k in 0..n {
+                if k % 4 == 0 {
+                    long = self.read32(0, r & !3, now).to_be_bytes();
+                }
+                src.push(long[(k % 4) as usize]);
+            }
+        }
+        let longs = n.div_ceil(4) as u64;
+        let mut wa = w;
+        let write_cycles;
+        if b_bus(area(w)) {
+            // 16-bit units on the B-bus, the write address advancing by the add value per unit
+            // (Figs 3.6-3.8)
+            for pair in src.chunks(2) {
+                let v = u16::from_be_bytes([pair[0], *pair.get(1).unwrap_or(&0)]);
+                self.write16(0, wa, v, now);
+                wa = wa.wrapping_add(wadd);
+            }
+            write_cycles = n.div_ceil(2) as u64 * wait_w;
+        } else if wadd == 2 || wadd == 4 {
+            // off the B-bus 001b (the manual's "normal" 101h) moves long words like 010b, the only
+            // value ST-210 No.18 allows there (CLEAN-ROOM "Choices on ambiguities")
+            for (k, &b) in src.iter().enumerate() {
+                self.write8(0, wa.wrapping_add(k as u32), b, now);
+            }
+            wa = wa.wrapping_add(n);
+            write_cycles = longs * wait_w;
+        } else {
+            for chunk in src.chunks(4) {
+                let mut b = [0u8; 4];
+                b[..chunk.len()].copy_from_slice(chunk);
+                self.write32(0, wa, u32::from_be_bytes(b), now);
+                wa = wa.wrapping_add(wadd);
+            }
+            write_cycles = longs * wait_w;
+        }
+        let r_end = if radd == 4 { r.wrapping_add(n) } else { r };
+        (r_end & 0x07FF_FFFF, wa & 0x07FF_FFFF, longs * wait_r + write_cycles)
+    }
+
+    /// The SCU's timed work due by `now`: DMA ends (their interrupts, then any held start).
+    pub fn scu_events(&mut self, now: u64) {
+        for l in (0..3).rev() {
+            if let Some(t) = self.scu.dma[l].ends
+                && t <= now
+            {
+                self.scu.dma[l].ends = None;
+                self.scu.raise([irq::DMA0_END, irq::DMA1_END, irq::DMA2_END][l]);
+                if std::mem::take(&mut self.scu.dma[l].held) {
+                    self.scu_dma_start(l, t);
+                }
+            }
+        }
+        self.run_dsp(now);
+    }
+
+    /// Runs the DSP up to `now` (two system clocks a step), raising DSP-end if it ends.
+    pub fn run_dsp(&mut self, now: u64) {
+        if now <= self.scu.dsp_time {
+            return;
+        }
+        let steps = (now - self.scu.dsp_time) / DSP_CYCLES_PER_STEP;
+        self.scu.dsp_time += steps * DSP_CYCLES_PER_STEP;
+        if steps == 0 || !self.scu.dsp.active() {
+            return;
+        }
+        let mut dsp = std::mem::take(&mut self.scu.dsp);
+        let ended = dsp.run(steps.min(u32::MAX as u64) as u32, &mut DspPort { bus: self, now });
+        self.scu.dsp = dsp;
+        if ended {
+            self.scu.raise(irq::DSP_END);
+        }
+    }
+}
+
+/// The level's byte count, 0 meaning the largest.
+fn count(l: usize, c: u32) -> u32 {
+    let (mask, max) = if l == 0 { (0xF_FFFF, 0x10_0000) } else { (0xFFF, 0x1000) };
+    match c & mask {
+        0 => max,
+        n => n,
+    }
+}
+
+/// The DSP's DMA, through the bus at the time the DSP was caught up to.
+struct DspPort<'a> {
+    bus: &'a mut Bus,
+    now: u64,
+}
+
+impl super::dsp::DspBus for DspPort<'_> {
+    fn read32(&mut self, addr: u32) -> u32 {
+        self.bus.read32(0, addr & 0x07FF_FFFC, self.now)
+    }
+    fn write32(&mut self, addr: u32, v: u32) {
+        let a = addr & 0x07FF_FFFC;
+        if b_bus(area(a)) {
+            self.bus.write16(0, a, (v >> 16) as u16, self.now);
+            self.bus.write16(0, a + 2, v as u16, self.now);
+        } else {
+            self.bus.write32(0, a, v, self.now);
+        }
+    }
+    fn write16(&mut self, addr: u32, v: u16) {
+        self.bus.write16(0, addr & 0x07FF_FFFE, v, self.now);
+    }
+}

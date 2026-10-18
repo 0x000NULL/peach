@@ -86,6 +86,8 @@ pub struct Sh2 {
     pub id: usize,
     /// An external interrupt request from the SCU: (level 1-15, vector). Level 0 = none.
     pub irl: (u8, u8),
+    /// Set when an IRL interrupt was taken (the SCU's acknowledge), cleared by the machine.
+    pub irl_taken: bool,
     /// NMI requested (edge, consumed when taken).
     pub nmi: bool,
     pub sleeping: bool,
@@ -118,6 +120,7 @@ impl Sh2 {
             onchip: OnChip::default(),
             id,
             irl: (0, 0),
+            irl_taken: false,
             nmi: false,
             sleeping: false,
             int_block: false,
@@ -552,6 +555,8 @@ impl Sh2 {
         {
             if lvl == 16 {
                 self.nmi = false;
+            } else if (lvl, vec) == (self.irl.0 as u32, self.irl.1 as u32) {
+                self.irl_taken = true;
             }
             self.sleeping = false;
             let pc = self.pc;

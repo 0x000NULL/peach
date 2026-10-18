@@ -1,0 +1,140 @@
+//! VDP2: VRAM, color RAM, the registers, and the screen timing that drives the SCU's blanking
+//! interrupts and timers (VDP2 User's Manual ST-058 §2; SCU Precautions ST-210 No.30-31).
+//! The renderer arrives at M2.
+//!
+//! Timing (CLEAN-ROOM "Choices on ambiguities"): an NTSC field is 263 lines (ST-210 No.30). A
+//! line is 1708 system clocks in the 320/640 modes and 1820 in the 352/704 modes: Timer 1
+//! counts a line at a quarter of the system clock and ST-210 No.31 gives its last count as
+//! 1AAh and 1C6h, so 427 and 455 counts a line. H-blank begins after the active dots (4 clocks
+//! a dot, 2 in hi-res). V-blank-in is at the start of the first line past the visible height,
+//! V-blank-out at the start of the field's last line (ST-210 No.30: T0C = 1 is the H-blank-in
+//! just before the first visible line, and T0C = 0 fires with V-blank-out).
+
+pub const VRAM_SIZE: usize = 0x8_0000;
+pub const CRAM_SIZE: usize = 0x1000;
+pub const REGS_SIZE: usize = 0x200;
+
+/// Lines in an NTSC field (ST-210 No.30).
+pub const LINES_NTSC: u32 = 263;
+
+/// Register offsets (ST-058 p16-24).
+pub mod reg {
+    pub const TVMD: usize = 0x00;
+    pub const EXTEN: usize = 0x02;
+    pub const TVSTAT: usize = 0x04;
+    pub const HCNT: usize = 0x08;
+    pub const VCNT: usize = 0x0A;
+}
+
+pub struct Vdp2 {
+    pub vram: Box<[u8]>,
+    pub cram: Box<[u8]>,
+    pub regs: Box<[u8]>,
+    /// When the current field's line 0 began, in system clocks.
+    pub field_start: u64,
+    /// System clocks per line (1708 or 1820, from the clock mode).
+    pub line_cycles: u64,
+    /// The H and V counters latched by the last read of EXTEN (EXLTEN = 0, p19).
+    latch: (u16, u16),
+}
+
+impl Default for Vdp2 {
+    fn default() -> Self {
+        Vdp2 {
+            vram: vec![0; VRAM_SIZE].into_boxed_slice(),
+            cram: vec![0; CRAM_SIZE].into_boxed_slice(),
+            regs: vec![0; REGS_SIZE].into_boxed_slice(),
+            field_start: 0,
+            line_cycles: LINE_CYCLES_320,
+            latch: (0, 0),
+        }
+    }
+}
+
+pub const LINE_CYCLES_320: u64 = 427 * 4;
+pub const LINE_CYCLES_352: u64 = 455 * 4;
+
+impl Vdp2 {
+    pub fn reg16(&self, off: usize) -> u16 {
+        u16::from_be_bytes([self.regs[off & 0x1FE], self.regs[(off & 0x1FE) + 1]])
+    }
+
+    /// The horizontal resolution's active dots and clocks a dot (TVMD HRESO, p18).
+    pub fn hres(&self) -> (u64, u64) {
+        match self.reg16(reg::TVMD) & 7 {
+            0 | 4 => (320, 4),
+            1 | 5 => (352, 4),
+            2 | 6 => (640, 2),
+            _ => (704, 2),
+        }
+    }
+
+    /// Visible lines (TVMD VRESO, p17; 256 is PAL only and 11b not allowed: taken as 240).
+    pub fn vres(&self) -> u32 {
+        match self.reg16(reg::TVMD) >> 4 & 3 {
+            0 => 224,
+            _ => 240,
+        }
+    }
+
+    pub fn lines(&self) -> u32 {
+        LINES_NTSC
+    }
+
+    /// The clock in the line at which H-blank begins.
+    pub fn hblank_at(&self) -> u64 {
+        let (dots, clocks) = self.hres();
+        dots * clocks
+    }
+
+    pub fn field_cycles(&self) -> u64 {
+        self.lines() as u64 * self.line_cycles
+    }
+
+    /// (line, clock in the line) at `now`.
+    pub fn position(&self, now: u64) -> (u32, u64) {
+        let off = now.saturating_sub(self.field_start);
+        ((off / self.line_cycles) as u32, off % self.line_cycles)
+    }
+
+    /// A register read at `now`: TVSTAT and the latched counters are live, the rest read back
+    /// what was written.
+    pub fn read(&mut self, off: usize, now: u64) -> u16 {
+        match off & 0x1FE {
+            reg::EXTEN => {
+                if self.reg16(reg::EXTEN) & 0x200 == 0 {
+                    self.latch = self.counters(now);
+                }
+                self.reg16(reg::EXTEN)
+            }
+            reg::TVSTAT => {
+                let (line, x) = self.position(now);
+                let vblank = line >= self.vres() && line + 1 < self.lines();
+                let hblank = x >= self.hblank_at();
+                // ODD is always 1 without interlace (p23); NTSC
+                (vblank as u16) << 3 | (hblank as u16) << 2 | 1 << 1
+            }
+            reg::HCNT => self.latch.0,
+            reg::VCNT => self.latch.1,
+            o => self.reg16(o),
+        }
+    }
+
+    /// HCNT/VCNT as Tables 2.3/2.4 lay them out: normal modes count dots in H8-H0 with HCT0
+    /// invalid (0 here), hi-res uses all ten bits; V8-V0 above an invalid VCT0 without interlace.
+    fn counters(&self, now: u64) -> (u16, u16) {
+        let (line, x) = self.position(now);
+        let (_, clocks) = self.hres();
+        let dot = (x / clocks) as u16;
+        let h = if clocks == 4 { dot << 1 } else { dot };
+        ((h & 0x3FF), ((line as u16) << 1) & 0x3FF)
+    }
+
+    pub fn write(&mut self, off: usize, v: u16) {
+        let o = off & 0x1FE;
+        if matches!(o, reg::TVSTAT | reg::HCNT | reg::VCNT) {
+            return;
+        }
+        self.regs[o..o + 2].copy_from_slice(&v.to_be_bytes());
+    }
+}

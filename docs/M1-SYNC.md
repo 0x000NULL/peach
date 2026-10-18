@@ -118,6 +118,16 @@ registers and PCs under the reference and slices of 16, 64 and 1000 cycles; each
 twice gives the same trace hash. The first version (yield after the fetch, FRT reads not
 shared) failed this test (spins E3 vs F3), which is what the test is for.
 
+### The SCU and the screen timing join (2026-10-18)
+
+The screen timing (H-blank-in of each line, the start of each line with V-blank-in/out),
+Timer 1, SCU DMA ends and the SMPC's command end are events on the same clock; a slice ends at
+the next one, and they fire when every running CPU has reached them, as before. The DSP is
+slaved: it is run up to the accessor's time when an SH-2 touches its ports, and up to `now` at
+every event check. The master's IRL is refreshed from the SCU after every event check, and
+taking an SCU interrupt clears its status at once. `scutest` gives the same registers and
+frame count under both schedules (`boot.rs`).
+
 ## What is deliberately not done at M1
 
 - No run-ahead with checkpoints and rollback (Starfruit's RSP phase A). Only if M6 measures that

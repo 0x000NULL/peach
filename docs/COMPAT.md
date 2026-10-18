@@ -9,6 +9,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 |---|---|---|---|
 | hello | hello.cue (our IP.BIN, `HELLO.BIN` as the first-read file at 06004000h) | Header and area codes read back, also through a CHD and an `.m3u` (M0). Boots through the HLE BIOS, reaches main, writes its TTY, the main loop beats (M1) | `own_roms.rs`, `boot.rs` |
 | cputest | cputest.cue | PASS under both schedules: the manual's worked examples, DIV1, multiply/MAC, TAS, the slot PC-relative rule, DIVU, FRT, the cache (fill, stale, purge, write-through, two-way RAM), TRAPA/illegal/address-error exceptions | `boot.rs` |
+| scutest | scutest.cue | PASS under both schedules: TVSTAT V-blank, 263 H-blank-ins a field, V-blank-in at line 224, taking an interrupt clears IST, Timer 0 at its line, Timer 1 on the Timer 0 line / every line / never when too long, DMA levels 0-2 (GO, B-bus, write add 32, indirect, update bits, V-blank-in start), DMA-illegal, the SMPC interrupt | `boot.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
 
 ## Exit titles (`PEACH_ROMS`, RomM platform `saturn`)

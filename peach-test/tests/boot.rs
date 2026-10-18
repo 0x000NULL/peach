@@ -53,6 +53,16 @@ fn cputest_passes() {
 }
 
 #[test]
+fn scutest_passes_under_both_schedules_alike() {
+    let exact = run_to_done("scutest", Sync::Exact, 120);
+    assert_pass(&exact, "scutest exact");
+    let sliced = run_to_done("scutest", Sync::Slices(64), 120);
+    assert_pass(&sliced, "scutest sliced");
+    assert_eq!(sliced.cpu[0].r, exact.cpu[0].r);
+    assert_eq!(sliced.frame(), exact.frame());
+}
+
+#[test]
 fn dualcpu_passes_and_both_schedules_agree() {
     let exact = run_to_done("dualcpu", Sync::Exact, 60);
     assert_pass(&exact, "dualcpu exact");

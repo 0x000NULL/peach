@@ -11,6 +11,7 @@ pub mod disc;
 pub mod scu;
 pub mod sh2;
 pub mod smpc;
+pub mod vdp2;
 
 use bus::Bus;
 use sh2::{Sh2, Step};
@@ -80,6 +81,10 @@ pub struct Saturn {
     clock: u64,
     /// Where the current frame ends, in master cycles.
     frame_end: u64,
+    /// The screen timing's next event: the H-blank-in of `line` (false) or the start of the
+    /// line after it (true).
+    line: u32,
+    hblank_done: bool,
     /// CPUs parked on an exception nobody handled.
     halted: [bool; 2],
     /// HLE and diagnostic events, in order.
@@ -101,7 +106,9 @@ impl Saturn {
             ip: None,
             frame: 0,
             clock,
-            frame_end: frame_cycles(clock),
+            frame_end: vdp2::LINES_NTSC as u64 * vdp2::LINE_CYCLES_320,
+            line: 0,
+            hblank_done: false,
             halted: [false; 2],
             log: Vec::new(),
             trace: None,
@@ -164,8 +171,8 @@ impl Saturn {
         m.pc = bios::IP_ENTRY;
         // the boot enables the FRT input capture on the master too (ST-202 p10)
         m.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
-        // SCU RSEL = 1 (PREC p14): plain storage until M2
-        self.bus.scu_regs[0xC4..0xC8].copy_from_slice(&1u32.to_be_bytes());
+        // SCU RSEL = 1: the boot ROM sets the SDRAM size (ST-210 No.34)
+        self.bus.scu.rsel = 1;
         self.bus.smpc.area = area_code(&header.areas);
         self.log.push(format!(
             "boot: {} {} loaded, IP {:#x} bytes, first read {:#x} bytes at {:08X}",
@@ -241,6 +248,12 @@ impl Saturn {
             }
         }
         let r = self.cpu[c].step(&mut self.bus);
+        if self.cpu[c].irl_taken {
+            self.cpu[c].irl_taken = false;
+            let vector = self.cpu[c].irl.1;
+            self.bus.scu.acknowledge(vector);
+            self.cpu[0].irl = self.bus.scu.irl;
+        }
         match r {
             Step::Ran | Step::Yield => {}
             Step::Sleeping => {
@@ -263,11 +276,71 @@ impl Saturn {
         if self.slave_on { self.cpu[0].cycles.min(self.cpu[1].cycles) } else { self.cpu[0].cycles }
     }
 
-    /// When the next device event is due (the SMPC's command end; the SCU and VDPs join at M2).
+    /// When the next device event is due: the SMPC's command end, the screen timing, Timer 1,
+    /// an SCU DMA's end.
     fn next_event(&self) -> u64 {
-        match self.bus.smpc.pending {
+        let smpc = match self.bus.smpc.pending {
             Some((c, t)) => t + smpc::duration_us(c) * self.clock / 1_000_000,
             None => u64::MAX,
+        };
+        smpc.min(self.next_video_event()).min(self.bus.scu.timer1_at.unwrap_or(u64::MAX)).min(self.bus.scu.next_dma_end())
+    }
+
+    fn next_video_event(&self) -> u64 {
+        let v = &self.bus.vdp2;
+        let line_start = v.field_start + self.line as u64 * v.line_cycles;
+        if self.hblank_done { line_start + v.line_cycles } else { line_start + v.hblank_at() }
+    }
+
+    /// The screen timing's events due by `now`, in order: H-blank-in (Timer 0 counts, Timer 1
+    /// reloads), the start of each line (V-blank-in at the first line past the visible height,
+    /// V-blank-out at the field's last line), with their SCU interrupts and DMA start factors.
+    fn video_events(&mut self, now: u64) {
+        loop {
+            let t = self.next_video_event();
+            if t > now {
+                break;
+            }
+            if !self.hblank_done {
+                self.hblank_done = true;
+                let lc = self.bus.vdp2.line_cycles;
+                let timer0 = self.bus.scu.hblank_in(t, lc);
+                self.scu_signal(scu::irq::HBLANK_IN, scu::factor::HBLANK_IN, t);
+                if timer0 {
+                    self.scu_signal(scu::irq::TIMER0, scu::factor::TIMER0, t);
+                }
+                continue;
+            }
+            self.hblank_done = false;
+            self.line += 1;
+            if self.line == self.bus.vdp2.lines() {
+                self.line = 0;
+                self.bus.vdp2.field_start = t;
+            }
+            if self.line == self.bus.vdp2.vres() {
+                self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
+            }
+            if self.line + 1 == self.bus.vdp2.lines() {
+                self.scu_signal(scu::irq::VBLANK_OUT, scu::factor::VBLANK_OUT, t);
+                if self.bus.scu.vblank_out() {
+                    self.scu_signal(scu::irq::TIMER0, scu::factor::TIMER0, t);
+                }
+            }
+        }
+        if let Some(t) = self.bus.scu.timer1_at
+            && t <= now
+        {
+            self.bus.scu.timer1_at = None;
+            self.scu_signal(scu::irq::TIMER1, scu::factor::TIMER1, t);
+        }
+    }
+
+    /// An SCU source fires at `t`: its interrupt status, and the DMA levels it starts.
+    fn scu_signal(&mut self, bit: u32, factor: u32, t: u64) {
+        self.bus.scu.raise(bit);
+        let levels: Vec<usize> = self.bus.scu.levels_for(factor).collect();
+        for l in levels {
+            self.bus.scu_dma_start(l, t);
         }
     }
 
@@ -282,14 +355,18 @@ impl Saturn {
                 self.cpu[cap.cpu].onchip.frt.capture(cap.time);
             }
         }
-        if let Some((c, _)) = self.bus.smpc.pending {
-            let due = self.next_event();
-            if self.now() >= due {
+        let now = self.now();
+        if let Some((c, t)) = self.bus.smpc.pending {
+            let due = t + smpc::duration_us(c) * self.clock / 1_000_000;
+            if now >= due {
                 let secs = due / self.clock;
                 self.bus.smpc.complete(secs);
                 self.smpc_effect(c, due);
             }
         }
+        self.video_events(now);
+        self.bus.scu_events(now);
+        self.cpu[0].irl = self.bus.scu.irl;
     }
 
     fn smpc_effect(&mut self, c: u8, at: u64) {
@@ -306,10 +383,19 @@ impl Saturn {
             cmd::SSHOFF => self.slave_on = false,
             cmd::NMIREQ => self.cpu[0].nmi = true,
             cmd::CKCHG320 | cmd::CKCHG352 => {
-                self.clock = if c == cmd::CKCHG352 { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
-                // a clock change resets the slave (ST-202 p7); the VDPs and SCU follow at M2
+                let wide = c == cmd::CKCHG352;
+                self.clock = if wide { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
+                // a clock change resets the slave (ST-202 p7); the field restarts in the new
+                // line length (the VDPs' and SCU's own resets follow with their state, M2)
                 self.slave_on = false;
+                let v = &mut self.bus.vdp2;
+                v.line_cycles = if wide { vdp2::LINE_CYCLES_352 } else { vdp2::LINE_CYCLES_320 };
+                v.field_start = at;
+                self.line = 0;
+                self.hblank_done = false;
+                self.frame_end = at + v.field_cycles();
             }
+            cmd::INTBACK => self.bus.scu.raise(scu::irq::SMPC),
             _ => {}
         }
         self.log.push(format!("smpc: command {c:02X} done"));
@@ -325,7 +411,7 @@ impl Saturn {
         }
     }
 
-    /// Runs one frame (one field's worth of master cycles; the VDPs arrive at M2).
+    /// Runs one frame: one field of the screen timing (263 lines).
     ///
     /// Both schedules order every cache-through access (shared memory, MINIT/SINIT, the SMPC,
     /// the SCU) after everything the other CPU did before it, and fire every device event when
@@ -363,7 +449,7 @@ impl Saturn {
             }
         }
         self.frame += 1;
-        self.frame_end += frame_cycles(self.clock);
+        self.frame_end += self.bus.vdp2.field_cycles();
     }
 
     /// Frames run since power-on.
@@ -392,11 +478,6 @@ impl Saturn {
     pub fn instructions(&self) -> [u64; 2] {
         [self.cpu[0].instructions, self.cpu[1].instructions]
     }
-}
-
-/// Master cycles in one NTSC frame (59.94 Hz).
-fn frame_cycles(clock: u64) -> u64 {
-    clock * 1001 / 60_000
 }
 
 /// The SMPC area code for the disc's area symbols (ST-040 symbols to SMPC codes as inferred in

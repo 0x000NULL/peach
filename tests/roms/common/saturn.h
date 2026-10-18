@@ -27,6 +27,34 @@
 #define MINIT REG16(0x21000000u)
 #define SINIT REG16(0x21800000u)
 
+/* SCU registers (SCU User's Manual Table 3.1; cache-through only, ST-210 No.05) */
+#define SCU(o) REG32(0x25FE0000u + (o))
+#define SCU_DR(l) SCU(0x20 * (l) + 0x00)
+#define SCU_DW(l) SCU(0x20 * (l) + 0x04)
+#define SCU_DC(l) SCU(0x20 * (l) + 0x08)
+#define SCU_DAD(l) SCU(0x20 * (l) + 0x0C)
+#define SCU_DEN(l) SCU(0x20 * (l) + 0x10)
+#define SCU_DMD(l) SCU(0x20 * (l) + 0x14)
+#define SCU_DSTA SCU(0x7C)
+#define SCU_PPAF SCU(0x80)
+#define SCU_PPD SCU(0x84)
+#define SCU_PDA SCU(0x88)
+#define SCU_PDD SCU(0x8C)
+#define SCU_T0C SCU(0x90)
+#define SCU_T1S SCU(0x94)
+#define SCU_T1MD SCU(0x98)
+#define SCU_IMS SCU(0xA0)
+#define SCU_IST SCU(0xA4)
+
+/* VDP2 (VDP2 User's Manual §2.4-2.5) and the B-bus memories */
+#define VDP2_TVMD REG16(0x25F80000u)
+#define VDP2_EXTEN REG16(0x25F80002u)
+#define VDP2_TVSTAT REG16(0x25F80004u)
+#define VDP2_HCNT REG16(0x25F80008u)
+#define VDP2_VCNT REG16(0x25F8000Au)
+#define VDP2_VRAM 0x25E00000u
+#define VDP1_VRAM 0x25C00000u
+
 /* SH7604 on-chip registers */
 #define FRT_TIER REG8(0xFFFFFE10u)
 #define FRT_FTCSR REG8(0xFFFFFE11u)
