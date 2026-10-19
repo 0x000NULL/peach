@@ -271,7 +271,7 @@ impl Sh2Bus for Bus {
         match self.target(a) {
             Target::Mem(m, i) => u32::from_be_bytes(rd(m, i)),
             Target::Cdb(i) => {
-                let v = u32::from_be_bytes(rd(&self.cdb, i));
+                let v = self.cd.read32(a & 0x07FF_FFFF).unwrap_or_else(|| u32::from_be_bytes(rd(&self.cdb, i)));
                 self.cdb_note(cpu, a, 4, false, v, now);
                 v
             }
@@ -340,7 +340,7 @@ impl Sh2Bus for Bus {
                 }
             }
             Target::Cdb(i) => {
-                if !self.cd.write16(a & 0x07FF_FFFF, v) {
+                if !self.cd.write16(a & 0x07FF_FFFF, v, now) {
                     wr(&mut self.cdb, i, &v.to_be_bytes());
                 }
                 self.cdb_note(cpu, a, 2, true, v as u32, now);

@@ -102,3 +102,15 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
 
 The BUP library a title calls lives in the BIOS. It is HLE'd at its interface when a title is
 observed using it (M8), storing to a file beside Peach's settings, never beside the disc.
+
+No permitted document gives that interface: ST-079B (pdf page 12) points at the Backup Library User's
+Manual, a Program Library guide (off-limits). What is observed so far at run time
+(2026-10-18), not from disassembly:
+- Its main program (loaded at 06060000h) calls through 06000358h with R4 = 060D8000h, R5 =
+  060D0000h, R6 = 06001FA4h, then walks a table of longs at R6.
+- It then reads the long at 06000354h as a pointer, not a function: with our trampoline there,
+  its load from offset 1Ch takes an address error. Pointed at zeros (the experiment hook
+  `PEACH_BIOS_SLOT_06000354`, off by default), it calls the long at offset 1Ch: a function
+  table.
+- Its arguments to that entry (R4-R7 at the call) are to be recorded when it is answered.
+The interface is to be learned only from such traces.

@@ -107,7 +107,6 @@ pub struct Saturn {
     pub bus: Bus,
     pub slave_on: bool,
     pub sync: Sync,
-    disc: Option<disc::Disc>,
     ip: Option<disc::ip::IpHeader>,
     frame: u64,
     clock: u64,
@@ -160,7 +159,6 @@ impl Saturn {
             bus,
             slave_on: false,
             sync: Sync::from_env(),
-            disc: None,
             ip: None,
             frame: 0,
             clock,
@@ -189,8 +187,7 @@ impl Saturn {
         let ip = disc::ip::read_header(&mut disc)?;
         let mut s = Saturn::new();
         s.bus.cart = cart::Cart::new(cart::CartKind::for_peripherals(&ip.peripherals));
-        s.bus.cd.toc = cdb::toc_words(&disc);
-        s.disc = Some(disc);
+        s.bus.cd = cdb::Cdb::with_disc(disc, s.clock);
         s.ip = Some(ip);
         s.boot_master()?;
         Ok(s)
@@ -215,7 +212,7 @@ impl Saturn {
     }
 
     pub fn disc_mut(&mut self) -> Option<&mut disc::Disc> {
-        self.disc.as_mut()
+        self.bus.cd.disc.as_mut()
     }
 
     /// The HLE boot of the master (ST-079B's flow, ST-040's IP): load the IP and the first-read
@@ -223,7 +220,7 @@ impl Saturn {
     /// not made: Peach plays the disc in its own region (`docs/HLE-BIOS.md`).
     fn boot_master(&mut self) -> Result<(), disc::DiscError> {
         let (ip_bytes, first, header) = {
-            let disc = self.disc.as_mut().expect("boot needs a disc");
+            let disc = self.bus.cd.disc.as_mut().expect("boot needs a disc");
             let header = self.ip.clone().expect("header read");
             let ip_bytes = disc::ip::read_ip(disc, &header)?;
             let first = first_read_file(disc)?;
@@ -302,7 +299,7 @@ impl Saturn {
         match n {
             bios::trap::BOOT if c == 1 => self.boot_slave(),
             bios::trap::BOOT => {
-                if self.disc.is_some() {
+                if self.bus.cd.disc.is_some() {
                     let _ = self.boot_master();
                 } else {
                     self.halted[0] = true;
@@ -326,6 +323,8 @@ impl Saturn {
                 let sr = self.read_long(sp.wrapping_add(4));
                 self.log.push(format!("cpu {c}: unhandled exception, return PC {ret:08X}, SR {sr:08X}"));
                 self.halted[c] = true;
+                // the instruction trace keeps what led here (an idle CPU would push it out)
+                self.insn_limit = 0;
             }
         }
     }
@@ -424,7 +423,7 @@ impl Saturn {
         if let Some(t) = self.bus.cdb_trace.as_mut() {
             t.pc[c] = self.cpu[c].pc;
         }
-        if let Some(v) = self.insns.as_mut() {
+        if let Some(v) = self.insns.as_mut().filter(|_| self.insn_limit > 0) {
             if v.len() >= self.insn_limit {
                 v.pop_front();
             }
@@ -528,6 +527,11 @@ impl Saturn {
             }
             self.hblank_done = false;
             self.line += 1;
+            // the CD block keeps time by lines (its sectors and reports are ms apart)
+            self.bus.cd.advance(t);
+            if !self.bus.cd.notes.is_empty() {
+                self.log.append(&mut self.bus.cd.notes);
+            }
             if self.line == self.bus.vdp2.lines() {
                 self.line = 0;
                 self.bus.vdp2.field_start = t;
@@ -742,6 +746,7 @@ impl Saturn {
             b.unmapped.put(w);
         });
         w.section(b"CART", |w| b.cart.put(w));
+        w.section(b"CDB ", |w| b.cd.put(w));
         w.section(b"SMPC", |w| b.smpc.put(w));
         w.section(b"SCU ", |w| b.scu.put(w));
         w.section(b"VDP1", |w| b.vdp1.put(w));
@@ -810,6 +815,7 @@ impl Saturn {
             b.unmapped.get(r)
         })?;
         r.section(b"CART", |r| b.cart.get(r))?;
+        r.section(b"CDB ", |r| b.cd.get(r))?;
         r.section(b"SMPC", |r| b.smpc.get(r))?;
         r.section(b"SCU ", |r| b.scu.get(r))?;
         r.section(b"VDP1", |r| b.vdp1.get(r))?;

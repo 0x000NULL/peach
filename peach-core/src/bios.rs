@@ -166,6 +166,15 @@ pub fn fill_services(bus: &mut Bus) {
         let a = (SERVICE_PAGE + 4 * n) as usize & 0xF_FFFF;
         bus.wram_h[a..a + 4].copy_from_slice(&(SERVICE_ROM + 2 * n).to_be_bytes());
     }
+    // EXPERIMENT (diagnostics only, off by default): PEACH_BIOS_SLOT_<addr> = a value for one
+    // slot, to observe what a title does with a slot that holds data rather than a service
+    for n in 0..SERVICE_SLOTS {
+        let slot = SERVICE_PAGE + 4 * n;
+        if let Some(v) = std::env::var(format!("PEACH_BIOS_SLOT_{slot:08X}")).ok().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
+            let a = slot as usize & 0xF_FFFF;
+            bus.wram_h[a..a + 4].copy_from_slice(&v.to_be_bytes());
+        }
+    }
 }
 
 /// The service-page slot whose trampoline is at `pc`.

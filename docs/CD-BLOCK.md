@@ -207,7 +207,16 @@ hypotheses.
   from the last response, and DataReady is the wait for DRDY. That gives 00h current status,
   01h hardware info, 02h TOC, 03h session, 04h init, 05h open tray, 06h end data transfer. Only
   04h is confirmed by its arguments, and 02h/03h by their answers.
-- **Open:**
+- **Later the same day: the title reads its files.** Settled, each in `regs.rs`:
+  - 53h is not sector information: its CR1 low/CR2 is the size in words the library fetches
+    (answer 0400h: 512 longs; 0200h: 256). 52h calculates the size, 53h returns it.
+  - Session 1's start is 0: the library adds it to the TOC's FADs (answered 150, it played
+    013Ch = 150 + 166 for the primary volume descriptor at FAD 166).
+  - The FADs in the TOC, reads and the lead-out are absolute (track 1 at 150).
+  - Then the library reads the volume descriptors and the directory one sector per play
+    (`10 80 00A6 0080 0001`, then 51h, 52h, 53h, 61h, 06h, 62h), and a 46-sector file from FAD
+    4584h in one play (`1080 4584 0080 002E`), sector by sector.
+- **Open (the original list, as it stood before):**
   - the status the polling loop waits for;
   - the answer formats of 06h and 50h-53h;
   - what 75h is (not in ST-38's list);
