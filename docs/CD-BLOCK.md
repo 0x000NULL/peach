@@ -172,3 +172,44 @@ The design is approved.
    function signatures, structures or examples (as in CLEAN-ROOM)? It is the standalone
    External Specification, not ST-162.
 3. **Guardian Heroes first**, then as listed?
+
+## Observation log
+
+Facts go in `cdb/regs.rs`, each with its observation. This log keeps the sequence and the open
+hypotheses.
+
+**The first title traced, 2026-10-18.**
+- **Booting.** The title boots by the first-read fallback. It reads the periodic report (CR1-CR4
+  twice) and polls HIRQ bit 5 every field.
+- **Probing.** Experiments with `PEACH_CDB_*` (diagnostic only; `cdb/mod.rs` marks them; off by
+  default):
+  - The library accepts a report whose status has 20h set.
+  - It needs CMOK before each command.
+  - A command's answer is read from CR1-CR4 after the CR4 write.
+- **Commands in the order seen** (CR1 CR2 CR3 CR4):
+
+  | Command | Notes |
+  |---|---|
+  | 7500 0000 0000 0000 | waits for HIRQ 200h |
+  | 0400 0000 0000 040F | init, matched by shape |
+  | 6000 FF00 0000 0000 | waits 40h; §7.1 set sector length? FFh = "no change"? |
+  | 0000 0000 0000 0000 | status |
+  | 0600 0000 0000 0000 | then clears DRDY; ends a data transfer? |
+  | 0200 0000 0000 0000 | TOC: 204 words read from 25898000h when CR2 = 00CCh |
+  | 0600 / 0300 / 0301 | sessions 0 and 1; CR3's high byte = a track number |
+  | 48FC 0000 FF00 0000 | waits 40h; §5.9 reset selector (flags FCh, partition FFh = none)? |
+  | 4401 / 4200 / 4603 00FF | wait 40h; §5.5 filter mode, §5.3 subheader, §5.7 connection? |
+  | 5000 / 5100 / 5200 ..0001 / 5300 | §6.1-6.4 buffer information? With 5000 answered as an empty buffer (free C8h, 18h partitions, total C8h; a guess), it moves on |
+  | 0000 repeated | the status, polled tens of thousands of times: it waits for a drive state. Next step |
+
+- **The section hypothesis.** The groups by tens follow ST-38's sections 1-8 in order. In
+  section 1, GetLastStat and DataReady would not be commands: TB#8 says the last status comes
+  from the last response, and DataReady is the wait for DRDY. That gives 00h current status,
+  01h hardware info, 02h TOC, 03h session, 04h init, 05h open tray, 06h end data transfer. Only
+  04h is confirmed by its arguments, and 02h/03h by their answers.
+- **Open:**
+  - the status the polling loop waits for;
+  - the answer formats of 06h and 50h-53h;
+  - what 75h is (not in ST-38's list);
+  - the buffer's size;
+  - the service 06000310h.

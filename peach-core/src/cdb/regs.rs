@@ -20,6 +20,13 @@ pub const HIRQ: u32 = 0x0589_0008;
 /// before using them (ST-38/TB#8's periodic report, read without a command).
 pub const CR: [u32; 4] = [0x0589_0018, 0x0589_001C, 0x0589_0020, 0x0589_0024];
 
+/// The data port (ST-38's DATATRNS).
+///
+/// Observed at run time, not from disassembly: after command 02h
+/// answered with CR2 = N, the library reads N 16-bit words from 25898000h (with N in CR3 or CR4
+/// instead it reads none).
+pub const DATA: u32 = 0x0589_8000;
+
 /// The report's layout in CR1-CR4 (ST-38's CD status information: status, CD flag and repeat
 /// count, CTL/ADR, TNO, IDX, FAD).
 ///
@@ -38,4 +45,79 @@ pub mod report {
     /// time, not from disassembly: with the bit clear the library
     /// returns its error -8 (live operands: R3 = 20h ANDed with the status, then R14 = -8).
     pub const PERIODIC: u8 = 0x20;
+}
+
+/// The status code in the status byte's low nibble: ST-38's statuses in the order it lists
+/// them (BUSY 0, PAUSE 1, STANDBY 2, PLAY 3, SEEK 4, SCAN 5, OPEN 6, NODISC 7, RETRY 8,
+/// ERROR 9, FATAL 0Ah).
+///
+/// Observed at run time, not from disassembly: the library masks
+/// the status with 0Fh and compares it with 6, 7, 9 and 0Ah on its failure path (live operands
+/// at 06016C04h-06016C12h) and with 0Ah at 0601730Ah; in ST-38's order those are OPEN, NODISC,
+/// ERROR and FATAL.
+pub mod status {
+    pub const BUSY: u8 = 0x0;
+    pub const PAUSE: u8 = 0x1;
+    pub const STANDBY: u8 = 0x2;
+    pub const PLAY: u8 = 0x3;
+    pub const SEEK: u8 = 0x4;
+    pub const SCAN: u8 = 0x5;
+    pub const OPEN: u8 = 0x6;
+    pub const NODISC: u8 = 0x7;
+    pub const RETRY: u8 = 0x8;
+    pub const ERROR: u8 = 0x9;
+    pub const FATAL: u8 = 0xA;
+}
+
+/// HIRQ's bits as the library uses them.
+///
+/// Observed at run time, not from disassembly: before each command
+/// the library writes HIRQ with 0 in CMOK and in the bits it will wait for (FFFEh, FDFEh,
+/// FFBEh), then polls HIRQ until those bits are set; with CMOK clear when it starts, it returns
+/// -2 (ST-38's "CMOK flag is not 1").
+pub mod hirq {
+    /// ST-38 bit 0: a command can be issued (the response is set).
+    pub const CMOK: u16 = 0x0001;
+    /// ST-38 bit 1: data is ready at the data port. The library clears it after command 02h's
+    /// data is read and before the next data command.
+    pub const DRDY: u16 = 0x0002;
+    /// ST-38 bit 5: the disc changed; the title's V-blank handler tests it every field.
+    pub const DCHG: u16 = 0x0020;
+    /// The library waits for this bit after commands 42h, 44h, 46h, 48h and 60h (it clears it
+    /// with FFBEh first). ST-38's text names bit 6 differently; its bit diagram is illegible,
+    /// so this is named by use: the end of a selector operation.
+    pub const SELECTOR_DONE: u16 = 0x0040;
+    /// The library waits for this bit after command 75h (FDFEh first). Not in ST-38's list.
+    pub const FILE_DONE: u16 = 0x0200;
+}
+
+/// Issuing a command.
+///
+/// Observed at run time, not from disassembly: the library writes
+/// CR1, CR2, CR3 and CR4 in that order (16-bit writes), and the command's code is
+/// CR1's high byte. The block answers after the CR4 write.
+pub const ISSUE_ON: u32 = CR[3];
+
+/// Command codes, each matched to an ST-38 function by the shape of its arguments.
+///
+/// The codes seen so far fall into groups by tens that follow ST-38's sections 1-8 in order:
+/// 0xh section 1 (common), 4xh section 5 (selectors), 5xh section 6 (buffer information),
+/// 6xh section 7 (buffer I/O), 7xh section 8 (file system). Only the ones confirmed by their
+/// arguments or their answer are named here; the rest are listed in docs/CD-BLOCK.md as seen.
+pub mod cmd {
+    /// The current status: no arguments; answered with the report.
+    pub const STATUS: u8 = 0x00;
+    /// The table of contents (ST-38 1.4). Observed at run time, not
+    /// from disassembly: answered with CR2 = N, the library reads N words at the data port and
+    /// later looks up 4-byte entries at (track - 1) x 4, testing 40000000h (CTRL's data bit).
+    pub const TOC: u8 = 0x02;
+    /// Session information (ST-38 1.5): CR1's low byte is the session (0, then 1). Observed at
+    /// run time, not from disassembly: CR3's high byte of the answer
+    /// is taken as a track number and looked up in the table of contents.
+    pub const SESSION: u8 = 0x03;
+    /// Initialise the CD block (ST-38 1.6): CR1's low byte the initialise flag, CR2 the standby
+    /// time, CR4 the ECC repetitions (high byte) and the retries (low byte). Observed at
+    /// run time, not from disassembly: 0400h, 0000h, 0000h, 040Fh
+    /// (ECC 04h within ST-38's 01h-05h, retries 0Fh within its 01h-0Fh).
+    pub const INIT: u8 = 0x04;
 }

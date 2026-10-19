@@ -7,6 +7,76 @@
 
 pub mod regs;
 
+/// The CD block as the host sees it: the registers observed so far (`regs`); the rest of the
+/// window stays plain storage until it is observed.
+pub struct Cdb {
+    /// The interrupt causes (ST-38's HIRQREQ): the host writes 0 to clear a bit.
+    pub hirq: u16,
+    /// What the host reads from CR1-CR4: the last response or the periodic report.
+    pub cr: [u16; 4],
+    /// What the host last wrote to CR1-CR4.
+    pub cmd: [u16; 4],
+    /// Words waiting at the data port.
+    pub xfer: std::collections::VecDeque<u16>,
+    /// EXPERIMENT: the disc's table of contents as 102 four-byte entries (tracks 1-99 as
+    /// CTRL/ADR and FAD, the rest FFFFFFFFh), set when a disc is in.
+    pub toc: Vec<u16>,
+}
+
+impl Default for Cdb {
+    fn default() -> Self {
+        // EXPERIMENT (not a recorded fact): the periodic report's status byte, to watch how a
+        // title's library treats it
+        let status = std::env::var("PEACH_CDB_STATUS").ok().and_then(|v| u8::from_str_radix(&v, 16).ok()).unwrap_or(0);
+        let hirq = std::env::var("PEACH_CDB_HIRQ").ok().and_then(|v| u16::from_str_radix(&v, 16).ok()).unwrap_or(0);
+        Cdb { hirq, cr: [(status as u16) << 8, 0, 0, 0], cmd: [0; 4], xfer: Default::default(), toc: Vec::new() }
+    }
+}
+
+impl Cdb {
+    /// A 16-bit read of `a` (A28-A0), or None where nothing is modelled yet.
+    pub fn read16(&mut self, a: u32) -> Option<u16> {
+        match a {
+            regs::HIRQ => Some(self.hirq),
+            regs::DATA => Some(self.xfer.pop_front().unwrap_or(0)),
+            _ => regs::CR.iter().position(|&r| r == a).map(|i| self.cr[i]),
+        }
+    }
+
+    /// A 16-bit write; false where nothing is modelled yet.
+    pub fn write16(&mut self, a: u32, v: u16) -> bool {
+        match a {
+            regs::HIRQ => self.hirq &= v,
+            _ => match regs::CR.iter().position(|&r| r == a) {
+                Some(i) => {
+                    self.cmd[i] = v;
+                    // EXPERIMENT (not a recorded fact): answer every command at once with the
+                    // status, CMOK and PEACH_CDB_DONE's bits, to watch what the library does next
+                    if i == 3
+                        && let Ok(done) = std::env::var("PEACH_CDB_DONE")
+                    {
+                        let done = u16::from_str_radix(&done, 16).unwrap_or(0);
+                        self.cr = [self.cr[0] & !0x2000, self.cr[1], self.cr[2], self.cr[3]];
+                        // PEACH_CDB_RESP_<code> = "cr1,cr2,cr3,cr4" (hex) overrides a response
+                        if let Ok(r) = std::env::var(format!("PEACH_CDB_RESP_{:02X}", self.cmd[0] >> 8)) {
+                            for (i, w) in r.split(',').enumerate().take(4) {
+                                self.cr[i] = u16::from_str_radix(w.trim(), 16).unwrap_or(0);
+                            }
+                        }
+                        if self.cmd[0] >> 8 == 0x02 && std::env::var("PEACH_CDB_TOC").is_ok() {
+                            self.xfer = self.toc.iter().copied().collect();
+                            self.cr[1] = self.toc.len() as u16;
+                        }
+                        self.hirq |= 1 | done;
+                    }
+                }
+                None => return false,
+            },
+        }
+        true
+    }
+}
+
 /// Who made an access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -83,6 +153,19 @@ impl Trace {
         };
         self.log.push(Access { time, source, pc, addr: addr & 0x07FF_FFFF, width, write, value });
     }
+}
+
+/// EXPERIMENT: a disc's table of contents in the standard CD form (CTRL/ADR, then the FAD),
+/// tracks 1-99 then three spare entries, as words.
+pub fn toc_words(disc: &crate::disc::Disc) -> Vec<u16> {
+    let mut e = vec![0xFFFF_FFFFu32; 102];
+    for t in &disc.tracks {
+        let ctrl_adr: u32 = if t.kind == crate::disc::TrackKind::Audio { 0x01 } else { 0x41 };
+        if (1..=99).contains(&t.number) {
+            e[t.number as usize - 1] = ctrl_adr << 24 | (t.start + 150);
+        }
+    }
+    e.iter().flat_map(|v| [(v >> 16) as u16, *v as u16]).collect()
 }
 
 #[cfg(test)]

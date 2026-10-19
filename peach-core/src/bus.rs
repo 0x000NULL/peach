@@ -38,8 +38,10 @@ pub struct Bus {
     pub sound: Sound,
     /// The A-bus cartridge slot (cart.rs).
     pub cart: Cart,
-    /// Plain storage until its milestone: the CD block window.
+    /// The CD block window: what is not modelled yet is plain storage (`cdb`), the rest is the
+    /// device (`cd`).
     pub cdb: Box<[u8]>,
+    pub cd: crate::cdb::Cdb,
     /// The CD block window's trace, when on (cdb/mod.rs).
     pub cdb_trace: Option<Box<crate::cdb::Trace>>,
     /// FRT captures requested since the scheduler last looked.
@@ -68,6 +70,7 @@ impl Default for Bus {
             sound: Sound::default(),
             cart: Cart::default(),
             cdb: mem(0x10_0000),
+            cd: crate::cdb::Cdb::default(),
             cdb_trace: None,
             captures: Vec::new(),
             sync_request: false,
@@ -238,7 +241,7 @@ impl Sh2Bus for Bus {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
             Target::Cdb(i) => {
-                let v = u16::from_be_bytes(rd(&self.cdb, i));
+                let v = self.cd.read16(a & 0x07FF_FFFF).unwrap_or_else(|| u16::from_be_bytes(rd(&self.cdb, i)));
                 self.cdb_note(cpu, a, 2, false, v as u32, now);
                 v
             }
@@ -337,7 +340,9 @@ impl Sh2Bus for Bus {
                 }
             }
             Target::Cdb(i) => {
-                wr(&mut self.cdb, i, &v.to_be_bytes());
+                if !self.cd.write16(a & 0x07FF_FFFF, v) {
+                    wr(&mut self.cdb, i, &v.to_be_bytes());
+                }
                 self.cdb_note(cpu, a, 2, true, v as u32, now);
             }
             Target::Smpc(_) => self.write8(cpu, a | 1, v as u8, now),

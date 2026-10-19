@@ -189,6 +189,7 @@ impl Saturn {
         let ip = disc::ip::read_header(&mut disc)?;
         let mut s = Saturn::new();
         s.bus.cart = cart::Cart::new(cart::CartKind::for_peripherals(&ip.peripherals));
+        s.bus.cd.toc = cdb::toc_words(&disc);
         s.disc = Some(disc);
         s.ip = Some(ip);
         s.boot_master()?;
