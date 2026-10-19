@@ -95,6 +95,14 @@ pub mod service {
     pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
 }
 
+/// Where the slave's boot finds its entry. Observed at run time,
+/// not from disassembly: every time a title starts the slave it calls CPU_VECTOR_SET with R4 = 94h and
+/// its slave code (0600A594h) between SSHOFF and SSHON, so the long lands at 06000000h + 94h x 4
+/// (the master's vector table runs to 060003FFh; the service page is its upper half). Starting
+/// the slave there runs that code; without it the slave idles and faults on the master's first
+/// MINIT. The other exit titles start the slave with no entry here (HLE-BIOS.md).
+pub const SLAVE_ENTRY_SLOT: u32 = 0x0600_0250;
+
 /// The master's vector table after boot (inferred: the slave's is at 06000400h, ST-202 p8, and
 /// the master's sits below it; CLEAN-ROOM "Choices on ambiguities").
 pub const MASTER_VBR: u32 = 0x0600_0000;
@@ -184,6 +192,11 @@ pub fn fill_services(bus: &mut Bus) {
             bus.wram_h[a..a + 4].copy_from_slice(&v.to_be_bytes());
         }
     }
+}
+
+/// The trampoline `fill_services` puts in a service-page slot.
+pub fn service_trampoline(slot: u32) -> u32 {
+    SERVICE_ROM + (slot - SERVICE_PAGE) / 2
 }
 
 /// The service-page slot whose trampoline is at `pc`.

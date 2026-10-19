@@ -44,13 +44,21 @@ discs carry our own IP code at 100h, never Sega's security code bytes.
 When the SMPC's SSHON completes (its documented duration after the write to COMREG), the slave
 powers on at that emulated time and traps to 01h in the ROM. The HLE sets VBR 06000400h, SP =
 STACK-S or 06001000h, the FRT input capture on (TIER 81h, vector 64h, level 1, IPRB 0100h),
-SR = 0, and enters the address the master stored in the slave's vector 64h (ST-202 p8). It is
-entered directly rather than through an interrupt (CLEAN-ROOM "Choices on ambiguities").
+SR = 0, and enters the slave's entry. It is entered directly rather than through an interrupt
+(CLEAN-ROOM "Choices on ambiguities"). The entry, in order:
+1. **The long at 06000250h** when a title set it (`bios::SLAVE_ENTRY_SLOT`). Observed at
+   run time, not from disassembly: each time a title starts the slave it
+   calls 06000310h with R4 = 94h and its slave code (0600A594h) between SSHOFF and SSHON;
+   06000310h writes the master's vector table, and vector 94h is 06000250h. Started there, the
+   slave runs the title's code; idling instead, it faulted on the master's first MINIT.
+2. The function the master registered with SYS_SETSINT(164h), the slave's vector 64h (ST-202
+   p8).
+3. **None:** the slave idles at ROM 2500h (`SLEEP; BRA`) with interrupts open, until one of the
+   above and the master's MINIT reach it. Daytona USA and VF2 start the slave this way. A model:
+   the boot ROM's behaviour here is not documented.
 
-**A slave started with no entry** (Guardian Heroes, Daytona USA and VF2 do this) idles at ROM
-2500h (`SLEEP; BRA`) with interrupts open, until a SYS_SETSINT(164h) and the master's MINIT
-reach it through the dispatcher. This is a model: the boot ROM's behaviour here is not
-documented.
+The master's vector table runs to 060003FFh (256 vectors); the service page (06000200h on) is
+its upper half, so a slot may hold a vector a title sets as well as a service.
 
 ## Unhandled exceptions (trap 02h)
 
@@ -128,4 +136,16 @@ directly fixes the layout, observed the same way.
 
 | Title | Backup access | Seen |
 |---|---|---|
-| Guardian Heroes (USA) | through BUP (06000358h, then the table at 06000354h) | 2026-10-18 |
+| Guardian Heroes (USA) | through BUP (06000358h, then the table at 06000354h); no raw access to the window by frame 1800 | 2026-10-18 |
+
+**Entries seen** (each logged with R4-R7; all return 0 until understood):
+
+| Title | Order | Entry | R4 | R5 | R6 | R7 | What the caller did next |
+|---|---|---|---|---|---|---|---|
+| Guardian Heroes (USA) | 1 | 06000358h (start) | 060D8000h | 060D0000h | 06001FA4h (its table of longs) | 0 | walked the R6 table, then took the table pointer |
+| | 2 | +1Ch | 0 | 0601D5F0h | 1 | 06001F50h | called the start again |
+| | 3 | 06000358h (start) | 060D8000h | 060D0000h | 06001F30h | 06001F50h | called +14h |
+| | 4 | +14h | 0 | 0601D5F0h (same as +1Ch's) | 0601D7BCh | 06001F50h | showed its save-file error: "The game cannot be started with this file. Please clear this file using Sega Saturn's Memory Manager." |
+
+What these entries do is not settled yet. The run says only this much: after +14h returned 0,
+the title treated its buffer at R6 (left as it was) as a file it could not use.

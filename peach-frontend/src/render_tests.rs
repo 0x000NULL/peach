@@ -53,6 +53,14 @@ pub fn fixed_time() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000)
 }
 
+/// Freezes the screens' "now" (basket-ui's test clock, this thread) at 2026-10-18 00:00 UTC, 27
+/// days after `fixed_time`, and formats their times in UTC: without it they are local times
+/// against the real clock, so a golden depends on the machine's time zone (Windows in Pacific
+/// time drew other hours than the Linux runners) and on the year.
+pub fn freeze_clock() {
+    basket_ui::fmt::test_clock::freeze(1_792_281_600);
+}
+
 pub fn out_dir() -> PathBuf {
     let d = match std::env::var_os("PEACH_UI_RENDERS") {
         Some(d) => PathBuf::from(d),

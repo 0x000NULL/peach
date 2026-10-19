@@ -272,9 +272,10 @@ impl Saturn {
     }
 
     /// The slave's boot (ST-202 p8): VBR 06000400h, SP 06001000h (or the IP's STACK-S), only the
-    /// FRT input capture enabled (vector 64h, level 1), then the entry the master registered
-    /// with SYS_SETSINT(164h), which is the slave's vector 64h. Entered directly, not through an
-    /// interrupt (CLEAN-ROOM "Choices on ambiguities").
+    /// FRT input capture enabled (vector 64h, level 1), then its entry: the long in
+    /// `bios::SLAVE_ENTRY_SLOT` when a title set one (observed), else the function registered
+    /// with SYS_SETSINT(164h), which is the slave's vector 64h, else Peach's idle loop. Entered
+    /// directly, not through an interrupt (CLEAN-ROOM "Choices on ambiguities").
     fn boot_slave(&mut self) {
         let sp = self.ip.as_ref().map_or(0, |h| h.slave_stack);
         let entry_at = ((bios::SLAVE_VBR + bios::FRT_IC_VECTOR * 4) & 0xF_FFFF) as usize;
@@ -282,6 +283,12 @@ impl Saturn {
             // set with SYS_SETSINT (ST-202 §4.3)
             0 => u32::from_be_bytes(self.bus.wram_h[entry_at..entry_at + 4].try_into().unwrap()),
             f => f,
+        };
+        // the entry a title set in the slave-entry slot comes first (bios::SLAVE_ENTRY_SLOT); its
+        // own trampoline there means none was set
+        let entry = match self.read_long(bios::SLAVE_ENTRY_SLOT) {
+            e if e == 0 || e == bios::service_trampoline(bios::SLAVE_ENTRY_SLOT) => entry,
+            e => e,
         };
         let s = &mut self.cpu[1];
         s.vbr = bios::SLAVE_VBR;
@@ -961,6 +968,21 @@ mod tests {
     /// A master program that sets a V-blank-in function with SYS_SETSINT and spins: the function
     /// (which ends in RTS and clobbers R2) runs once a field through Peach's dispatcher, and the
     /// spin loop carries on with its registers and stack as they were.
+    #[test]
+    fn the_slave_starts_at_the_entry_slot_when_one_is_set() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::SLAVE_VBR);
+        bios::fill_services(&mut s.bus);
+        // nothing set: the idle loop
+        s.boot_slave();
+        assert_eq!(s.cpu[1].pc, bios::SLAVE_IDLE);
+        // set through CPU_VECTOR_SET(94h) as Guardian Heroes does: there
+        let a = bios::SLAVE_ENTRY_SLOT as usize & 0xF_FFFF;
+        s.bus.wram_h[a..a + 4].copy_from_slice(&0x0600_A594u32.to_be_bytes());
+        s.boot_slave();
+        assert_eq!(s.cpu[1].pc, 0x0600_A594);
+    }
+
     #[test]
     fn sys_setsint_functions_run_through_the_dispatcher() {
         let mut s = Saturn::empty();

@@ -22,6 +22,13 @@ pub const INIT: u32 = 0x0600_0358;
 /// it calls the long at offset 1Ch.
 pub const TABLE_SLOT: u32 = 0x0600_0354;
 
+/// Entries reached so far, each observed at run time, not from
+/// disassembly (HLE-BIOS.md's table has the arguments). +1Ch: R4 = 0, R5 = an address in the
+/// title (0601D5F0h), R6 = 1, R7 = on its stack. +14h: R4 = 0, R5 = the same address, R6 = a
+/// buffer (0601D7BCh), R7 = on its stack; with 0 returned and the buffer untouched, the title
+/// showed its save-file error. Neither is answered yet.
+pub const SEEN: [u32; 2] = [0x1C, 0x14];
+
 /// Where Peach's table lives in its ROM, and the `F007` trap each entry points at
 /// (`TRAPS + 2 * n` for the long at offset `4 * n`).
 pub const TABLE_ROM: u32 = 0x0000_3800;

@@ -902,6 +902,7 @@ mod tests {
     /// Review renders of the save states screen (`target/ui-renders/03-*.png`).
     #[test]
     fn states_renders() {
+        crate::render_tests::freeze_clock();
         let mut slots: Vec<Option<SlotMeta>> = (0..SLOTS).map(|_| None).collect();
         for i in 0..5usize {
             let broken = if i == 2 { Some("saved with state format 1, this build reads 2") } else { None };

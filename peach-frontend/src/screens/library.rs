@@ -1630,6 +1630,7 @@ mod tests {
     /// `target/ui-renders/`; each must not be blank.
     #[test]
     fn library_renders() {
+        crate::render_tests::freeze_clock();
         let lib = sample_library();
         let mut s = screen();
         for (name, w, h) in [("01-library", 1280, 800), ("01-library-960", 960, 640)] {
