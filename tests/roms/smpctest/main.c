@@ -62,7 +62,8 @@ int main(void)
     check("pad interrupt", wait_smpc_irq(2000000), 1);
     check("done", SMPC_SF & 1, 0);
     tty_print("pad");
-    for (i = 0; i < 5; i++) {
+    /* enough for an analog device on port 1 (Table 3.11: 7 bytes) and port 2's status */
+    for (i = 0; i < 8; i++) {
         tty_print(" ");
         tty_hex(SMPC_OREG(i));
     }
