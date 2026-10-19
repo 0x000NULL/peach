@@ -1,4 +1,4 @@
-# The CD block HLE: design note (for review)
+# The CD block HLE: design (approved 2026-10-18)
 
 The CD block (an SH-1 with its own ROM, never dumped or read) is HLE'd at its host interface,
 the A-bus CS2 window at 25800000h. The HLE serves the disc that is already open (`disc/`,
@@ -144,6 +144,22 @@ and it is never read.
   until the title's own reads work.
 - `SH2_CHECK=1` and both schedules agree on `cdtest`. A save state taken mid-read round-trips
   (`tests/state.rs`).
+
+## The answers (2026-10-18)
+
+The design is approved.
+
+1. **Observation: yes.** A runtime trace of CS2 traffic is inside Mango's rule; it is the same
+   ruling Orange got for the PVR chip ID. Conditions:
+   - Values come only from bus accesses and live register state at run time.
+   - No static disassembly, and no walking of the linked library's code or literal pools.
+   - Commands are matched to ST-38 functions by argument shape.
+   - All observed facts sit in one isolated named-constant table (`cdb/regs.rs`). Each entry is
+     recorded "observed from <title>, runtime trace, not from disassembly", with the title and
+     the field. If the ruling is overturned, that table is what comes out.
+2. **ST-38: the model and the register semantics only.** Its signatures, structures, names and
+   examples are never copied into code; we use our own names and types.
+3. **The order:** Guardian Heroes; then VF2 and Daytona USA (CD-DA); then PDZ2, XvSF and PDS.
 
 ## Open questions
 
