@@ -601,6 +601,35 @@ impl Dsp {
     }
 }
 
+crate::fields!(Dsp {
+    pc,
+    running,
+    end_flag,
+    paused,
+    step_request,
+    prog,
+    data,
+    ct,
+    rx,
+    ry,
+    p,
+    a,
+    alu,
+    ra0,
+    wa0,
+    tn0,
+    lop,
+    top,
+    s,
+    z,
+    c,
+    v,
+    t0,
+    pda,
+    pending_jump,
+    repeat
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

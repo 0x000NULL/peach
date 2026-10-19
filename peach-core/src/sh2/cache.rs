@@ -186,6 +186,8 @@ impl Cache {
     }
 }
 
+crate::fields!(Cache { tags, lru, data, ccr });
+
 #[cfg(test)]
 mod tests {
     use super::*;

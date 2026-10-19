@@ -588,3 +588,7 @@ fn fc(sr: u16, program: bool) -> u16 {
 const fn bus_idle_trace() -> u32 {
     4
 }
+
+// Peach: save states (crate::state), in place of Plum's serde derives (CLEAN-ROOM)
+crate::fields!(Fault { addr, read, program });
+crate::fields!(M68k { d, a, other_sp, sr, pc, ir, irc, ipl, nmi_latch, stopped, halted, pending_trace, fault, fault_adj, instructions });

@@ -17,7 +17,7 @@ pub const BIOS_SIZE: usize = 0x8_0000;
 pub const WRAM_SIZE: usize = 0x10_0000;
 
 /// One SH-2's FRT input capture, requested by the other CPU's write to MINIT or SINIT at `time`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capture {
     pub cpu: usize,
     pub time: u64,
@@ -333,3 +333,6 @@ impl Sh2Bus for Bus {
         }
     }
 }
+
+// the BIOS image is fixed by construction
+crate::fields!(Capture { cpu, time });

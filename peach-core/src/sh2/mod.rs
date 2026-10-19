@@ -9,6 +9,30 @@
 pub mod cache;
 mod exec;
 pub mod onchip;
+// save states (crate::state): `id` is fixed by construction
+crate::fields!(Sh2 {
+    r,
+    sr,
+    gbr,
+    vbr,
+    mach,
+    macl,
+    pr,
+    pc,
+    cycles,
+    cache,
+    onchip,
+    irl,
+    irl_taken,
+    nmi,
+    sleeping,
+    int_block,
+    slot_target,
+    address_error,
+    instructions,
+    yield_shared
+});
+
 #[cfg(test)]
 mod tests;
 

@@ -14,6 +14,7 @@ pub mod scu;
 pub mod sh2;
 pub mod smpc;
 pub mod sound;
+pub mod state;
 pub mod vdp1;
 pub mod vdp2;
 
@@ -28,6 +29,8 @@ pub struct Picture {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
+
+crate::fields!(Picture { width, height, rgba });
 
 impl Picture {
     pub fn black(width: u32, height: u32) -> Picture {
@@ -388,7 +391,12 @@ impl Saturn {
             if self.line == self.bus.vdp2.vres() {
                 match &self.worker {
                     Some(w) => self.shown = w.end_field(),
-                    None => std::mem::swap(&mut self.shown, &mut self.drawing),
+                    None => {
+                        // the next field starts black, as the worker's does (save states
+                        // carry the field drawn so far)
+                        let next = Picture::black(self.drawing.width, self.drawing.height);
+                        self.shown = std::mem::replace(&mut self.drawing, next);
+                    }
                 }
                 self.start_field_picture();
                 self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
@@ -542,6 +550,146 @@ impl Saturn {
         }
         self.frame += 1;
         self.frame_end += self.bus.vdp2.field_cycles();
+    }
+
+    /// The game a save state belongs to: IP.BIN's product number, version and device fields
+    /// (so each disc of a set is its own game) and an FNV-1a 64 of its title, or zeros with no
+    /// disc.
+    pub fn game_id(&self) -> [u8; state::GAME_ID] {
+        let mut id = [0u8; state::GAME_ID];
+        if let Some(ip) = &self.ip {
+            for (field, (at, len)) in [(&ip.product, (0, 10)), (&ip.version, (10, 6)), (&ip.device, (16, 8))] {
+                let b = field.as_bytes();
+                let n = b.len().min(len);
+                id[at..at + n].copy_from_slice(&b[..n]);
+            }
+            let h = ip.title.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3));
+            id[24..].copy_from_slice(&h.to_le_bytes());
+        }
+        id
+    }
+
+    /// The machine as a save state (`state`), taken between frames.
+    pub fn save_state(&mut self) -> Vec<u8> {
+        use state::{Field, Writer};
+        // the field drawn so far is the worker's when it draws
+        let drawing = match &self.worker {
+            Some(w) => w.peek(),
+            None => self.drawing.clone(),
+        };
+        let mut w = Writer::new();
+        w.bytes(state::MAGIC);
+        state::VERSION.put(&mut w);
+        self.game_id().put(&mut w);
+        w.section(b"SH2M", |w| self.cpu[0].put(w));
+        w.section(b"SH2S", |w| self.cpu[1].put(w));
+        let b = &self.bus;
+        w.section(b"MEM ", |w| {
+            b.wram_l.put(w);
+            b.wram_h.put(w);
+            b.backup.put(w);
+            b.cdb.put(w);
+            b.captures.put(w);
+            b.sync_request.put(w);
+            b.unmapped.put(w);
+        });
+        w.section(b"SMPC", |w| b.smpc.put(w));
+        w.section(b"SCU ", |w| b.scu.put(w));
+        w.section(b"VDP1", |w| b.vdp1.put(w));
+        w.section(b"VDP2", |w| b.vdp2.put(w));
+        w.section(b"SND ", |w| b.sound.put(w));
+        w.section(b"MISC", |w| {
+            self.slave_on.put(w);
+            self.frame.put(w);
+            self.clock.put(w);
+            self.frame_end.put(w);
+            self.line.put(w);
+            self.hblank_done.put(w);
+            self.halted.put(w);
+            self.sound_base.put(w);
+            self.sound_n.put(w);
+            self.sound_irq.put(w);
+        });
+        w.section(b"PICT", |w| {
+            drawing.put(w);
+            self.shown.put(w);
+        });
+        w.buf
+    }
+
+    /// Loads a save state. One for another version, game or disc, or that does not parse whole,
+    /// is refused and the machine left as it was.
+    pub fn load_state(&mut self, data: &[u8]) -> Result<(), state::StateError> {
+        let backup = self.save_state();
+        match self.load_unchecked(data) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                self.load_unchecked(&backup).expect("the machine's own state loads");
+                Err(e)
+            }
+        }
+    }
+
+    fn load_unchecked(&mut self, data: &[u8]) -> Result<(), state::StateError> {
+        use state::{Field, Reader, StateError};
+        let mut r = Reader::new(data);
+        if r.take(8).map_err(|_| StateError::NotAState)? != state::MAGIC {
+            return Err(StateError::NotAState);
+        }
+        let mut version = 0u32;
+        version.get(&mut r)?;
+        if version != state::VERSION {
+            return Err(StateError::Version(version));
+        }
+        let mut id = [0u8; state::GAME_ID];
+        id.get(&mut r)?;
+        if id != self.game_id() {
+            return Err(StateError::OtherGame(id));
+        }
+        let (c0, c1) = self.cpu.split_at_mut(1);
+        r.section(b"SH2M", |r| c0[0].get(r))?;
+        r.section(b"SH2S", |r| c1[0].get(r))?;
+        let b = &mut self.bus;
+        r.section(b"MEM ", |r| {
+            b.wram_l.get(r)?;
+            b.wram_h.get(r)?;
+            b.backup.get(r)?;
+            b.cdb.get(r)?;
+            b.captures.get(r)?;
+            b.sync_request.get(r)?;
+            b.unmapped.get(r)
+        })?;
+        r.section(b"SMPC", |r| b.smpc.get(r))?;
+        r.section(b"SCU ", |r| b.scu.get(r))?;
+        r.section(b"VDP1", |r| b.vdp1.get(r))?;
+        r.section(b"VDP2", |r| b.vdp2.get(r))?;
+        r.section(b"SND ", |r| b.sound.get(r))?;
+        r.section(b"MISC", |r| {
+            self.slave_on.get(r)?;
+            self.frame.get(r)?;
+            self.clock.get(r)?;
+            self.frame_end.get(r)?;
+            self.line.get(r)?;
+            self.hblank_done.get(r)?;
+            self.halted.get(r)?;
+            self.sound_base.get(r)?;
+            self.sound_n.get(r)?;
+            self.sound_irq.get(r)
+        })?;
+        r.section(b"PICT", |r| {
+            self.drawing.get(r)?;
+            self.shown.get(r)
+        })?;
+        if !r.done() {
+            return Err(StateError::Short);
+        }
+        // the render worker starts over from the loaded state; its log restarts empty
+        if let Some(w) = &self.worker {
+            self.bus.vdp2.log = Some(Vec::new());
+            w.reset(&self.bus.vdp2, self.bus.vdp1.display(), self.drawing.clone());
+        }
+        self.bus.sound.out.clear();
+        Ok(())
     }
 
     /// The audio produced since the last call: 44.1 kHz stereo.

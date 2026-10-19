@@ -272,6 +272,27 @@ fn civil(t: u64) -> (u32, u32, u32, u32, u32, u32, u32) {
     (y, mo, d, wd, secs / 3600, secs / 60 % 60, secs % 60)
 }
 
+crate::fields!(Smpc {
+    ireg,
+    oreg,
+    sr,
+    sf,
+    comreg,
+    pdr,
+    ddr,
+    iosel,
+    exle,
+    smem,
+    resd,
+    ste,
+    area,
+    dotsel,
+    pending,
+    pads,
+    rtc_base,
+    awaiting
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

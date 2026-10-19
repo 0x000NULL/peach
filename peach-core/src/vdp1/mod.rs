@@ -210,3 +210,5 @@ impl Vdp1 {
         }
     }
 }
+
+crate::fields!(Vdp1 { vram, fb, draw_fb, tvmr, fbcr, ptmr, ewdr, ewlr, ewrr, edsr, lopr, copr, fcm_fct, draw_ends, end_fetched, coords });

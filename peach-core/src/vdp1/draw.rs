@@ -517,6 +517,8 @@ pub fn execute(v: &mut Vdp1) -> u64 {
     p.cycles
 }
 
+crate::fields!(Regs { sys, user, local });
+
 #[cfg(test)]
 mod tests {
     use super::*;

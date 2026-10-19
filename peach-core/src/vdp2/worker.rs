@@ -28,6 +28,11 @@ enum Msg {
     },
     /// Send the field back.
     EndField,
+    /// Send a copy of the field drawn so far, and keep drawing it (a save state).
+    Peek,
+    /// Start over from this state (a loaded save state): the mirror, the sprite layer and the
+    /// field drawn so far.
+    Reset(Box<(Vdp2, Box<[u8]>, Picture)>),
 }
 
 pub struct Worker {
@@ -64,6 +69,12 @@ impl Worker {
                                 return;
                             }
                         }
+                        Msg::Peek => {
+                            if done.send(field.clone()).is_err() {
+                                return;
+                            }
+                        }
+                        Msg::Reset(state) => (mirror, sprite, field) = *state,
                     }
                 }
             })
@@ -88,6 +99,20 @@ impl Worker {
     /// The displayed VDP1 framebuffer changed (a frame change or an erase): the worker's copy.
     pub fn sprite(&self, fb: &[u8]) {
         self.send(Msg::Sprite(fb.into()));
+    }
+
+    /// The field drawn so far (every line handed over), the worker drawing on.
+    pub fn peek(&self) -> Picture {
+        self.send(Msg::Peek);
+        self.rx.recv().expect("the VDP2 worker stopped")
+    }
+
+    /// Replaces the worker's state: the mirror (its log dropped), the sprite layer and the
+    /// field drawn so far.
+    pub fn reset(&self, vdp2: &Vdp2, sprite: &[u8], field: Picture) {
+        let mut mirror = vdp2.clone();
+        mirror.log = None;
+        self.send(Msg::Reset(Box::new((mirror, sprite.into(), field))));
     }
 
     /// Waits for the field's lines and returns the picture.

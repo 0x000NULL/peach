@@ -29,6 +29,7 @@ pub mod reg {
     pub const VCNT: usize = 0x0A;
 }
 
+#[derive(Clone)]
 pub struct Vdp2 {
     pub vram: Box<[u8]>,
     pub cram: Box<[u8]>,
@@ -202,6 +203,9 @@ impl Vdp2 {
         self.poke_one(w.mem, w.off as usize, &w.data[..w.len as usize]);
     }
 }
+
+// the write log is the render worker's, rebuilt on load (Saturn::load_state)
+crate::fields!(Vdp2 { vram, cram, regs, field_start, line_cycles, latch });
 
 #[cfg(test)]
 mod tests {

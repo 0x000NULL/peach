@@ -591,6 +591,12 @@ fn put(r: u16, a: u32, v: u32, size: u32) -> u16 {
     }
 }
 
+crate::fields!(Frt { tier, ftcsr, frc, base_time, ocra, ocrb, tcr, tocr, icr, temp });
+crate::fields!(Divu { dvsr, dvdnth, dvdntl, dvcr, vcrdiv, done });
+crate::fields!(DmaChannel { sar, dar, tcr, chcr, vcr, drcr });
+crate::fields!(Wdt { wtcsr, wtcnt, base_time, rstcsr });
+crate::fields!(OnChip { ipra, iprb, vcra, vcrb, vcrc, vcrd, vcrwdt, icr, divu, frt, dma, dmaor, wdt, bsc, sbycr, fmr, sci, ubc, dma_kick });
+
 #[cfg(test)]
 mod tests {
     use super::*;

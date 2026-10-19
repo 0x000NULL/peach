@@ -112,3 +112,7 @@ impl Sound {
         self.out.push(s);
     }
 }
+
+// `out` is the host's (audio not yet drained)
+crate::fields!(Side { scsp, clock });
+crate::fields!(Sound { cpu, side, on, target });

@@ -324,6 +324,25 @@ fn pan(v: i32, p: u32) -> (i32, i32) {
     if p & 0x10 == 0 { (side, v) } else { (v, side) }
 }
 
+crate::fields!(Scsp {
+    ram,
+    slots,
+    common,
+    stack,
+    pending,
+    dsp,
+    samples,
+    timers,
+    scipd,
+    scieb,
+    scilv,
+    mcipd,
+    mcieb,
+    ipl,
+    noise,
+    midi_out_busy
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -386,6 +386,27 @@ impl Slot {
     }
 }
 
+impl crate::state::Field for Eg {
+    fn put(&self, w: &mut crate::state::Writer) {
+        crate::state::Field::put(&(*self as u8), w);
+    }
+    fn get(&mut self, r: &mut crate::state::Reader) -> Result<(), crate::state::StateError> {
+        let mut v = 0u8;
+        crate::state::Field::get(&mut v, r)?;
+        *self = match v {
+            0 => Eg::Attack,
+            1 => Eg::Decay1,
+            2 => Eg::Decay2,
+            3 => Eg::Release,
+            4 => Eg::Off,
+            _ => return Err(crate::state::StateError::Short),
+        };
+        Ok(())
+    }
+}
+
+crate::fields!(Slot { regs, pos, back, looped, eg, level, hold, lfo_phase, lfo_count, noise });
+
 #[cfg(test)]
 mod tests {
     use super::*;

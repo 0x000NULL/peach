@@ -315,6 +315,28 @@ impl Scu {
     }
 }
 
+crate::fields!(DmaLevel { r, w, c, ad, en, md, ends, held });
+crate::fields!(Scu {
+    dma,
+    ims,
+    ist,
+    aiack,
+    asr0,
+    asr1,
+    aref,
+    rsel,
+    t0c,
+    t1s,
+    t1md,
+    timer0,
+    timer0_line,
+    timer1_at,
+    dsp,
+    dsp_time,
+    irl,
+    shadow
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
