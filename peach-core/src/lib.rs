@@ -7,6 +7,7 @@
 
 pub mod bios;
 pub mod bus;
+pub mod cart;
 pub mod disc;
 pub mod m68k;
 pub mod scsp;
@@ -152,6 +153,7 @@ impl Saturn {
     pub fn with_disc(mut disc: disc::Disc) -> Result<Saturn, disc::DiscError> {
         let ip = disc::ip::read_header(&mut disc)?;
         let mut s = Saturn::new();
+        s.bus.cart = cart::Cart::new(cart::CartKind::for_peripherals(&ip.peripherals));
         s.disc = Some(disc);
         s.ip = Some(ip);
         s.boot_master()?;
@@ -163,6 +165,12 @@ impl Saturn {
         let mut s = Saturn::new();
         s.cpu[0].power_on(&mut s.bus);
         s
+    }
+
+    /// Puts `kind` in the cartridge slot (an empty RAM cart), replacing the one the disc chose.
+    /// Made before the first frame, as plugging a cart in on hardware is made with the power off.
+    pub fn set_cart(&mut self, kind: cart::CartKind) {
+        self.bus.cart = cart::Cart::new(kind);
     }
 
     /// The disc's IP.BIN header, if a disc is in.
@@ -593,6 +601,7 @@ impl Saturn {
             b.sync_request.put(w);
             b.unmapped.put(w);
         });
+        w.section(b"CART", |w| b.cart.put(w));
         w.section(b"SMPC", |w| b.smpc.put(w));
         w.section(b"SCU ", |w| b.scu.put(w));
         w.section(b"VDP1", |w| b.vdp1.put(w));
@@ -659,6 +668,7 @@ impl Saturn {
             b.sync_request.get(r)?;
             b.unmapped.get(r)
         })?;
+        r.section(b"CART", |r| b.cart.get(r))?;
         r.section(b"SMPC", |r| b.smpc.get(r))?;
         r.section(b"SCU ", |r| b.scu.get(r))?;
         r.section(b"VDP1", |r| b.vdp1.get(r))?;

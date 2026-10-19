@@ -6,6 +6,7 @@
 //! Wait states are approximate (no permitted document gives the bus timings); they are one table
 //! here, to be measured against titles at M8.
 
+use crate::cart::{self, Cart};
 use crate::scu::{self, Scu};
 use crate::sh2::Sh2Bus;
 use crate::smpc::Smpc;
@@ -35,6 +36,8 @@ pub struct Bus {
     pub vdp2: Vdp2,
     /// The sound side: the SCSP, sound RAM and the 68000.
     pub sound: Sound,
+    /// The A-bus cartridge slot (cart.rs).
+    pub cart: Cart,
     /// Plain storage until its milestone: the CD block window.
     pub cdb: Box<[u8]>,
     /// FRT captures requested since the scheduler last looked.
@@ -61,6 +64,7 @@ impl Default for Bus {
             vdp1: Vdp1::default(),
             vdp2: Vdp2::default(),
             sound: Sound::default(),
+            cart: Cart::default(),
             cdb: mem(0x10_0000),
             captures: Vec::new(),
             sync_request: false,
@@ -83,6 +87,8 @@ enum Target<'a> {
     Scsp(u32),
     /// A-bus cartridge space with no cartridge: reads all ones.
     Open,
+    /// The cartridge's ID word (cart.rs): its low byte is the ID.
+    CartId(u8),
     None,
 }
 
@@ -97,6 +103,14 @@ impl Bus {
             0x020..=0x02F => Target::Mem(&mut self.wram_l, a as usize & (WRAM_SIZE - 1)),
             0x100..=0x107 => Target::Init(1), // MINIT: signals the slave
             0x180..=0x187 => Target::Init(0), // SINIT: signals the master
+            0x240..=0x27F => match self.cart.ram_offset(a) {
+                Some(i) => Target::Mem(&mut self.cart.ram, i),
+                None => Target::Open,
+            },
+            0x4FF => match self.cart.kind.id() {
+                Some(id) if a | 3 == cart::ID_ADDR => Target::CartId(id),
+                _ => Target::Open,
+            },
             0x200..=0x57F => Target::Open,
             0x580..=0x58F => Target::Mem(&mut self.cdb, a as usize & 0xF_FFFF),
             // sound RAM (512 KB, mirrored) and the SCSP's registers (ST-077 Fig 4.1)
@@ -181,6 +195,13 @@ impl Sh2Bus for Bus {
             Target::Vdp2Mem(m, i) => self.vdp2.mem(m)[i],
             Target::Scsp(o) => (self.sound.side.scsp.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Open => 0xFF,
+            Target::CartId(id) => {
+                if a & 3 == 3 {
+                    id
+                } else {
+                    0xFF
+                }
+            }
             Target::Init(_) => 0,
             Target::None => {
                 self.unmapped += 1;
@@ -199,6 +220,13 @@ impl Sh2Bus for Bus {
             Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
             Target::Scsp(o) => self.sound.side.scsp.read(o),
             Target::Open => 0xFFFF,
+            Target::CartId(id) => {
+                if a & 2 != 0 {
+                    0xFF00 | id as u16
+                } else {
+                    0xFFFF
+                }
+            }
             Target::Init(_) => 0,
             Target::None => {
                 self.unmapped += 1;
@@ -220,6 +248,7 @@ impl Sh2Bus for Bus {
                 (s.read(o) as u32) << 16 | s.read(o + 2) as u32
             }
             Target::Open => 0xFFFF_FFFF,
+            Target::CartId(id) => 0xFFFF_FF00 | id as u32,
             Target::Init(_) => 0,
             Target::None => {
                 self.unmapped += 1;
@@ -254,7 +283,7 @@ impl Sh2Bus for Bus {
                 let sh = (1 - (o & 1)) * 8;
                 self.sound.side.scsp.write(o, (v as u16) << sh, 0xFF << sh);
             }
-            Target::Open => {}
+            Target::Open | Target::CartId(_) => {}
             Target::None => self.unmapped += 1,
         }
     }
@@ -273,7 +302,7 @@ impl Sh2Bus for Bus {
             Target::Vdp2(o) => self.vdp2.write(o, v),
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
             Target::Scsp(o) => self.sound.side.scsp.write(o, v, 0xFFFF),
-            Target::Open => {}
+            Target::Open | Target::CartId(_) => {}
             Target::None => self.unmapped += 1,
         }
     }
@@ -305,7 +334,7 @@ impl Sh2Bus for Bus {
                 self.sound.side.scsp.write(o, (v >> 16) as u16, 0xFFFF);
                 self.sound.side.scsp.write(o + 2, v as u16, 0xFFFF);
             }
-            Target::Open => {}
+            Target::Open | Target::CartId(_) => {}
             Target::None => self.unmapped += 1,
         }
     }
@@ -317,6 +346,13 @@ impl Sh2Bus for Bus {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
             Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
             Target::Open => 0xFFFF,
+            Target::CartId(id) => {
+                if a & 2 != 0 {
+                    0xFF00 | id as u16
+                } else {
+                    0xFFFF
+                }
+            }
             _ => 0,
         }
     }

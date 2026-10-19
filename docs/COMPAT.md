@@ -47,6 +47,18 @@ and memory manager screens, exact BIOS boot timing.
   title found depending on cached-area ordering is listed here with the evidence before anything
   changes.
 
+## Cartridges
+
+- The **Extended RAM Cartridge** (TB#47, `cart.rs`) goes in whenever the disc's IP.BIN lists
+  "W" among its peripherals. That is a rule from the bulletin, not a per-title choice. It is
+  always the 32 Mbit cart (ID 5Ch), since TB#47 has titles accept both IDs. Of the exit discs,
+  only X-Men vs. Street Fighter (`JW`) gets it. `Saturn::set_cart` overrides the choice before
+  the first frame.
+- Not in the bulletin, so it is ours: the 8 Mbit cart does not mirror inside its windows, and
+  the cart takes the A-bus wait states (TB#47 says about 4x work RAM).
+- The backup-RAM cart and the ROM carts (ST-V, the KoF '95 / Ultraman ROM carts) are not
+  modelled.
+
 ## Known limits of the sound side
 
 - **The SCSP DSP does not execute** (ST-077 gives the microword's fields, not their bit
