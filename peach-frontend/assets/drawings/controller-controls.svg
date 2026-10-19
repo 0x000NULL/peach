@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="504" height="300" viewBox="0 0 504 300" fill="none" stroke="#1A1A1A" stroke-width="1.5">
+  <!-- Settings > Controls: a Saturn control pad from above, drawn like a manual (no logos, no
+       marks): the D-pad on the left, START in the middle, the six buttons on the right (X, Y, Z
+       on the upper row, A, B, C below), L and R on the shoulders (shaded). Leader lines end at
+       x=126 (left callouts, right-aligned keycaps end there) and x=378 (right callouts start
+       there). Callout rows, top y of each 22px keycap row: left L 20, START 56, D-pad 124
+       (label) / 146 (keys); right R 20, Z 56, Y 92, X 128, C 164, B 200, A 236. Dots mark
+       the button each leader points at (ink: red is only the seeds). -->
+  <rect x="156" y="62" width="52" height="10" rx="4" fill="#E7E0CF"/>
+  <rect x="296" y="62" width="52" height="10" rx="4" fill="#E7E0CF"/>
+  <path d="M150 72C200 64 304 64 354 72C376 78 384 104 382 132C380 166 368 200 340 204C316 207 300 196 284 190L220 190C204 196 188 207 164 204C136 200 124 166 122 132C120 104 128 78 150 72Z" fill="#F4EFE3"/>
+  <circle cx="186" cy="138" r="24"/>
+  <path d="M180 120h12v12h12v12h-12v12h-12v-12h-12v-12h12z" fill="#E7E0CF"/>
+  <rect x="242" y="154" width="20" height="10" rx="5"/>
+  <circle cx="292" cy="116" r="6"/>
+  <circle cx="316" cy="108" r="6"/>
+  <circle cx="340" cy="100" r="6"/>
+  <circle cx="296" cy="146" r="9"/>
+  <circle cx="322" cy="138" r="9"/>
+  <circle cx="348" cy="130" r="9"/>
+  <g stroke-width="1">
+    <path d="M182 67 L126 31"/><path d="M252 159 L126 67"/><path d="M186 138 L126 157"/>
+    <path d="M322 67 L378 31"/><path d="M340 100 L378 67"/><path d="M316 108 L378 103"/>
+    <path d="M292 116 L378 139"/><path d="M348 130 L378 175"/><path d="M322 138 L378 211"/>
+    <path d="M296 146 L378 247"/>
+  </g>
+  <g fill="#1A1A1A" stroke="none">
+    <circle cx="182" cy="67" r="2.6"/><circle cx="252" cy="159" r="2.6"/><circle cx="186" cy="138" r="2.6"/>
+    <circle cx="322" cy="67" r="2.6"/><circle cx="340" cy="100" r="2.6"/><circle cx="316" cy="108" r="2.6"/>
+    <circle cx="292" cy="116" r="2.6"/><circle cx="348" cy="130" r="2.6"/><circle cx="322" cy="138" r="2.6"/>
+    <circle cx="296" cy="146" r="2.6"/>
+  </g>
+</svg>

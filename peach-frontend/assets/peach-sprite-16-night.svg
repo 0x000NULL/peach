@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+<!-- The night sprite: the lines in cream, the stone in night seed, the body clear. -->
+<path fill="#EDE6D6" d="M9 0h4v1h-4zM7 1h3v1h-3zM4 2h4v1h-4zM9 2h4v1h-4zM3 3h1v1h-1zM8 3h1v1h-1zM13 3h1v1h-1zM2 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM15 5h1v1h-1zM1 6h1v1h-1zM15 6h1v1h-1zM1 7h1v1h-1zM15 7h1v1h-1zM1 8h1v1h-1zM15 8h1v1h-1zM1 9h1v1h-1zM15 9h1v1h-1zM1 10h1v1h-1zM15 10h1v1h-1zM2 11h1v1h-1zM14 11h1v1h-1zM2 12h1v1h-1zM14 12h1v1h-1zM3 13h1v1h-1zM13 13h1v1h-1zM4 14h2v1h-2zM11 14h2v1h-2zM6 15h5v1h-5z"/>
+<path fill="#E5483C" d="M7 7h2v1h-2zM7 8h2v1h-2zM7 9h2v1h-2z"/>
+</svg>

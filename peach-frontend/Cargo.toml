@@ -5,14 +5,38 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
-description = "Peach, the desktop player for peach-core. At M0 the headless runner only; the window, library, input, saves and audio (on the fruit-basket crates) arrive at M4."
+description = "Peach, the desktop player for peach-core: the software picture scaled into a fixed 4:3 rectangle, library, backup RAM, save states, input, audio, the headless runner (pure Rust: minifb + cpal + gilrs, on the fruit-basket crates)."
 
 [[bin]]
 name = "peach"
 path = "src/main.rs"
 
 [dependencies]
+basket-app = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }
+basket-ui = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }
 peach-core = { path = "../peach-core" }
 peach-test = { path = "../peach-test" }
 anyhow = "1"
+chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
+minifb = "0.29"
+gilrs = "0.11"
+tiny-skia = "0.12"
+dirs = "7"
+toml = "1"
+serde = { version = "1", features = ["derive"] }
+png = "0.18"
+# Save-state compression (MIT; Mango's pin, docs/CLEAN-ROOM.md crates): the block format only.
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+basket-ui = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0", features = ["testing"] }
+
+[build-dependencies]
+basket-build = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }

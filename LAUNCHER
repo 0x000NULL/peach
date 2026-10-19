@@ -1,0 +1,15 @@
+# What the Fruit Basket launcher needs; feedgen.py reads it (basket docs/LAUNCHER-CONTRACT.md).
+# A draft (docs/M4-DESIGN.md): published only at release.
+no	13
+system	Saturn
+ext	.cue .chd .iso .m3u
+status	growing
+bin	peach
+dump_db	Redump
+bios	built in
+launch	{rom}
+load_slot	{rom} --slot {slot}
+fresh	{rom} --no-resume
+couch	--fullscreen --exit-on-quit
+slots	1 8
+blurb	There is a flat peach called the Saturn. Halved, one red stone.
