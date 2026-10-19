@@ -132,6 +132,15 @@ impl Smpc {
         }
     }
 
+    /// V-blank-in: an INTBACK still waiting for continue or break ends there (Table 3.2, the
+    /// "time over" termination, p50): SF clears and the peripheral data is dropped.
+    pub fn vblank_in(&mut self) {
+        if self.awaiting.take().is_some() {
+            self.sr &= !0x20;
+            self.sf = false;
+        }
+    }
+
     /// A register write. Returns true when it started a command (a sync point for the
     /// scheduler).
     pub fn write(&mut self, r: u32, v: u8, now: u64) -> bool {

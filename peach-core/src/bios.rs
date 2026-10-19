@@ -13,11 +13,60 @@ pub mod trap {
     pub const BOOT: u8 = 0x01;
     /// The default target of every exception vector: logged, the CPU parks.
     pub const UNHANDLED: u8 = 0x02;
+    /// A BIOS service, called through a slot of the service page; which one is in the PC.
+    pub const SERVICE: u8 = 0x03;
+    /// An interrupt whose handler was set with SYS_SETSINT: Peach's dispatcher calls it.
+    pub const DISPATCH: u8 = 0x04;
+    /// The handler returned: the dispatcher restores the registers and returns from the
+    /// interrupt.
+    pub const DISPATCH_RETURN: u8 = 0x05;
 }
 
 /// ROM addresses of Peach's code.
 pub const BOOT_ENTRY: u32 = 0x0000_0400;
 pub const UNHANDLED_ENTRY: u32 = 0x0000_0500;
+/// The service trampolines: slot `n` of the service page points at `SERVICE_ROM + 2n`.
+pub const SERVICE_ROM: u32 = 0x0000_1000;
+/// The dispatcher's entries, one per interrupt number SYS_SETSINT takes (the master's 0-7Fh,
+/// the slave's 100h-17Fh as 80h-FFh here): a vector set with SYS_SETSINT points at
+/// `DISPATCH_ROM + 2 * index`.
+pub const DISPATCH_ROM: u32 = 0x0000_2000;
+pub const DISPATCH_RETURN_ENTRY: u32 = 0x0000_2400;
+/// SYS_SETSINT's handlers are plain functions (they return as functions; observed at run time
+/// with an SMPC handler), so the vector reaches them through Peach's
+/// dispatcher, which saves what a called function may change (R0-R7, PR, MACH, MACL), calls,
+/// restores, and returns from the interrupt.
+pub const DISPATCH_SAVED: usize = 11;
+
+/// The dispatcher index of SYS_SETSINT's interrupt number.
+pub fn dispatch_index(number: u32) -> usize {
+    ((number >> 8 & 1) * 0x80 + (number & 0x7F)) as usize
+}
+
+/// The service page: titles call BIOS services through the addresses held in work RAM between
+/// the master's vector table (128 vectors) and the slave's (observed: a title's IP reads
+/// 06000260h and calls through 06000300h). Every slot holds a trampoline, so a service Peach does
+/// not know yet is logged with its arguments instead of jumping to 0.
+pub const SERVICE_PAGE: u32 = 0x0600_0200;
+pub const SERVICE_SLOTS: u32 = 128;
+
+/// The service slots known so far, each observed from a title at run time (CLEAN-ROOM "Observed
+/// from titles"; HLE-BIOS.md "BIOS services").
+pub mod service {
+    /// SYS_SETSINT(number, function): sets the handler of an interrupt (ST-202 §4.3 names it and
+    /// its arguments: 100h selects the slave; 0 restores the default). Observed at run
+    /// time: a title's IP calls through 06000300h with R4 = 40h, R5 = an address in the IP.
+    pub const SYS_SETSINT: u32 = 0x0600_0300;
+    /// Sets the SCU interrupt mask: IMS = R4. Observed at run time: a first-read
+    /// program calls through 06000340h with R4 = BFFFh (IMS's every-source-masked value), R5 = 0.
+    pub const SCU_MASK_SET: u32 = 0x0600_0340;
+    /// Changes the SCU interrupt mask (ST-079B p8 lists the service, not its form): taken as
+    /// IMS = (IMS & R4) | R5. Observed at run time: called through 06000344h with
+    /// R4 = FFFFFFFEh, R5 = 0, right after setting vector 40h's handler (unmasking V-blank-in).
+    /// One call can't tell this from "set IMS to R4", though the separate set service beside it
+    /// (06000340h) favours AND/OR; the next title that passes R5 != 0 settles it (HLE-BIOS.md).
+    pub const SCU_MASK_CHANGE: u32 = 0x0600_0344;
+}
 
 /// The master's vector table after boot (inferred: the slave's is at 06000400h, ST-202 p8, and
 /// the master's sits below it; CLEAN-ROOM "Choices on ambiguities").
@@ -37,6 +86,13 @@ pub const IP_ENTRY: u32 = IP_ADDR + 0x100;
 /// The FRT input-capture vector both CPUs' boots enable (ST-202 p8-10).
 pub const FRT_IC_VECTOR: u32 = 0x64;
 
+/// Titles whose boot enters the first-read program directly instead of the IP (the first-read
+/// fallback; CONTRIBUTING.md, COMPAT "First-read fallback"). A licensed IP starts with Sega's security
+/// code, which draws the licence screen through the BIOS ROM's own routines (no permitted
+/// document gives them; HLE-BIOS.md): those titles skip it. By product number, each with its
+/// evidence in COMPAT.
+pub const FIRST_READ_ENTRY: &[&str] = &["MK-81035"];
+
 /// Builds the ROM image: the reset vectors, the trampolines, all exception vectors at reset
 /// (VBR = 0) pointing at the unhandled trap.
 pub fn image() -> Box<[u8]> {
@@ -52,6 +108,13 @@ pub fn image() -> Box<[u8]> {
     let put16 = |rom: &mut [u8], a: u32, v: u16| rom[a as usize..a as usize + 2].copy_from_slice(&v.to_be_bytes());
     put16(&mut rom, BOOT_ENTRY, 0xF000 | trap::BOOT as u16);
     put16(&mut rom, UNHANDLED_ENTRY, 0xF000 | trap::UNHANDLED as u16);
+    for n in 0..SERVICE_SLOTS {
+        put16(&mut rom, SERVICE_ROM + 2 * n, 0xF000 | trap::SERVICE as u16);
+    }
+    for i in 0..0x100 {
+        put16(&mut rom, DISPATCH_ROM + 2 * i, 0xF000 | trap::DISPATCH as u16);
+    }
+    put16(&mut rom, DISPATCH_RETURN_ENTRY, 0xF000 | trap::DISPATCH_RETURN as u16);
     // the "Sega Saturn" string a ROM identifies itself with is not reproduced; ours says PEACH
     rom[0x800..0x810].copy_from_slice(b"PEACH HLE BIOS  ");
     rom
@@ -64,4 +127,17 @@ pub fn fill_vectors(bus: &mut Bus, vbr: u32) {
         let a = (vbr + v * 4) as usize & 0xF_FFFF;
         bus.wram_h[a..a + 4].copy_from_slice(&UNHANDLED_ENTRY.to_be_bytes());
     }
+}
+
+/// Fills the service page with the trampolines (see [`SERVICE_PAGE`]).
+pub fn fill_services(bus: &mut Bus) {
+    for n in 0..SERVICE_SLOTS {
+        let a = (SERVICE_PAGE + 4 * n) as usize & 0xF_FFFF;
+        bus.wram_h[a..a + 4].copy_from_slice(&(SERVICE_ROM + 2 * n).to_be_bytes());
+    }
+}
+
+/// The service-page slot whose trampoline is at `pc`.
+pub fn service_slot(pc: u32) -> u32 {
+    SERVICE_PAGE + 2 * (pc - SERVICE_ROM)
 }

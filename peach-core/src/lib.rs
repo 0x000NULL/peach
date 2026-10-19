@@ -8,6 +8,7 @@
 pub mod bios;
 pub mod bus;
 pub mod cart;
+pub mod cdb;
 pub mod disc;
 pub mod m68k;
 pub mod scsp;
@@ -79,6 +80,28 @@ pub struct Tty {
     pub text: String,
 }
 
+/// One instruction as it was about to run, with the CPU's registers then.
+#[derive(Clone, Debug)]
+pub struct Insn {
+    pub cpu: u8,
+    pub time: u64,
+    pub pc: u32,
+    pub op: u16,
+    pub r: [u32; 16],
+    pub pr: u32,
+    pub sr: u32,
+}
+
+impl std::fmt::Display for Insn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:>12} {} {:08X} {:04X} pr {:08X} sr {:03X} r", self.time, self.cpu, self.pc, self.op, self.pr, self.sr)?;
+        for x in self.r {
+            write!(f, " {x:08X}")?;
+        }
+        Ok(())
+    }
+}
+
 pub struct Saturn {
     pub cpu: [Sh2; 2],
     pub bus: Bus,
@@ -100,6 +123,14 @@ pub struct Saturn {
     pub log: Vec<String>,
     /// FNV-1a 64 over every step (CPU, PC, cycles) when enabled: the determinism check.
     pub trace: Option<u64>,
+    /// The last `insn_limit` instructions run (diagnostics: what a title does at run time,
+    /// docs/CD-BLOCK.md).
+    pub insns: Option<std::collections::VecDeque<Insn>>,
+    pub insn_limit: usize,
+    /// The handlers set with SYS_SETSINT, by dispatcher index (`bios::dispatch_index`); 0 = none.
+    int_handlers: [u32; 256],
+    /// Log every BIOS service call, known ones too (diagnostics).
+    pub log_services: bool,
     /// The field VDP2 is drawing, a line at each visible line's H-blank-in, and the last field
     /// completed (shown from V-blank-in).
     drawing: Picture,
@@ -139,6 +170,10 @@ impl Saturn {
             halted: [false; 2],
             log: Vec::new(),
             trace: None,
+            insns: None,
+            insn_limit: 0,
+            log_services: false,
+            int_handlers: [0; 256],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
             worker,
@@ -203,12 +238,18 @@ impl Saturn {
         }
         bios::fill_vectors(&mut self.bus, bios::MASTER_VBR);
         bios::fill_vectors(&mut self.bus, bios::SLAVE_VBR);
+        bios::fill_services(&mut self.bus);
         let m = &mut self.cpu[0];
         m.power_on(&mut self.bus);
         m.vbr = bios::MASTER_VBR;
         m.r[15] = if header.master_stack != 0 { header.master_stack } else { bios::MASTER_SP_DEFAULT };
         m.sr = sh2::IMASK;
-        m.pc = bios::IP_ENTRY;
+        m.pc = if bios::FIRST_READ_ENTRY.contains(&header.product.as_str()) && header.first_read_addr != 0 {
+            self.log.push(format!("boot: first-read fallback, entering {:08X}", header.first_read_addr));
+            header.first_read_addr
+        } else {
+            bios::IP_ENTRY
+        };
         // the boot enables the FRT input capture on the master too (ST-202 p10)
         m.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
         // SCU RSEL = 1: the boot ROM sets the SDRAM size (ST-210 No.34)
@@ -238,7 +279,11 @@ impl Saturn {
     fn boot_slave(&mut self) {
         let sp = self.ip.as_ref().map_or(0, |h| h.slave_stack);
         let entry_at = ((bios::SLAVE_VBR + bios::FRT_IC_VECTOR * 4) & 0xF_FFFF) as usize;
-        let entry = u32::from_be_bytes(self.bus.wram_h[entry_at..entry_at + 4].try_into().unwrap());
+        let entry = match self.int_handlers[bios::dispatch_index(0x100 | bios::FRT_IC_VECTOR)] {
+            // set with SYS_SETSINT (ST-202 §4.3)
+            0 => u32::from_be_bytes(self.bus.wram_h[entry_at..entry_at + 4].try_into().unwrap()),
+            f => f,
+        };
         let s = &mut self.cpu[1];
         s.vbr = bios::SLAVE_VBR;
         s.r[15] = if sp != 0 { sp } else { bios::SLAVE_SP };
@@ -261,6 +306,9 @@ impl Saturn {
                     self.halted[0] = true;
                 }
             }
+            bios::trap::SERVICE => self.service(c),
+            bios::trap::DISPATCH => self.dispatch(c),
+            bios::trap::DISPATCH_RETURN => self.dispatch_return(c),
             _ => {
                 let sp = self.cpu[c].r[15];
                 let ret = self.read_long(sp);
@@ -269,6 +317,69 @@ impl Saturn {
                 self.halted[c] = true;
             }
         }
+    }
+
+    /// A BIOS service call (`bios::service`), with the arguments in R4-R7 and the result in R0.
+    fn service(&mut self, c: usize) {
+        let slot = bios::service_slot(self.cpu[c].pc);
+        let [r4, r5, r6, r7] = [4, 5, 6, 7].map(|i| self.cpu[c].r[i]);
+        if self.log_services {
+            self.log.push(format!("cpu {c}: service {slot:08X} r4 {r4:08X} r5 {r5:08X} from {:08X}", self.cpu[c].pr));
+        }
+        match slot {
+            bios::service::SYS_SETSINT => {
+                let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
+                let i = bios::dispatch_index(r4);
+                self.int_handlers[i] = r5;
+                let entry = if r5 == 0 { bios::UNHANDLED_ENTRY } else { bios::DISPATCH_ROM + 2 * i as u32 };
+                let a = (vbr + (r4 & 0x7F) * 4) as usize & 0xF_FFFF;
+                self.bus.wram_h[a..a + 4].copy_from_slice(&entry.to_be_bytes());
+            }
+            bios::service::SCU_MASK_SET | bios::service::SCU_MASK_CHANGE => {
+                let ims = if slot == bios::service::SCU_MASK_SET { r4 } else { (self.bus.scu.ims & r4) | r5 };
+                self.bus.scu.write(0xA0, ims);
+                self.cpu[0].irl = self.bus.scu.irl;
+            }
+            _ => self.log.push(format!(
+                "cpu {c}: unknown BIOS service {slot:08X} (r4 {r4:08X} r5 {r5:08X} r6 {r6:08X} r7 {r7:08X}) from {:08X}",
+                self.cpu[c].pr
+            )),
+        }
+        self.cpu[c].r[0] = 0;
+    }
+
+    /// An interrupt reached a handler set with SYS_SETSINT (`bios::DISPATCH_SAVED`): the CPU has
+    /// stacked PC and SR; save the rest, call the handler, return to `DISPATCH_RETURN_ENTRY`.
+    fn dispatch(&mut self, c: usize) {
+        let i = ((self.cpu[c].pc - bios::DISPATCH_ROM) / 2) as usize;
+        let cpu = &mut self.cpu[c];
+        let saved = [cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3], cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr, cpu.mach, cpu.macl];
+        for v in saved {
+            cpu.r[15] = cpu.r[15].wrapping_sub(4);
+            let sp = cpu.r[15];
+            cpu.write32(&mut self.bus, sp, v);
+        }
+        cpu.pr = bios::DISPATCH_RETURN_ENTRY;
+        cpu.pc = self.int_handlers[i];
+        cpu.cycles += 2 * bios::DISPATCH_SAVED as u64;
+    }
+
+    /// The handler returned: restore what [`Saturn::dispatch`] saved, then RTE.
+    fn dispatch_return(&mut self, c: usize) {
+        let cpu = &mut self.cpu[c];
+        let mut saved = [0u32; bios::DISPATCH_SAVED];
+        for v in saved.iter_mut().rev() {
+            let sp = cpu.r[15];
+            *v = cpu.read32(&mut self.bus, sp);
+            cpu.r[15] = sp.wrapping_add(4);
+        }
+        cpu.r[..8].copy_from_slice(&saved[..8]);
+        [cpu.pr, cpu.mach, cpu.macl] = [saved[8], saved[9], saved[10]];
+        let sp = cpu.r[15];
+        cpu.pc = cpu.read32(&mut self.bus, sp);
+        cpu.sr = cpu.read32(&mut self.bus, sp.wrapping_add(4)) & sh2::SR_MASK;
+        cpu.r[15] = sp.wrapping_add(8);
+        cpu.cycles += 2 * bios::DISPATCH_SAVED as u64 + 4;
     }
 
     fn read_long(&self, a: u32) -> u32 {
@@ -293,6 +404,17 @@ impl Saturn {
                 *h = (*h ^ v).wrapping_mul(0x100_0000_01B3);
             }
         }
+        if let Some(t) = self.bus.cdb_trace.as_mut() {
+            t.pc[c] = self.cpu[c].pc;
+        }
+        if let Some(v) = self.insns.as_mut() {
+            if v.len() >= self.insn_limit {
+                v.pop_front();
+            }
+            let cpu = &self.cpu[c];
+            let op = sh2::Sh2Bus::peek16(&mut self.bus, cpu.pc);
+            v.push_back(Insn { cpu: c as u8, time: cpu.cycles, pc: cpu.pc, op, r: cpu.r, pr: cpu.pr, sr: cpu.sr });
+        }
         let r = self.cpu[c].step(&mut self.bus);
         if self.cpu[c].irl_taken {
             self.cpu[c].irl_taken = false;
@@ -309,7 +431,7 @@ impl Saturn {
             }
             Step::Hle(n) => {
                 self.hle(c, n);
-                if n != bios::trap::BOOT && !self.halted[c] {
+                if !matches!(n, bios::trap::BOOT | bios::trap::DISPATCH | bios::trap::DISPATCH_RETURN) && !self.halted[c] {
                     self.cpu[c].hle_return();
                 }
             }
@@ -407,6 +529,7 @@ impl Saturn {
                     }
                 }
                 self.start_field_picture();
+                self.bus.smpc.vblank_in();
                 self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
             }
             if self.line + 1 == self.bus.vdp2.lines() {
@@ -618,6 +741,7 @@ impl Saturn {
             self.sound_base.put(w);
             self.sound_n.put(w);
             self.sound_irq.put(w);
+            self.int_handlers.put(w);
         });
         w.section(b"PICT", |w| {
             drawing.put(w);
@@ -684,7 +808,8 @@ impl Saturn {
             self.halted.get(r)?;
             self.sound_base.get(r)?;
             self.sound_n.get(r)?;
-            self.sound_irq.get(r)
+            self.sound_irq.get(r)?;
+            self.int_handlers.get(r)
         })?;
         r.section(b"PICT", |r| {
             self.drawing.get(r)?;
@@ -794,4 +919,48 @@ fn first_read_file(disc: &mut disc::Disc) -> Result<Vec<u8>, disc::DiscError> {
         .filter(|e| !e.is_dir)
         .ok_or_else(|| disc::DiscError::NotFound("the first-read file".into()))?;
     iso9660::read(disc, &first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A master program that sets a V-blank-in function with SYS_SETSINT and spins: the function
+    /// (which ends in RTS and clobbers R2) runs once a field through Peach's dispatcher, and the
+    /// spin loop carries on with its registers and stack as they were.
+    #[test]
+    fn sys_setsint_functions_run_through_the_dispatcher() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+        bios::fill_services(&mut s.bus);
+        let code: &[(u32, &[u16])] = &[
+            // mov.l @(L1),r0; mov.l @r0,r0; mov #40h,r4; mov.l @(L2),r5; jsr @r0; nop;
+            // mov #0,r1; ldc r1,sr; bra .; nop; L1: 06000300h; L2: 06004100h
+            (0x4000, &[0xD004, 0x6002, 0xE440, 0xD504, 0x400B, 0x0009, 0xE100, 0x410E, 0xAFFE, 0x0009, 0x0600, 0x0300, 0x0600, 0x4100]),
+            // mov.l @(L3),r1; mov.l @r1,r0; add #1,r0; mov.l r0,@r1; rts; mov #55h,r2; L3: 06004200h
+            (0x4100, &[0xD102, 0x6012, 0x7001, 0x2102, 0x000B, 0xE255, 0x0600, 0x4200]),
+        ];
+        for (at, words) in code {
+            for (i, w) in words.iter().enumerate() {
+                let a = *at as usize + 2 * i;
+                s.bus.wram_h[a..a + 2].copy_from_slice(&w.to_be_bytes());
+            }
+        }
+        s.bus.scu.write(0xA0, 0xBFFE); // V-blank-in unmasked
+        let m = &mut s.cpu[0];
+        m.vbr = bios::MASTER_VBR;
+        m.sr = sh2::IMASK;
+        m.r[15] = 0x0600_2000;
+        m.pc = 0x0600_4000;
+        s.halted[0] = false;
+        for _ in 0..3 {
+            s.run_frame();
+        }
+        let count = u32::from_be_bytes(s.bus.wram_h[0x4200..0x4204].try_into().unwrap());
+        assert_eq!(count, 3, "the function ran once a field");
+        let m = &s.cpu[0];
+        assert!((0x0600_4010..=0x0600_4012).contains(&m.pc), "back in the spin loop at {:08X}", m.pc);
+        assert_eq!((m.r[2], m.r[15], m.sr & sh2::IMASK), (0, 0x0600_2000, 0), "registers, stack and mask restored");
+        assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
 }

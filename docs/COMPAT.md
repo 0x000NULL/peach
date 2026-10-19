@@ -26,12 +26,27 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 
 | Title | Product | Areas | Tracks | Role | Result |
 |---|---|---|---|---|---|
-| Guardian Heroes (USA) | MK-81035 | UT | 1 data + 23 audio | VDP2-heavy 2D | header reads (M0) |
+| Guardian Heroes (USA) | MK-81035 | UT | 1 data + 23 audio | VDP2-heavy 2D | header reads (M0). Boots by the first-read fallback: sets its handlers through the BIOS services, runs SMPC INTBACK, reads the CD block's periodic report, and stops on its CD library's error -8 until the CD block HLE answers (2026-10-18) |
 | Panzer Dragoon II Zwei (USA) | MK-81022 | JTU | 1 + 3 | VDP1 3D over a rotation floor | header reads (M0) |
 | Virtua Fighter 2 (USA) (RE) | MK-81014 | U | 1 + 33 | both SH-2s, 704-wide hi-res | header reads (M0) |
 | X-Men vs. Street Fighter (Japan) (3M) | T-1226G | J | 1 + 40 | the 4 MB RAM cart | header reads (M0) |
 | Daytona USA (USA) | MK-81200 | BKUT | 1 + 21 | CD-DA music, 3D pad | header reads (M0) |
 | Panzer Dragoon Saga (USA) (Disc 1) | MK-81307 | U | 1 + 2 | RPG, FMV, disc 1 of 4 | header reads (M0) |
+
+## First-read fallback
+
+A licensed disc's IP starts with Sega's security code (ST-040 §4.4). It draws the licence screen
+by calling routines inside the BIOS ROM, which no permitted document describes. The titles below
+skip the IP and enter their first-read program directly, with the boot's end state
+(`bios::FIRST_READ_ENTRY`, by product number):
+
+| Title | Product | Evidence |
+|---|---|---|
+| Guardian Heroes (USA) | MK-81035 | IP code at 06002144h calls through the ROM pointer at 000005E4h (CLEAN-ROOM "Observed from titles") |
+
+The area check and the licence screen are not shown. The first-read program sets up its own
+handlers, so nothing the IP did is missed so far. A title that needs IP-side setup is listed
+here with what it needed.
 
 ## Not possible without a BIOS
 

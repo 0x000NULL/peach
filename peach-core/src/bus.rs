@@ -40,6 +40,8 @@ pub struct Bus {
     pub cart: Cart,
     /// Plain storage until its milestone: the CD block window.
     pub cdb: Box<[u8]>,
+    /// The CD block window's trace, when on (cdb/mod.rs).
+    pub cdb_trace: Option<Box<crate::cdb::Trace>>,
     /// FRT captures requested since the scheduler last looked.
     pub captures: Vec<Capture>,
     /// A CPU touched something that ends its slice early (MINIT/SINIT, SMPC COMREG).
@@ -66,6 +68,7 @@ impl Default for Bus {
             sound: Sound::default(),
             cart: Cart::default(),
             cdb: mem(0x10_0000),
+            cdb_trace: None,
             captures: Vec::new(),
             sync_request: false,
             unmapped: 0,
@@ -85,6 +88,8 @@ enum Target<'a> {
     Vdp2Mem(vdp2::Mem, usize),
     /// An SCSP register (the offset from 25B00000h).
     Scsp(u32),
+    /// The CD block window (cdb/mod.rs): plain storage for now, traced when asked.
+    Cdb(usize),
     /// A-bus cartridge space with no cartridge: reads all ones.
     Open,
     /// The cartridge's ID word (cart.rs): its low byte is the ID.
@@ -112,7 +117,7 @@ impl Bus {
                 _ => Target::Open,
             },
             0x200..=0x57F => Target::Open,
-            0x580..=0x58F => Target::Mem(&mut self.cdb, a as usize & 0xF_FFFF),
+            0x580..=0x58F => Target::Cdb(a as usize & 0xF_FFFF),
             // sound RAM (512 KB, mirrored) and the SCSP's registers (ST-077 Fig 4.1)
             0x5A0..=0x5AF => Target::Mem(&mut self.sound.side.scsp.ram, a as usize & (crate::scsp::RAM_SIZE - 1)),
             0x5B0..=0x5BF => Target::Scsp(a & 0xFFF),
@@ -162,6 +167,14 @@ impl Bus {
         self.vdp1.draw_ends = Some(now + cycles);
     }
 
+    /// Notes a CD block window access in the trace, when it is on.
+    #[inline]
+    fn cdb_note(&mut self, cpu: usize, a: u32, width: u8, write: bool, v: u32, now: u64) {
+        if let Some(t) = self.cdb_trace.as_mut() {
+            t.note(cpu, a, width, write, v, now);
+        }
+    }
+
     fn init_write(&mut self, cpu: usize, now: u64) {
         self.captures.push(Capture { cpu, time: now });
         self.sync_request = true;
@@ -185,10 +198,21 @@ fn wr(m: &mut [u8], i: usize, v: &[u8]) {
 }
 
 impl Sh2Bus for Bus {
-    fn read8(&mut self, _cpu: usize, a: u32, now: u64) -> u8 {
+    fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
         match self.target(a) {
             Target::Mem(m, i) => m[i],
-            Target::Smpc(r) => self.smpc.read(r, now),
+            Target::Cdb(i) => {
+                let v = self.cdb[i];
+                self.cdb_note(cpu, a, 1, false, v as u32, now);
+                v
+            }
+            Target::Smpc(r) => {
+                let v = self.smpc.read(r, now);
+                if self.cdb_trace.as_ref().is_some_and(|t| t.smpc) {
+                    self.cdb_note(cpu, a, 1, false, v as u32, now);
+                }
+                v
+            }
             Target::Scu(o) => (self.scu_read(o, now) >> ((3 - (o & 3)) * 8)) as u8,
             Target::Vdp1(o) => (self.vdp1.read(o) >> ((1 - (o & 1)) * 8)) as u8,
             Target::Vdp2(o) => (self.vdp2.read(o, now) >> ((1 - (o & 1)) * 8)) as u8,
@@ -213,6 +237,11 @@ impl Sh2Bus for Bus {
     fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
+            Target::Cdb(i) => {
+                let v = u16::from_be_bytes(rd(&self.cdb, i));
+                self.cdb_note(cpu, a, 2, false, v as u32, now);
+                v
+            }
             Target::Smpc(_) => u16::from_be_bytes([0, self.read8(cpu, a | 1, now)]),
             Target::Scu(o) => (self.scu_read(o, now) >> ((2 - (o & 2)) * 8)) as u16,
             Target::Vdp1(o) => self.vdp1.read(o),
@@ -238,6 +267,11 @@ impl Sh2Bus for Bus {
     fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
         match self.target(a) {
             Target::Mem(m, i) => u32::from_be_bytes(rd(m, i)),
+            Target::Cdb(i) => {
+                let v = u32::from_be_bytes(rd(&self.cdb, i));
+                self.cdb_note(cpu, a, 4, false, v, now);
+                v
+            }
             Target::Smpc(_) => (self.read16(cpu, a, now) as u32) << 16 | self.read16(cpu, a + 2, now) as u32,
             Target::Scu(o) => self.scu_read(o, now),
             Target::Vdp1(o) => (self.vdp1.read(o) as u32) << 16 | self.vdp1.read(o + 2) as u32,
@@ -257,14 +291,21 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn write8(&mut self, _cpu: usize, a: u32, v: u8, now: u64) {
+    fn write8(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
         match self.target(a) {
             Target::Mem(m, i) => {
                 if a & 0x07FF_FFFF >= 0x0010_0000 {
                     m[i] = v;
                 } // the BIOS ROM is read only
             }
+            Target::Cdb(i) => {
+                self.cdb[i] = v;
+                self.cdb_note(cpu, a, 1, true, v as u32, now);
+            }
             Target::Smpc(r) => {
+                if self.cdb_trace.as_ref().is_some_and(|t| t.smpc) {
+                    self.cdb_note(cpu, a, 1, true, v as u32, now);
+                }
                 if self.smpc.write(r, v, now) {
                     self.sync_request = true;
                 }
@@ -295,6 +336,10 @@ impl Sh2Bus for Bus {
                     wr(m, i, &v.to_be_bytes());
                 }
             }
+            Target::Cdb(i) => {
+                wr(&mut self.cdb, i, &v.to_be_bytes());
+                self.cdb_note(cpu, a, 2, true, v as u32, now);
+            }
             Target::Smpc(_) => self.write8(cpu, a | 1, v as u8, now),
             Target::Init(c) => self.init_write(c, now),
             Target::Scu(o) => self.scu_write(o, v as u32, 2, now),
@@ -313,6 +358,10 @@ impl Sh2Bus for Bus {
                 if a & 0x07FF_FFFF >= 0x0010_0000 {
                     wr(m, i, &v.to_be_bytes());
                 }
+            }
+            Target::Cdb(i) => {
+                wr(&mut self.cdb, i, &v.to_be_bytes());
+                self.cdb_note(cpu, a, 4, true, v, now);
             }
             Target::Smpc(_) => {
                 self.write16(cpu, a, (v >> 16) as u16, now);
@@ -345,6 +394,7 @@ impl Sh2Bus for Bus {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
             Target::Vdp2Mem(m, i) => u16::from_be_bytes(rd(self.vdp2.mem(m), i)),
+            Target::Cdb(i) => u16::from_be_bytes(rd(&self.cdb, i)),
             Target::Open => 0xFFFF,
             Target::CartId(id) => {
                 if a & 2 != 0 {

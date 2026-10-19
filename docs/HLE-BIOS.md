@@ -54,11 +54,32 @@ the CPU parks. A title that reaches this is a bug in Peach, never a reason to lo
 
 ## BIOS services
 
-Titles call BIOS services through a table of addresses in low work RAM. The addresses are not in
-any permitted document (they are in ST-162, which is off-limits). They are learned by observing
-what titles call, each one recorded in CLEAN-ROOM as "observed from <title>", and implemented as
-`F0nn` traps behind table entries Peach writes. None exist yet; the first come with the exit
-titles at M2-M4.
+Titles call BIOS services through addresses held in work RAM. ST-079B p8 lists the services by
+purpose: interrupt routines, the SCU mask, a semaphore, the clock change, priorities, the CD
+Multiplayer and memory init. Their addresses are only in ST-162, which is off-limits, so they are
+learned by observing titles (CLEAN-ROOM "Observed from titles").
+
+- **The service page.** The page 06000200h-060003FFh, between the master's 128-entry vector
+  table and the slave's, holds an `F003` trampoline address in every slot (ROM
+  1000h + 2 x slot). A call through any slot traps into Rust, which knows the slot from the PC.
+  A slot Peach doesn't know is logged with R4-R7 and returns 0.
+- **Known so far** (`bios::service`):
+
+  | Slot | Service | Arguments | Implementation |
+  |---|---|---|---|
+  | 06000300h | SYS_SETSINT | R4 = interrupt number (100h = slave), R5 = function (0 = default) | as below |
+  | 06000340h | set the SCU interrupt mask | R4 = mask | IMS = R4 |
+  | 06000344h | change the SCU interrupt mask | R4 = AND mask, R5 = OR mask | IMS = (IMS & R4) | R5 |
+
+- **The dispatcher.** SYS_SETSINT's functions return with RTS, so the vector points at Peach's
+  dispatcher (`F004` at ROM 2000h + 2 x index; masters 0-7Fh, slaves 80h-FFh).
+  - It saves R0-R7, PR, MACH and MACL on the interrupted CPU's stack and calls the function,
+    with PR set to the `F005` return trap at 2400h.
+  - The return trap restores them and does the RTE.
+  - The functions are kept in the save state (MISC).
+  - The slave's start uses the function set for 164h when there is one (ST-202 §4.3).
+- **The first-read fallback** (`bios::FIRST_READ_ENTRY`, COMPAT) enters the first-read program
+  at its load address, skipping Sega's security code.
 
 ## Backup RAM (BUP)
 

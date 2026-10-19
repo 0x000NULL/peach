@@ -47,6 +47,9 @@ impl Bus {
             return;
         }
         let d = self.scu.dma[l];
+        if let Some(t) = self.cdb_trace.as_mut() {
+            t.dma = true;
+        }
         let cycles = if d.indirect() {
             let mut t = d.w;
             let mut cycles = 0;
@@ -71,6 +74,7 @@ impl Bus {
             let legal = matches!(src, Area::WramH | Area::ABus | Area::BBus) && matches!(dst, Area::WramH | Area::BBus | Area::Vdp2);
             if !legal {
                 self.scu.raise(irq::DMA_ILLEGAL);
+                self.cdb_dma_done();
                 return;
             }
             let (r, w, n) = self.dma_copy(d.r, d.w, count(l, d.c), &d, now);
@@ -82,7 +86,15 @@ impl Bus {
             }
             n
         };
+        self.cdb_dma_done();
         self.scu.dma[l].ends = Some(now + cycles.max(1));
+    }
+
+    /// SCU DMA's accesses are over: the CD block trace's next ones are the CPUs'.
+    fn cdb_dma_done(&mut self) {
+        if let Some(t) = self.cdb_trace.as_mut() {
+            t.dma = false;
+        }
     }
 
     /// Copies `n` bytes from `r` to `w` with the level's add values. Returns the read and write
