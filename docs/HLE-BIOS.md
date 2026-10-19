@@ -47,6 +47,11 @@ STACK-S or 06001000h, the FRT input capture on (TIER 81h, vector 64h, level 1, I
 SR = 0, and enters the address the master stored in the slave's vector 64h (ST-202 p8). It is
 entered directly rather than through an interrupt (CLEAN-ROOM "Choices on ambiguities").
 
+**A slave started with no entry** (Guardian Heroes, Daytona USA and VF2 do this) idles at ROM
+2500h (`SLEEP; BRA`) with interrupts open, until a SYS_SETSINT(164h) and the master's MINIT
+reach it through the dispatcher. This is a model: the boot ROM's behaviour here is not
+documented.
+
 ## Unhandled exceptions (trap 02h)
 
 The CPU's stacked PC and SR are logged (`cpu N: unhandled exception, return PC ..., SR ...`) and

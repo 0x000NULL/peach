@@ -34,6 +34,11 @@ pub const SERVICE_ROM: u32 = 0x0000_1000;
 /// `DISPATCH_ROM + 2 * index`.
 pub const DISPATCH_ROM: u32 = 0x0000_2000;
 pub const DISPATCH_RETURN_ENTRY: u32 = 0x0000_2400;
+/// Where a slave with no entry waits: `SLEEP; BRA .-2; NOP` with interrupts open, so a later
+/// SYS_SETSINT(164h) and the master's MINIT reach it through the dispatcher. A model: what the
+/// boot ROM does when the master starts the slave before setting its entry is not documented
+/// (HLE-BIOS.md); observed need: titles start the slave with none.
+pub const SLAVE_IDLE: u32 = 0x0000_2500;
 /// The ROM entries: pointers in the ROM that a disc's IP code calls through (observed), each
 /// pointing at its own `F006` trap at `ROM_ENTRY_TRAPS + 2 * n`.
 pub const ROM_ENTRY_TRAPS: u32 = 0x0000_3000;
@@ -133,6 +138,9 @@ pub fn image() -> Box<[u8]> {
         put16(&mut rom, DISPATCH_ROM + 2 * i, 0xF000 | trap::DISPATCH as u16);
     }
     put16(&mut rom, DISPATCH_RETURN_ENTRY, 0xF000 | trap::DISPATCH_RETURN as u16);
+    for (i, op) in [0x001B, 0xAFFD, 0x0009].into_iter().enumerate() {
+        put16(&mut rom, SLAVE_IDLE + 2 * i as u32, op);
+    }
     for slot in (ROM_ENTRY_FIRST..ROM_ENTRY_END).step_by(4) {
         let trap = rom_entry_trap(slot);
         put32(&mut rom, slot, trap);

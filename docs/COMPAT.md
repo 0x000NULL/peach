@@ -41,6 +41,11 @@ calls into the BIOS ROM). Since the ROM's pointer page answers those calls with 
 AIP. What remains unshown is the licence screen. A title that needs the fallback again is
 listed here with its evidence.
 
+**Known gap: the licence screen.** The ROM routines the security code calls return at once,
+so the screen is not drawn and takes no time (on hardware it shows for 2-3.5 s, ST-040 §4.7).
+A title whose flow depends on that timing (one that waits for the screen to end) is listed
+here, and the trap's return then models the wait instead of skipping it.
+
 ## Not possible without a BIOS
 
 Documented per title as found, never worked around with a dump: titles that read or checksum the

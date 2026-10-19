@@ -292,7 +292,8 @@ impl Saturn {
         s.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
         s.onchip.frt.tier = 0x81;
         s.sr = 0;
-        s.pc = entry;
+        // no entry set yet: idle until one is (bios::SLAVE_IDLE)
+        s.pc = if entry == bios::UNHANDLED_ENTRY || entry == 0 { bios::SLAVE_IDLE } else { entry };
         self.log.push(format!("slave: boot, entry {entry:08X}"));
     }
 
