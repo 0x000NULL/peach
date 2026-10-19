@@ -38,9 +38,5 @@ fn intback_reports_an_analog_device() {
     }
     let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
     assert_eq!(tty.status, 1, "{}", tty.text);
-    assert!(
-        tty.text.contains("pad 000000F1 00000015 000000FE 000000FF 00000080 00000010 000000FF 000000F0 sr 000000C0"),
-        "{}",
-        tty.text
-    );
+    assert!(tty.text.contains("pad 000000F1 00000015 000000FE 000000FF 00000080 00000010 000000FF 000000F0 sr 000000C0"), "{}", tty.text);
 }

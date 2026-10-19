@@ -122,16 +122,14 @@ mod tests {
         let dots: Vec<_> = d.shapes.iter().filter(|s| s.fill == Some(hex(0x1A1A1A))).collect();
         assert_eq!(dots.len(), 10, "one dot per leader");
         assert!(dots.iter().all(|s| s.stroke.is_none()));
-        assert_eq!(d.shapes.iter().filter(|s| s.stroke_width == 1.0).count(), 10, "ten leaders");
+        assert_eq!(d.shapes.iter().filter(|s| s.stroke_width == 1.0).count(), 0, "the leaders are drawn by the screen");
         let body = d.shapes.iter().find(|s| matches!(s.geom, Geometry::Path(_)) && s.fill == Some(PAPER.bg)).expect("the body");
         let Geometry::Path(segs) = &body.geom else { unreachable!() };
         assert!(segs.len() > 8, "the body outline parsed whole");
-        // every leader ends on its keycap row: x 126 on the left, 378 on the right
-        for s in d.shapes.iter().filter(|s| s.stroke_width == 1.0) {
-            let Geometry::Path(segs) = &s.geom else { panic!("a leader is a path") };
-            let Some(drawings::Seg::Line(x, y)) = segs.last().copied() else { panic!("a leader ends in a line") };
-            assert!(x == 126.0 || x == 378.0, "{x}");
-            assert!(((y - 31.0) % 36.0).abs() < 1e-3 || (y - 157.0).abs() < 1e-3, "{y}: a row's middle");
+        // every dot of the drawing is a leader's start in screens/settings.rs
+        for s in &dots {
+            let Geometry::Circle { cx, cy, .. } = s.geom else { panic!("a dot is a circle") };
+            assert!(crate::screens::settings::dot_names_at(cx, cy).is_some(), "an unnamed dot at ({cx}, {cy})");
         }
     }
 

@@ -155,6 +155,38 @@ const LEFT_CALLOUTS: [(&str, f32); 2] = [("L", 20.0), ("START", 56.0)];
 /// the upper row Z Y X, the lower row C B A.
 const RIGHT_CALLOUTS: [&str; 7] = ["R", "Z", "Y", "X", "C", "B", "A"];
 const RIGHT_ROWS: [f32; 7] = [20.0, 56.0, 92.0, 128.0, 164.0, 200.0, 236.0];
+/// Where each callout's leader starts: the dot on the control it names, in the drawing's
+/// coordinates (the shoulders L and R, START in the middle, the D-pad's centre, the upper row
+/// X Y Z, the lower row A B C). The leaders are drawn here, to wherever the callout's keycaps
+/// land, so they always end on the right row.
+const DOTS: [(&str, f32, f32); 10] = [
+    ("L", 182.0, 67.0),
+    ("START", 252.0, 159.0),
+    ("D-pad", 186.0, 138.0),
+    ("R", 322.0, 67.0),
+    ("X", 292.0, 116.0),
+    ("Y", 316.0, 108.0),
+    ("Z", 340.0, 100.0),
+    ("A", 296.0, 146.0),
+    ("B", 322.0, 138.0),
+    ("C", 348.0, 130.0),
+];
+
+/// The callout whose leader starts at the drawing's dot (cx, cy), if any (the drawing's test).
+#[cfg(test)]
+pub fn dot_names_at(cx: f32, cy: f32) -> Option<&'static str> {
+    DOTS.iter().find(|d| (d.1 - cx).abs() < 0.5 && (d.2 - cy).abs() < 0.5).map(|d| d.0)
+}
+
+/// A leader as drawn: the callout's name, its start (on the control) and end (at its keycaps),
+/// in screen pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Leader {
+    #[cfg_attr(not(test), allow(dead_code))] // read by the tests
+    pub name: &'static str,
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+}
 
 /// The pad's buttons with a keyboard and a pad keycap, in focus order: the left-hand callouts L
 /// and START, the right-hand ones, then the D-pad keycaps.
@@ -176,6 +208,8 @@ pub struct SettingsScreen {
     /// Folder of the game being played, for "Open folder".
     game_dir: Option<PathBuf>,
     figure: Drawing,
+    /// The controls page's leaders as last drawn (for the tests).
+    pub leaders: Vec<Leader>,
     // layout of the last render (hit testing, scrolling)
     hits: Vec<Hit>,
     tab_rects: [R; SPREADS],
@@ -317,6 +351,7 @@ impl SettingsScreen {
             text: None,
             game_dir: None,
             figure: drawings::parse(crate::brand::CONTROLLER_CONTROLS),
+            leaders: Vec::new(),
             hits: Vec::new(),
             tab_rects: [R::default(); SPREADS],
             page_rects: [R::default(); 2],
@@ -1091,7 +1126,7 @@ impl SettingsScreen {
             x0,
             y,
             cw.min(440.0),
-            "Click a keycap, then press the new key or pad button: the keyboard's first, then every gamepad's. A pad's left stick works the D-pad; on a 3D pad it is the analog stick (the keyboard's arrows push it, Left Shift half way) and the right trigger is analog. The keyboard is player 1; player 2 is the second gamepad.",
+            "Click a keycap, then press the new key or pad button. A pad's left stick works the D-pad, or a 3D pad's analog stick (on the keyboard: the arrows, Left Shift for half way). The keyboard is player 1; player 2 is the second gamepad.",
             &reading,
             f::READING_LINE_HEIGHT,
             5,
@@ -1117,12 +1152,18 @@ impl SettingsScreen {
         }
         let lx = x0 + 126.0 * s;
         let rx = x0 + 378.0 * s;
+        self.leaders.clear();
+        let dot = |name: &str| {
+            let (_, dx, dyy) = DOTS.iter().find(|d| d.0 == name).copied().expect("a dot for every callout");
+            (x0 + dx * s, dy + dyy * s)
+        };
         // L and START: the keycap pair ending at the leader, the label before it
         let mut l_y = ry(20.0).max(y);
         let mut l_bottom = l_y;
         for (i, (name, row)) in LEFT_CALLOUTS.into_iter().enumerate() {
             l_y = ry(row).max(y).max(l_bottom + if i == 0 { 0.0 } else { pitch - c::KEY_H });
             let lw = self.pair(cv, ctx, bit(name), lx, l_y, true, stacked, 0, now);
+            self.leaders.push(Leader { name, from: dot(name), to: (lx + 2.0, l_y + c::KEY_H / 2.0) });
             let name = button_label(bit(name));
             let tw = cv.measure(name, &label);
             centred_text(cv, (lx - lw - 8.0 - tw).max(x0 - 30.0), l_y, name, &label);
@@ -1147,12 +1188,23 @@ impl SettingsScreen {
             }
         }
         let arrows_bottom = row_y - 26.0 + c::KEY_H;
+        self.leaders.push(Leader { name: "D-pad", from: dot("D-pad"), to: (lx + 2.0, ky + c::KEY_H / 2.0) });
         let tw = cv.measure("D-pad", &label);
         centred_text(cv, lx - tw, ky - 24.0, "D-pad", &label);
         // right: the keycap pair then the label
         for (i, (b, name)) in right.into_iter().enumerate() {
             let cwid = self.pair(cv, ctx, b, rx, right_y[i], false, stacked, 0, now);
+            let callout = RIGHT_CALLOUTS[i];
+            self.leaders.push(Leader { name: callout, from: dot(callout), to: (rx - 2.0, right_y[i] + c::KEY_H / 2.0) });
             centred_text(cv, rx + cwid + 8.0, right_y[i], name, &label);
+        }
+        for l in &self.leaders {
+            let mut pb = tiny_skia::PathBuilder::new();
+            pb.move_to(l.from.0, l.from.1);
+            pb.line_to(l.to.0, l.to.1);
+            if let Some(path) = pb.finish() {
+                cv.stroke_path(&path, 1.0, PAPER.fg, false, Transform::identity());
+            }
         }
         let right_bottom = right_y[right.len() - 1] + if stacked { 26.0 + c::KEY_H } else { c::KEY_H };
         y = right_bottom.max(arrows_bottom) + 18.0;
@@ -1189,7 +1241,7 @@ impl SettingsScreen {
             Item::PadType(0),
             1,
             "Port 1",
-            "What the first control port holds: the Saturn pad, the 3D pad (an analog stick and trigger, for the games that read one), or nothing.",
+            "The Saturn pad, the 3D pad (an analog stick and trigger), or nothing.",
             r,
             y,
             1,
@@ -1205,7 +1257,17 @@ impl SettingsScreen {
             y,
             1,
         );
-        y = self.option_item(cv, ctx, Item::Picture, 3, "Picture size", "The picture is always 4:3, whatever mode the game draws in, and never moves when the mode changes. Whole-number sizes count 240 lines a step: at 1280 × 800 the picture fits 2×.", r, y, 1);
+        y = self.option_item(
+            cv,
+            ctx,
+            Item::Picture,
+            3,
+            "Picture size",
+            "Always 4:3, and steady when the game changes mode. Whole-number sizes step by 240 lines.",
+            r,
+            y,
+            1,
+        );
         y = self.option_item(
             cv,
             ctx,
@@ -1229,9 +1291,7 @@ impl SettingsScreen {
             page: 1,
         });
         y = self.item_end(cv, Item::Volume, x, w, top, y1 + 4.0 + rh + 12.0, 1);
-        cv.hrule(x, x + w, y, 1.0, pal.line);
-        y += 14.0;
-        y + self.note_box(cv, ctx, x, y, w) + 12.0
+        y + 12.0
     }
 
     /// The NOTE box about the backup RAM versus save states, with the write-now keycap
@@ -1492,7 +1552,9 @@ impl SettingsScreen {
             "Backup RAM",
             "32 KB, one internal.bup for every game; internal.bup.bak is written first. Loading a save state never takes it back in time.",
         );
-        y2 + 12.0
+        // the note about the backup RAM versus save states, on this page with room for it
+        let y = y2 + 14.0;
+        y + self.note_box(cv, ctx, x, y, w) + 12.0
     }
 
     fn page_autosave(&mut self, cv: &mut Canvas, ctx: &SettingsCtx, r: R) -> f32 {
@@ -1504,7 +1566,7 @@ impl SettingsScreen {
             cv,
             ctx,
             Item::Autosave,
-            2,
+            3,
             "Autosave",
             "The backup RAM is written this long after the game's last change to it, and always on reset and quit.",
             r,
@@ -1512,7 +1574,7 @@ impl SettingsScreen {
             1,
         );
         let (top, y1) =
-            self.item_begin(cv, x, y, w, 3, "Look at the files", "Show the folder of the current game, or the first library folder.");
+            self.item_begin(cv, x, y, w, 4, "Look at the files", "Show the folder of the current game, or the first library folder.");
         let bw = widgets::button_width(cv, "Open folder", None).max(140.0);
         widgets::button_secondary(cv, x + 34.0, y1 + 2.0, bw, "Open folder", pal);
         self.hits.push(Hit {
@@ -1527,7 +1589,7 @@ impl SettingsScreen {
             cv,
             ctx,
             Item::Resume,
-            4,
+            5,
             "Resume",
             "Quitting mid-game keeps your place. Next time: ask whether to resume, resume straight away, or always start fresh.",
             r,
@@ -1593,6 +1655,48 @@ mod tests {
         let ctx = fx.ctx();
         let i = scr.items(&ctx).iter().position(|x| *x == item).expect("item on this spread");
         scr.focus[scr.spread] = i;
+    }
+
+    /// Each leader starts on the control it names and ends at the middle of that callout's
+    /// own keyboard keycap row, beside the keycap: at the design size and at the 960 x 640
+    /// minimum, where the keycaps stack.
+    #[test]
+    fn every_leader_ends_on_its_own_callout() {
+        for (w, h) in [(1280, 800), (960, 640)] {
+            let mut fx = Fix::new();
+            let mut scr = SettingsScreen::new();
+            let mut cv = Canvas::new(w, h, Fonts::new());
+            scr.render(&mut cv, &fx.ctx());
+            assert_eq!(scr.leaders.len(), DOTS.len(), "{w}: a leader per callout");
+            for l in &scr.leaders {
+                let target = Target::Button(bit(if l.name == "D-pad" { "UP" } else { l.name }));
+                let cap =
+                    scr.hits.iter().find(|h| h.item == Item::Key(target)).unwrap_or_else(|| panic!("{w}: no keycap for {}", l.name)).r;
+                assert!(
+                    (l.to.1 - (cap.y + c::KEY_H / 2.0)).abs() < 0.01,
+                    "{w}: {}'s leader ends at y {} but its keycap's middle is {}",
+                    l.name,
+                    l.to.1,
+                    cap.y + c::KEY_H / 2.0
+                );
+                let beside = (l.to.0 - (cap.x + cap.w)).abs() < 8.0 || (l.to.0 - cap.x).abs() < 8.0;
+                // the left callouts' pair ends at the leader: the keyboard keycap is its left
+                // half, so check against the pair's span instead
+                let pad = scr
+                    .hits
+                    .iter()
+                    .find(|h| h.item == Item::Key(Target::Pad(bit(if l.name == "D-pad" { "UP" } else { l.name }))))
+                    .map(|h| h.r);
+                let beside_pair = pad.is_some_and(|p| (l.to.0 - (p.x + p.w)).abs() < 8.0 || (l.to.0 - p.x).abs() < 8.0);
+                assert!(beside || beside_pair || l.name == "D-pad", "{w}: {}'s leader ends at x {}, away from its keycaps", l.name, l.to.0);
+            }
+            // the shoulders lead to the shoulder dots, START to the middle, the rows to theirs
+            let from = |n: &str| scr.leaders.iter().find(|l| l.name == n).unwrap().from;
+            assert!(from("L").0 < from("START").0 && from("START").0 < from("R").0);
+            assert!(from("L").1 < from("D-pad").1 && from("R").1 < from("Z").1, "the shoulders are above the buttons");
+            assert!(from("X").0 < from("Y").0 && from("Y").0 < from("Z").0 && from("A").0 < from("B").0 && from("B").0 < from("C").0);
+            assert!(from("Z").1 < from("C").1, "X Y Z above A B C");
+        }
     }
 
     #[test]
