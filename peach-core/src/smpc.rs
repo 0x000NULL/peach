@@ -358,8 +358,7 @@ mod tests {
 
     #[test]
     fn an_analog_device_follows_table_3_11() {
-        let mut s = Smpc::default();
-        s.pads = [Some(pad::B), Some(0)];
+        let mut s = Smpc { pads: [Some(pad::B), Some(0)], ..Default::default() };
         s.analog[0] = Some([0x80, 0x10, 0xFF]);
         s.write_peripherals();
         assert_eq!(s.oreg[0..7], [0xF1, 0x15, !0x01u8, 0xFF, 0x80, 0x10, 0xFF]);
