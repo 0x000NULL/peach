@@ -29,11 +29,15 @@ Peach set (`docs/branding/README.txt`): red only for the seeds, the mark only wh
    - Files go beside the disc as the contract says: `<stem>.s<N>.state` and `.png`. For an
      `.m3u`, the stem is the playlist's.
 3. **The pads (SMPC, ST-169).** INTBACK already returns a standard pad on ports 1 and 2.
-   - **Add the 3D pad:** the analog device standard format (Table 3.11, pp.76-77): the ID,
-     the buttons, X/Y, and the analog L/R triggers. It answers in analog mode by default and
-     digitally when its mode switch is set, a setting per port.
-   - The core takes `set_pad(port, PadState)`, where `PadState` is `Digital(buttons)` or
-     `Analog { buttons, x, y, l, r }`.
+   - **The analog device: DONE.** ST-169's analog device standard format (Table 3.11,
+     pp.76-77): ID 15h, the two button bytes, then X, Y and Z (0-255). `Smpc::analog[port]`
+     makes a port an analog device, and the frontend's per-port pad type sets it.
+   - **The 3D pad's own two-trigger layout is not in ST-169**, which predates it, nor in any
+     document we're allowed. Until a title shows what it reads, the "3D pad" setting is the
+     documented analog device: the stick is X/Y, and Z is the right analog trigger, with the
+     digital L/R bits set at the triggers' click points. This is listed in COMPAT. A title
+     that needs the later layout is observed under Mango's rule (what it reads and how it
+     parses it), never taken from another emulator.
    - **Frontend mapping (proposed defaults):**
      - Saturn A/B/C on the gamepad's south/east/right shoulder; X/Y/Z on west/north/left
        shoulder; L/R on the triggers; Start on Start; D-pad on the D-pad.
@@ -87,7 +91,30 @@ Peach set (`docs/branding/README.txt`): red only for the seeds, the mark only wh
      rendered headless and checked against goldens after a contact sheet.
    - A backup-RAM flush and restart test with our own program writing the window.
 
-## Open questions
+## The answers (2026-10-18)
+
+The order is approved.
+
+1. **Pad defaults:** as written, everything remappable. The pause menu's controls page shows
+   the Saturn button letters, so the bottom/top-row split is discoverable.
+2. **Backup RAM:** one shared `internal.bup` in the data folder; some series read each other's
+   saves on hardware (Shining Force III's scenarios carry over between discs).
+   - A rolling `internal.bup.bak` is written before each flush, and both go through
+     `write_atomic`.
+   - An unreadable file loads the `.bak` and says so on screen. Never silently format.
+   - Loading a state never touches either file. The per-game export can wait.
+3. **Display:** render at native resolution and scale only for display: nearest-neighbour, at a
+   fixed 4:3 output rectangle. A change between 320/352 and 640/704, or into interlace, never
+   makes the window or the rectangle jump. Starfruit's picture-size setting stays.
+4. **Multi-disc:** an `.m3u` opens disc 1, and "Change disc" arrives with the CD block. The slot
+   stem is the playlist's. A state's game id is per disc, so a disc-2 state is refused on
+   disc 1.
+
+The LAUNCHER draft stays in the repo. Its fields are checked against the contract
+at release (`dump_db` may be stripped). `system Saturn` relies on the launcher's sega-probe,
+which ships before Peach's feed entry.
+
+## Open questions (answered above)
 
 1. **The pad defaults** above (A/B/C on the bottom face row and right shoulder, X/Y/Z on the
    top row and left shoulder): fine as the defaults?

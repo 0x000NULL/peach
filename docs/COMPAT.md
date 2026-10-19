@@ -59,6 +59,12 @@ and memory manager screens, exact BIOS boot timing.
   titles at M5.
 - The 68000 has no memory wait states. SCSP DMA is instant. There is no MIDI port.
 
+## Known limits of the peripherals
+
+- **The 3D pad** answers as ST-169's analog device (Table 3.11, ID 15h: X, Y, Z = the right
+  trigger). The 3D pad's own two-trigger layout is later than ST-169 and in no document we may
+  use. A title that needs it is listed here with what it reads (docs/M4-DESIGN.md).
+
 ## Readings to verify against titles at M2
 
 The approved goldens lock these in; if a title proves one wrong, the golden changes with a new

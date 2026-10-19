@@ -80,6 +80,9 @@ pub struct Smpc {
     pub pending: Option<(u8, u64)>,
     /// Buttons held on the two ports' standard pads (bits per [`pad`]); None = unplugged.
     pub pads: [Option<u16>; 2],
+    /// A plugged port's analog axes (X, Y, Z, 0-255): Some makes it a SATURN analog device
+    /// (Table 3.11, ID 15h; X/Y 0 at the upper left, Z 0 at the bottom), None a standard pad.
+    pub analog: [Option<[u8; 3]>; 2],
     /// The RTC: seconds since 1993-12-31 23:59:59 (the cold-reset time, p49) at emulated time 0.
     pub rtc_base: u64,
     /// INTBACK is waiting for continue or break (peripheral data follows), and IREG0's CONT
@@ -106,6 +109,7 @@ impl Default for Smpc {
             dotsel: false,
             pending: None,
             pads: [Some(0), None],
+            analog: [None; 2],
             rtc_base: 0,
             awaiting: None,
         }
@@ -232,14 +236,20 @@ impl Smpc {
         o[12..16].copy_from_slice(&self.smem);
     }
 
-    /// One block of peripheral data: each port's status, then its pad (SMPC p72, Table 3.18).
+    /// One block of peripheral data: each port's status, then its device: the digital device
+    /// (Table 3.10, ID 02h) or the analog device (Table 3.11, ID 15h: the same two button
+    /// bytes, then X, Y, Z) (SMPC p72, Table 3.18).
     pub fn write_peripherals(&mut self) {
-        let mut out = Vec::with_capacity(8);
-        for p in self.pads {
+        let mut out = Vec::with_capacity(16);
+        for (p, analog) in self.pads.into_iter().zip(self.analog) {
             match p {
                 Some(b) => {
                     let b = !b;
-                    out.extend_from_slice(&[0xF1, 0x02, b as u8, (b >> 8) as u8 | 0x07]);
+                    let buttons = [b as u8, (b >> 8) as u8 | 0x07];
+                    match analog {
+                        None => out.extend_from_slice(&[0xF1, 0x02, buttons[0], buttons[1]]),
+                        Some([x, y, z]) => out.extend_from_slice(&[0xF1, 0x15, buttons[0], buttons[1], x, y, z]),
+                    }
                 }
                 None => out.push(0xF0),
             }
@@ -289,6 +299,7 @@ crate::fields!(Smpc {
     dotsel,
     pending,
     pads,
+    analog,
     rtc_base,
     awaiting
 });
@@ -343,6 +354,16 @@ mod tests {
         assert!(!s.sf);
         assert_eq!(s.oreg[0..2], [0xF1, 0x02]);
         assert_eq!(s.sr, 0xC0, "peripheral SR: 1, PDL, no more data, 15-byte modes (p76)");
+    }
+
+    #[test]
+    fn an_analog_device_follows_table_3_11() {
+        let mut s = Smpc::default();
+        s.pads = [Some(pad::B), Some(0)];
+        s.analog[0] = Some([0x80, 0x10, 0xFF]);
+        s.write_peripherals();
+        assert_eq!(s.oreg[0..7], [0xF1, 0x15, !0x01u8, 0xFF, 0x80, 0x10, 0xFF]);
+        assert_eq!(s.oreg[7..11], [0xF1, 0x02, 0xFF, 0xFF]);
     }
 
     #[test]
