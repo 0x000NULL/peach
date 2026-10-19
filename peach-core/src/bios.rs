@@ -22,6 +22,8 @@ pub mod trap {
     pub const DISPATCH_RETURN: u8 = 0x05;
     /// A call through a pointer in the BIOS ROM itself (a ROM entry); which one is in the PC.
     pub const ROM_ENTRY: u8 = 0x06;
+    /// An entry of the backup library's function table (`bup`); which one is in the PC.
+    pub const BUP: u8 = 0x07;
 }
 
 /// ROM addresses of Peach's code.
@@ -146,6 +148,10 @@ pub fn image() -> Box<[u8]> {
         put32(&mut rom, slot, trap);
         put16(&mut rom, trap, 0xF000 | trap::ROM_ENTRY as u16);
     }
+    for n in 0..crate::bup::ENTRIES {
+        put32(&mut rom, crate::bup::TABLE_ROM + 4 * n, crate::bup::TRAPS + 2 * n);
+        put16(&mut rom, crate::bup::TRAPS + 2 * n, 0xF000 | trap::BUP as u16);
+    }
     // the "Sega Saturn" string a ROM identifies itself with is not reproduced; ours says PEACH
     rom[0x800..0x810].copy_from_slice(b"PEACH HLE BIOS  ");
     rom
@@ -166,6 +172,9 @@ pub fn fill_services(bus: &mut Bus) {
         let a = (SERVICE_PAGE + 4 * n) as usize & 0xF_FFFF;
         bus.wram_h[a..a + 4].copy_from_slice(&(SERVICE_ROM + 2 * n).to_be_bytes());
     }
+    // the backup library's slot holds its table, not a trampoline (`bup::TABLE_SLOT`)
+    let a = crate::bup::TABLE_SLOT as usize & 0xF_FFFF;
+    bus.wram_h[a..a + 4].copy_from_slice(&crate::bup::TABLE_ROM.to_be_bytes());
     // EXPERIMENT (diagnostics only, off by default): PEACH_BIOS_SLOT_<addr> = a value for one
     // slot, to observe what a title does with a slot that holds data rather than a service
     for n in 0..SERVICE_SLOTS {

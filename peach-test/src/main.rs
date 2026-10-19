@@ -100,6 +100,8 @@ fn run(args: &Args) -> anyhow::Result<bool> {
                 c.pc, c.sr, c.pr, c.vbr, c.r[15], c.instructions, c.cycles, c.r
             );
         }
+        let [r, w] = saturn.bus.backup_accesses;
+        println!("backup window: reads {r} writes {w}");
         for l in &saturn.log {
             println!("log: {l}");
         }

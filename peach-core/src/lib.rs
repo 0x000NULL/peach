@@ -6,6 +6,7 @@
 //! an exact reference schedule and a sliced one that must give the same results.
 
 pub mod bios;
+pub mod bup;
 pub mod bus;
 pub mod cart;
 pub mod cdb;
@@ -314,6 +315,15 @@ impl Saturn {
                 self.log.push(format!(
                     "cpu {c}: BIOS ROM entry {:08X} (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X}",
                     slot, cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
+                ));
+                self.cpu[c].r[0] = 0;
+            }
+            bios::trap::BUP => {
+                let offset = bup::entry_offset(self.cpu[c].pc);
+                let cpu = &self.cpu[c];
+                self.log.push(format!(
+                    "cpu {c}: BUP entry +{offset:02X}h (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X}",
+                    cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
                 ));
                 self.cpu[c].r[0] = 0;
             }

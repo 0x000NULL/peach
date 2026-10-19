@@ -113,4 +113,19 @@ Manual, a Program Library guide (off-limits). What is observed so far at run tim
   `PEACH_BIOS_SLOT_06000354`, off by default), it calls the long at offset 1Ch: a function
   table.
 - Its arguments to that entry (R4-R7 at the call) are to be recorded when it is answered.
-The interface is to be learned only from such traces.
+
+**How it is learned** (2026-10-18; CLEAN-ROOM "Observed from titles"): runtime
+traces only, each entry's arguments and what the caller does with the result; no library code
+read, no general SDK knowledge. `peach-core/src/bup.rs` is the isolated table. Until an entry is
+understood, 06000354h points at Peach's table in ROM (3800h), whose every long points at its own
+`F007` trap (3900h + 2n): the call is logged as `BUP entry +<offset>h` with R4-R7 and returns 0.
+06000358h (the start call) is still a logged unknown service.
+
+**Where the data lives:** in the backup window (20180000h, the odd bytes), which the frontend
+keeps in the shared `internal.bup`. That layout is Peach's own only while no title reads the
+window raw. `peach-test --cpu` prints the window's reads and writes; a title seen reading it
+directly fixes the layout, observed the same way.
+
+| Title | Backup access | Seen |
+|---|---|---|
+| Guardian Heroes (USA) | through BUP (06000358h, then the table at 06000354h) | 2026-10-18 |

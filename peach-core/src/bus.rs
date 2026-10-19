@@ -50,6 +50,10 @@ pub struct Bus {
     pub sync_request: bool,
     /// Accesses to unmapped addresses, for diagnostics.
     pub unmapped: u64,
+    /// Accesses (reads, writes) to the backup RAM window, for diagnostics: a title that reads
+    /// it raw instead of through the backup library fixes its layout (HLE-BIOS.md "Backup RAM").
+    /// Not saved.
+    pub backup_accesses: [u64; 2],
 }
 
 fn mem(n: usize) -> Box<[u8]> {
@@ -75,6 +79,7 @@ impl Default for Bus {
             captures: Vec::new(),
             sync_request: false,
             unmapped: 0,
+            backup_accesses: [0; 2],
         }
     }
 }
@@ -202,6 +207,9 @@ fn wr(m: &mut [u8], i: usize, v: &[u8]) {
 
 impl Sh2Bus for Bus {
     fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[0] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => m[i],
             Target::Cdb(i) => {
@@ -238,6 +246,9 @@ impl Sh2Bus for Bus {
     }
 
     fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[0] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
             Target::Cdb(i) => {
@@ -268,6 +279,9 @@ impl Sh2Bus for Bus {
     }
 
     fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[0] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => u32::from_be_bytes(rd(m, i)),
             Target::Cdb(i) => {
@@ -295,6 +309,9 @@ impl Sh2Bus for Bus {
     }
 
     fn write8(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[1] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => {
                 if a & 0x07FF_FFFF >= 0x0010_0000 {
@@ -333,6 +350,9 @@ impl Sh2Bus for Bus {
     }
 
     fn write16(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[1] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => {
                 if a & 0x07FF_FFFF >= 0x0010_0000 {
@@ -358,6 +378,9 @@ impl Sh2Bus for Bus {
     }
 
     fn write32(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
+        if a & 0x07FF_0000 == 0x0018_0000 {
+            self.backup_accesses[1] += 1;
+        }
         match self.target(a) {
             Target::Mem(m, i) => {
                 if a & 0x07FF_FFFF >= 0x0010_0000 {
