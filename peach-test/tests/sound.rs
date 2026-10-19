@@ -5,8 +5,9 @@
 
 use peach_core::{Saturn, Sync};
 
-/// The audio golden: pinned only after the listening pass on the FLAC (docs/SCSP.md).
-const SNDTEST_PCM: Option<u64> = None;
+/// The audio golden, pinned after the listening pass on the FLAC (approved 2026-10-18;
+/// docs/SCSP.md).
+const SNDTEST_PCM: Option<u64> = Some(0x0a2ec8d0349aaa03);
 
 /// Sound RAM's mailbox word `i` (tests/roms/sndtest/snd.h).
 fn mbox(s: &Saturn, i: u32) -> u16 {

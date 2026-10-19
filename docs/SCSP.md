@@ -180,6 +180,7 @@ and the same audio, sample for sample. It measures 440 Hz and 220 Hz within 2%, 
 silent sides, FM adding partials, and the silence at the end.
 
 **Audio golden.** The xxh3 of the PCM (`peach_test::pcm_hash`, every sample from power-on until
-12 frames after PASS) is pinned in `sound.rs` only after the FLAC has been heard. FLACs follow
+12 frames after PASS) is pinned in `sound.rs` only after the FLAC has been heard. Pinned:
+`0a2ec8d0349aaa03`, approved 2026-10-18 ("Sound is good"). FLACs follow
 Mango's form: `peach-test --wav` at 640 frames, encoded with ffmpeg (`-c:a flac`) into
 `fruit-basket\_listen\peach\` with a README. They are never committed.
