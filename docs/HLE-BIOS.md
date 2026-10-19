@@ -70,7 +70,18 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   | 06000300h | SYS_SETSINT | R4 = interrupt number (100h = slave), R5 = function (0 = default) | as below |
   | 06000340h | set the SCU interrupt mask | R4 = mask | IMS = R4 |
   | 06000344h | change the SCU interrupt mask | R4 = AND mask, R5 = OR mask | IMS = (IMS & R4) | R5 |
+  | 06000310h | set a CPU vector's handler | R4 = vector (100h = slave), R5 = handler | written into the vector table |
 
+  Seen, not identified, logged and returning 0:
+  - 06000284h (R4 = 200h, R5 = 25F00000h; every IP);
+  - 06000320h (R4 = 1; a clock change, SYS_CHGSYSCK named in TB#47, is a candidate);
+  - 0600026Ch (Daytona USA).
+
+- **The ROM's pointer page.** Every disc's IP starts with Sega's security code, which calls
+  routines inside the BIOS ROM through pointers at 000005E4h, 000005E8h and 000005ECh (the same
+  on all six exit discs). Every long in 580h-7FCh points at its own `F006` trap (ROM 3000h on),
+  which logs the call and returns 0, so the licence screen is not drawn and the IP goes on. No
+  permitted document describes these routines; nothing is copied from a ROM.
 - **The dispatcher.** SYS_SETSINT's functions return with RTS, so the vector points at Peach's
   dispatcher (`F004` at ROM 2000h + 2 x index; masters 0-7Fh, slaves 80h-FFh).
   - It saves R0-R7, PR, MACH and MACL on the interrupted CPU's stack and calls the function,
@@ -78,8 +89,9 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   - The return trap restores them and does the RTE.
   - The functions are kept in the save state (MISC).
   - The slave's start uses the function set for 164h when there is one (ST-202 §4.3).
-- **The first-read fallback** (`bios::FIRST_READ_ENTRY`, COMPAT) enters the first-read program
-  at its load address, skipping Sega's security code.
+- **The first-read fallback** (`bios::FIRST_READ_ENTRY`, COMPAT) would enter the first-read
+  program at its load address. It is empty since the ROM's pointer page exists: every exit
+  title runs its own IP.
 
 ## Backup RAM (BUP)
 

@@ -310,6 +310,15 @@ impl Saturn {
             bios::trap::SERVICE => self.service(c),
             bios::trap::DISPATCH => self.dispatch(c),
             bios::trap::DISPATCH_RETURN => self.dispatch_return(c),
+            bios::trap::ROM_ENTRY => {
+                let slot = bios::rom_entry_slot(self.cpu[c].pc);
+                let cpu = &self.cpu[c];
+                self.log.push(format!(
+                    "cpu {c}: BIOS ROM entry {:08X} (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X}",
+                    slot, cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
+                ));
+                self.cpu[c].r[0] = 0;
+            }
             _ => {
                 let sp = self.cpu[c].r[15];
                 let ret = self.read_long(sp);
@@ -335,6 +344,12 @@ impl Saturn {
                 let entry = if r5 == 0 { bios::UNHANDLED_ENTRY } else { bios::DISPATCH_ROM + 2 * i as u32 };
                 let a = (vbr + (r4 & 0x7F) * 4) as usize & 0xF_FFFF;
                 self.bus.wram_h[a..a + 4].copy_from_slice(&entry.to_be_bytes());
+            }
+            bios::service::CPU_VECTOR_SET => {
+                let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
+                let a = (vbr + (r4 & 0xFF) * 4) as usize & 0xF_FFFF;
+                let f = if r5 == 0 { bios::UNHANDLED_ENTRY } else { r5 };
+                self.bus.wram_h[a..a + 4].copy_from_slice(&f.to_be_bytes());
             }
             bios::service::SCU_MASK_SET | bios::service::SCU_MASK_CHANGE => {
                 let ims = if slot == bios::service::SCU_MASK_SET { r4 } else { (self.bus.scu.ims & r4) | r5 };

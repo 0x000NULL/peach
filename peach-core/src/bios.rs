@@ -20,6 +20,8 @@ pub mod trap {
     /// The handler returned: the dispatcher restores the registers and returns from the
     /// interrupt.
     pub const DISPATCH_RETURN: u8 = 0x05;
+    /// A call through a pointer in the BIOS ROM itself (a ROM entry); which one is in the PC.
+    pub const ROM_ENTRY: u8 = 0x06;
 }
 
 /// ROM addresses of Peach's code.
@@ -32,6 +34,16 @@ pub const SERVICE_ROM: u32 = 0x0000_1000;
 /// `DISPATCH_ROM + 2 * index`.
 pub const DISPATCH_ROM: u32 = 0x0000_2000;
 pub const DISPATCH_RETURN_ENTRY: u32 = 0x0000_2400;
+/// The ROM entries: pointers in the ROM that a disc's IP code calls through (observed), each
+/// pointing at its own `F006` trap at `ROM_ENTRY_TRAPS + 2 * n`.
+pub const ROM_ENTRY_TRAPS: u32 = 0x0000_3000;
+/// The ROM's pointer page: every long in 580h-7FCh points at its own trap, so a call through
+/// any of them is logged and returns 0 (the security code's licence-screen routines; no
+/// permitted document describes them). Observed at run time: a title's
+/// IP code calls through 000005E4h (R4 = 25E06000h, R5 = 1000h), then 000005E8h (two
+/// addresses in the IP).
+pub const ROM_ENTRY_FIRST: u32 = 0x0000_0580;
+pub const ROM_ENTRY_END: u32 = 0x0000_0800;
 /// SYS_SETSINT's handlers are plain functions (they return as functions; observed at run time
 /// with an SMPC handler), so the vector reaches them through Peach's
 /// dispatcher, which saves what a called function may change (R0-R7, PR, MACH, MACL), calls,
@@ -66,6 +78,14 @@ pub mod service {
     /// One call can't tell this from "set IMS to R4", though the separate set service beside it
     /// (06000340h) favours AND/OR; the next title that passes R5 != 0 settles it (HLE-BIOS.md).
     pub const SCU_MASK_CHANGE: u32 = 0x0600_0344;
+    /// Sets the handler of one of the CPU's own vectors (R4 = vector number, 100h = the slave;
+    /// R5 = the handler), the SH-2 side of SYS_SETSINT. Observed at run time
+    /// (titles): one function for vectors 4, 6, 9, 0Ah and 0Ch (SH7604 §4: the
+    /// illegal-instruction, slot-illegal and address-error vectors, a crash handler); other
+    /// titles: 20h, 30h and 94h (TRAPA vectors). Written straight into
+    /// the vector table: whether such a handler returns with RTS (and so needs the dispatcher)
+    /// is not observed yet.
+    pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
 }
 
 /// The master's vector table after boot (inferred: the slave's is at 06000400h, ST-202 p8, and
@@ -87,11 +107,9 @@ pub const IP_ENTRY: u32 = IP_ADDR + 0x100;
 pub const FRT_IC_VECTOR: u32 = 0x64;
 
 /// Titles whose boot enters the first-read program directly instead of the IP (the first-read
-/// fallback; CONTRIBUTING.md, COMPAT "First-read fallback"). A licensed IP starts with Sega's security
-/// code, which draws the licence screen through the BIOS ROM's own routines (no permitted
-/// document gives them; HLE-BIOS.md): those titles skip it. By product number, each with its
-/// evidence in COMPAT.
-pub const FIRST_READ_ENTRY: &[&str] = &["MK-81035"];
+/// fallback; CONTRIBUTING.md, COMPAT "First-read fallback"). Empty: since the BIOS ROM's pointer page
+/// answers the security code's calls ([`ROM_ENTRY_FIRST`]), every exit title runs its own IP.
+pub const FIRST_READ_ENTRY: &[&str] = &[];
 
 /// Builds the ROM image: the reset vectors, the trampolines, all exception vectors at reset
 /// (VBR = 0) pointing at the unhandled trap.
@@ -115,6 +133,11 @@ pub fn image() -> Box<[u8]> {
         put16(&mut rom, DISPATCH_ROM + 2 * i, 0xF000 | trap::DISPATCH as u16);
     }
     put16(&mut rom, DISPATCH_RETURN_ENTRY, 0xF000 | trap::DISPATCH_RETURN as u16);
+    for slot in (ROM_ENTRY_FIRST..ROM_ENTRY_END).step_by(4) {
+        let trap = rom_entry_trap(slot);
+        put32(&mut rom, slot, trap);
+        put16(&mut rom, trap, 0xF000 | trap::ROM_ENTRY as u16);
+    }
     // the "Sega Saturn" string a ROM identifies itself with is not reproduced; ours says PEACH
     rom[0x800..0x810].copy_from_slice(b"PEACH HLE BIOS  ");
     rom
@@ -140,4 +163,13 @@ pub fn fill_services(bus: &mut Bus) {
 /// The service-page slot whose trampoline is at `pc`.
 pub fn service_slot(pc: u32) -> u32 {
     SERVICE_PAGE + 2 * (pc - SERVICE_ROM)
+}
+
+/// The trap of the ROM pointer at `slot`, and back.
+pub fn rom_entry_trap(slot: u32) -> u32 {
+    ROM_ENTRY_TRAPS + (slot - ROM_ENTRY_FIRST) / 2
+}
+
+pub fn rom_entry_slot(trap: u32) -> u32 {
+    ROM_ENTRY_FIRST + (trap - ROM_ENTRY_TRAPS) * 2
 }
