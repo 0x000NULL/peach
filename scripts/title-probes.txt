@@ -8,7 +8,10 @@
 # deterministic, so a floor missed is a change in behaviour. They move only by hand, in a commit
 # that says why.
 # Floors measured by the baseline dispatch 39462927793 at 71cbbb8 (2026-10-20), approved.
-gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0 screens>=227
+# gh: 227 at the baseline; 219 since 28bbfdd (the CD block's periodic report on the drive's own
+# cycle) moved the intro's load timing, so the 30-frame samples land on other pictures. Checked
+# densely (every frame, 9000 frames): 8b50d7d and 28bbfdd draw the same 1679 distinct pictures
+gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0 screens>=219
 pdz2   | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0 unhandled=0 screens>=19
 # vf2: unhandled was 1 at the baseline (an SCU interrupt with no handler parked the master);
 # 0 since interrupts nobody set up are ignored (bios::FIRST_INTERRUPT_VECTOR)
