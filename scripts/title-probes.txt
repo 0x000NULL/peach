@@ -1,0 +1,17 @@
+# The nightly's title probes (scripts/title-probes.sh): the six exit titles. One per line:
+#   name | disc, relative to PEACH_ROMS (its whole folder is copied) | frames | checks | env
+# env (optional): KEY=VAL words passed to that probe's peach-test only (an experiment hook).
+# Checks are floors on what a run measured: exit=0, unhandled=0 (no CPU parked on an exception
+# nobody set up), screens>=N (distinct pictures, sampled every 30 frames). The floors are to be
+# the values measured on the Linux box at the commit that adds them (PROBE_BASELINE=1); runs are
+# deterministic, so a floor missed is a change in behaviour. They move only by hand, in a commit
+# that says why.
+# gh runs as Peach ships: BUP's +14h answers 0, and the title stops at its save-file screen
+gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0
+# the title path, past that screen (HLE-BIOS.md "Backup RAM": +14h's meaning not settled)
+gh-bup14 | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 10200 | exit=0 unhandled=0 | PEACH_BUP_RET_14=1
+pdz2   | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0
+vf2    | Virtua Fighter 2 (USA) (RE)/Virtua Fighter 2 (USA) (RE).cue | 3600 | exit=0
+xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 3600 | exit=0
+daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0
+pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0
