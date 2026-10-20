@@ -1,0 +1,41 @@
+diff --git a/peach-core/src/bus.rs b/peach-core/src/bus.rs
+index 4b1f272..a9db644 100644
+--- a/peach-core/src/bus.rs
++++ b/peach-core/src/bus.rs
+@@ -178,7 +178,10 @@ impl Bus {
+ 
+     /// Starts a VDP1 drawing at `now`: drawn at once, its end is an event.
+     pub fn vdp1_start_draw(&mut self, now: u64) {
++        let t0 = std::time::Instant::now();
+         let cycles = self.vdp1.start_draw();
++        crate::VDP1_NS.fetch_add(t0.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
++        crate::VDP1_CYC.fetch_add(cycles, std::sync::atomic::Ordering::Relaxed);
+         self.vdp1.draw_ends = Some(now + cycles);
+     }
+ 
+diff --git a/peach-core/src/lib.rs b/peach-core/src/lib.rs
+index 92c4028..095db94 100644
+--- a/peach-core/src/lib.rs
++++ b/peach-core/src/lib.rs
+@@ -24,6 +24,9 @@ pub mod vdp2;
+ use bus::Bus;
+ use sh2::{Sh2, Step};
+ 
++pub static VDP1_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub static VDP1_CYC: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
+ /// The picture the machine shows: width, height and RGBA8 rows, VDP2's last completed field
+ /// (black 320 x 224 until the first V-blank-in).
+ #[derive(Clone, Debug, PartialEq, Eq)]
+diff --git a/peach-test/src/main.rs b/peach-test/src/main.rs
+index b8f3db1..9b30c6e 100644
+--- a/peach-test/src/main.rs
++++ b/peach-test/src/main.rs
+@@ -291,6 +291,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+     let pic = saturn.picture();
+     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+     println!("frame {} {}x{} xxh3 {hash:016x}", saturn.frame(), pic.width, pic.height);
++    println!("vdp1 draw: {} ms, {} cycles", peach_core::VDP1_NS.load(std::sync::atomic::Ordering::Relaxed) / 1_000_000, peach_core::VDP1_CYC.load(std::sync::atomic::Ordering::Relaxed));
+     if let Some(p) = &args.png {
+         peach_test::write_png(p, pic.width, pic.height, &pic.rgba)?;
+     }
