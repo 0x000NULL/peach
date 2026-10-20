@@ -138,6 +138,9 @@ pub struct Saturn {
     /// Entries into the ignored-interrupt trap per CPU and vector (index = vector - 40h): the
     /// first is logged; the counts show a storm (an interrupt that keeps coming back).
     pub ignored: [[u64; 64]; 2],
+    /// Calls of SYS_SETSINT handlers through the dispatcher, per dispatcher index (master
+    /// 0-7Fh, slave 80h-FFh), for diagnostics.
+    pub dispatched: [u64; 256],
     /// The field VDP2 is drawing, a line at each visible line's H-blank-in, and the last field
     /// completed (shown from V-blank-in).
     drawing: Picture,
@@ -182,6 +185,7 @@ impl Saturn {
             bup_calls_seen: 0,
             log_services: false,
             ignored: [[0; 64]; 2],
+            dispatched: [0; 256],
             int_handlers: [0; 256],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
@@ -491,6 +495,7 @@ impl Saturn {
     /// stacked PC and SR; save the rest, call the handler, return to `DISPATCH_RETURN_ENTRY`.
     fn dispatch(&mut self, c: usize) {
         let i = ((self.cpu[c].pc - bios::DISPATCH_ROM) / 2) as usize;
+        self.dispatched[i] += 1;
         let cpu = &mut self.cpu[c];
         let saved = [cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3], cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr, cpu.mach, cpu.macl];
         for v in saved {
