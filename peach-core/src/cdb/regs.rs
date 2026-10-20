@@ -149,7 +149,11 @@ pub mod cmd {
     /// 2.1 play (10h): the start in CR1 low and CR2, the end in CR3 low and CR4, the play mode
     /// in CR3 high; bit 23 of a position marks a frame address (the end then a sector count,
     /// ST-38 3.4), FFFFFFh "no change". Observed at run time: 1080h 013Ch 0080h
-    /// 0001h, one sector at FAD 13Ch.
+    /// 0001h, one sector at FAD 13Ch. With bit 23 clear a position is a track and index (bits
+    /// 15-8, 7-0): observed at run time, 2026-10-19: 1000h 1401h
+    /// 0F00h 1463h after a title's intro, then it polls the report until TNO reads 14h; matched by
+    /// value with ST-38 3.4 (track 20, index 1 to index 99, the track's end) and 3.5 (play mode
+    /// 0Fh, endless repeat).
     pub const PLAY: u8 = 0x10;
     /// 2.2 seek: 11h with FFFFFFh in CR1-low/CR2 ("no change").
     pub const SEEK: u8 = 0x11;

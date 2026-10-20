@@ -47,6 +47,9 @@ struct Args {
     /// Print VDP1's registers and VDP2's non-zero registers at the end.
     #[arg(long)]
     vdp: bool,
+    /// Print the picture's hash every N frames (a run of the same hash as one line).
+    #[arg(long)]
+    hash_every: Option<u32>,
     /// Log every SCU DMA start (shown with --cpu).
     #[arg(long)]
     trace_dma: bool,
@@ -86,9 +89,26 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         saturn.insns = Some(Default::default());
     }
     let mut pcm = Vec::new();
-    for _ in 0..args.frames {
+    let mut last: Option<(u64, u32)> = None;
+    for f in 1..=args.frames {
         saturn.run_frame();
         pcm.extend(saturn.drain_audio());
+        if let Some(n) = args.hash_every.filter(|&n| n > 0 && f % n == 0) {
+            let pic = saturn.picture();
+            let h = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+            match last {
+                Some((l, _)) if l == h => {}
+                _ => {
+                    if let Some((l, since)) = last {
+                        println!("frames {since}-{}: {l:016x}", f - n);
+                    }
+                    last = Some((h, f));
+                }
+            }
+        }
+    }
+    if let Some((l, since)) = last {
+        println!("frames {since}-{}: {l:016x}", args.frames);
     }
     if let Some(p) = &args.wav {
         peach_test::write_wav(p, &pcm)?;

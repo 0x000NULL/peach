@@ -57,6 +57,12 @@ pub struct Drive {
     pub conn: u8,
     /// Double speed (ST-38 1.6: the default unless the initialise flag fixes standard speed).
     pub double: bool,
+    /// Where play starts again on a repeat (ST-38 4.2(4)).
+    pub start: u32,
+    /// The play mode's maximum repeats (ST-38 3.5: 0 once, 1-0Eh that many, 0Fh endless).
+    pub repeat_max: u8,
+    /// Repeats so far, 0 to 0Fh (cleared when the range or the maximum changes).
+    pub repeats: u8,
 }
 
 pub struct Cdb {
@@ -101,7 +107,7 @@ impl Default for Cdb {
             data: VecDeque::new(),
             moved: 0,
             // after startup the drive pauses at FAD 150 (ST-38 Fig 4.1)
-            drive: Drive { status: status::PAUSE, fad: 150, end: 150, conn: NONE, double: true },
+            drive: Drive { status: status::PAUSE, fad: 150, end: 150, conn: NONE, double: true, start: 150, repeat_max: 0, repeats: 0 },
             filters,
             parts: vec![VecDeque::new(); SELECTORS],
             len: (0, 0),
@@ -123,6 +129,17 @@ impl Cdb {
         c
     }
 
+    /// A track/index position (bit 23 clear: track in bits 15-8, index in bits 7-0) as a frame
+    /// address (ST-38 3.4: index 0 names the whole track, as 1 at the start and 99 at the end).
+    /// Indices other than 0, 1 and 99 are not on our discs' tables: a start takes the track's
+    /// INDEX 01 and an end its last sector (a model). The encoding is observed at run
+    /// time: `regs::cmd::PLAY`.
+    fn track_position(&self, pos: u32, end: bool) -> Option<u32> {
+        let tno = (pos >> 8) as u8;
+        let t = self.disc.as_ref()?.tracks.iter().find(|t| t.number == tno)?;
+        Some(if end { t.end } else { t.start })
+    }
+
     fn buffered(&self) -> usize {
         self.parts.iter().map(|p| p.len()).sum()
     }
@@ -135,7 +152,9 @@ impl Cdb {
             Some(t) => (if t.kind == TrackKind::Audio { 0x01 } else { 0x41 }, t.number),
             None => (0x41, 1),
         };
-        [(st as u16) << 8, (ctl_adr as u16) << 8 | tno as u16, 0x0100 | (self.drive.fad >> 16) as u16, self.drive.fad as u16]
+        // the repeat count in the low nibble of the CD flag/repeat byte (a model; no title is
+        // seen reading it)
+        [(st as u16) << 8 | self.drive.repeats as u16, (ctl_adr as u16) << 8 | tno as u16, 0x0100 | (self.drive.fad >> 16) as u16, self.drive.fad as u16]
     }
 
     /// Puts the periodic report in CR1-CR4 and raises SCDQ (TB#8: the report the block
@@ -237,14 +256,37 @@ impl Cdb {
             cmd::PLAY => {
                 let start = (c1 as u32 & 0xFF) << 16 | c2 as u32;
                 let end = (c3 as u32 & 0xFF) << 16 | c4 as u32;
-                if start != 0xFF_FFFF && start & 0x80_0000 != 0 {
-                    self.drive.fad = start & 0x7F_FFFF;
+                let (fad, end_before) = (self.drive.fad, self.drive.end);
+                if start != 0xFF_FFFF {
+                    if start & 0x80_0000 != 0 {
+                        self.drive.fad = start & 0x7F_FFFF;
+                    } else if let Some(f) = self.track_position(start, false) {
+                        self.drive.fad = f;
+                    }
+                    self.drive.start = self.drive.fad;
                 }
-                if end != 0xFF_FFFF && end & 0x80_0000 != 0 {
-                    self.drive.end = self.drive.fad + (end & 0x7F_FFFF);
-                } else if end != 0xFF_FFFF || start & 0x80_0000 == 0 {
-                    // track/index positions: not observed yet
-                    self.notes.push(format!("cdb: play by track {c1:04X} {c2:04X} {c3:04X} {c4:04X}"));
+                if end != 0xFF_FFFF {
+                    if end & 0x80_0000 != 0 {
+                        self.drive.end = self.drive.fad + (end & 0x7F_FFFF);
+                    } else if let Some(f) = self.track_position(end, true) {
+                        self.drive.end = f;
+                    }
+                }
+                if start & 0x80_0000 == 0 || end & 0x80_0000 == 0 {
+                    self.notes.push(format!(
+                        "cdb: play by track {c1:04X} {c2:04X} {c3:04X} {c4:04X}: FAD {:X}-{:X}, mode {:02X}",
+                        self.drive.fad,
+                        self.drive.end,
+                        c3 >> 8
+                    ));
+                }
+                // the play mode (CR3 high): 7Fh keeps the maximum repeats (ST-38 3.5)
+                let mode = (c3 >> 8) as u8;
+                if mode != 0x7F {
+                    self.drive.repeat_max = mode & 0x0F;
+                }
+                if mode != 0x7F || (start != 0xFF_FFFF && self.drive.fad != fad) || self.drive.end != end_before {
+                    self.drive.repeats = 0;
                 }
                 self.drive.status = status::PLAY;
                 self.hirq &= !hirq::PEND;
@@ -397,9 +439,16 @@ impl Cdb {
     /// One sector from the disc into the selector the CD device feeds (ST-38 §5.3).
     fn read_sector(&mut self) {
         if self.drive.fad >= self.drive.end {
-            self.drive.status = status::PAUSE;
-            self.hirq |= hirq::PEND;
-            return;
+            // ST-38 4.2(4): repeat while under the maximum (0Fh: endless), else pause there
+            let d = &mut self.drive;
+            if d.repeat_max == 0x0F || d.repeats < d.repeat_max {
+                d.repeats = (d.repeats + 1).min(0x0F);
+                d.fad = d.start;
+            } else {
+                d.status = status::PAUSE;
+                self.hirq |= hirq::PEND;
+                return;
+            }
         }
         if self.buffered() >= BUFFER_SECTORS {
             // ST-38 4.2(5): a full buffer pauses the drive (it resumes when there is room)
@@ -475,13 +524,19 @@ mod saved {
             self.end.put(w);
             self.conn.put(w);
             self.double.put(w);
+            self.start.put(w);
+            self.repeat_max.put(w);
+            self.repeats.put(w);
         }
         fn get(&mut self, r: &mut Reader) -> Result<(), StateError> {
             self.status.get(r)?;
             self.fad.get(r)?;
             self.end.get(r)?;
             self.conn.get(r)?;
-            self.double.get(r)
+            self.double.get(r)?;
+            self.start.get(r)?;
+            self.repeat_max.get(r)?;
+            self.repeats.get(r)
         }
     }
 
