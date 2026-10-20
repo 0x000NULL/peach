@@ -398,6 +398,16 @@ impl Cdb {
                 self.cr[i] = u16::from_str_radix(w.trim(), 16).unwrap_or(0);
             }
         }
+        // EXPERIMENT (diagnostics only, off by default): PEACH_CDB_CMDLOG=1 logs every command
+        // but the status poll (00h) with its answer, where --trace-cdb's window would overflow
+        if code != cmd::STATUS && std::env::var_os("PEACH_CDB_CMDLOG").is_some() {
+            let [a1, a2, a3, a4] = self.cr;
+            self.notes.push(format!(
+                "cdb: cmd {c1:04X} {c2:04X} {c3:04X} {c4:04X} -> {a1:04X} {a2:04X} {a3:04X} {a4:04X} (conn {:02X}, buffered {})",
+                self.drive.conn,
+                self.buffered()
+            ));
+        }
         self.hirq |= hirq::CMOK | done;
         // the answer stays until the next refresh (TB#8)
         self.next_report = now + self.report_period();
@@ -456,6 +466,14 @@ impl Cdb {
             return;
         }
         let Some(disc) = self.disc.as_mut() else { return };
+        // CD-DA sectors play to the audio output and are not buffered (a model; the documents
+        // are silent). Observed at run time: a title starts its
+        // music with the CD device still connected to filter 0, and on leaving the title it
+        // drains partition 0 and runs what it holds; with the music's sectors there it ran them.
+        if disc.track_at(self.drive.fad).is_some_and(|t| t.kind == TrackKind::Audio) {
+            self.drive.fad += 1;
+            return;
+        }
         let mut raw = Box::new([0u8; SECTOR]);
         let _ = disc.read_raw(self.drive.fad, &mut raw);
         let sector = Sector { fad: self.drive.fad, raw };

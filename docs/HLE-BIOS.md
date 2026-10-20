@@ -161,3 +161,16 @@ default; `PEACH_BUP_DUMP=1` logs 32 bytes at R5-R7 per call):
   non-zero is tested.
 - So far a reading, not a fact: +14h reads the named file into R6 and non-zero means it is not
   there. Peach still returns 0 by default until a save is observed and the reading holds.
+
+**A save, observed** (2026-10-20, runtime trace; peach-test `--press` from the title: Start,
+Option Mode, Start to leave Options; with +14h answering 1). Leaving Options, GH calls:
+
+| Order | Entry | R4 | R5 | R6 | R7 | Seen at R5/R6 |
+|---|---|---|---|---|---|---|
+| 1 | +0Ch | 0 | 488h | 06001F90h (stack) | 0602BC3Ch | R5 is a number, not an address |
+| 2 | +28h | 06001F64h (stack) | 2 | FFFFFF94h | 0602BC3Ch | |
+| 3 | +10h | 0 | 06001F6Ch | 0601D7BCh | 0 | R5: a record, `GUARDIAN_HE` (12 bytes with its zero) at 0, `GUR_HER` at 0Ch, 488h at 1Ch. R6: +14h's buffer, now holding the options |
+
+So +10h takes the same name and the same buffer as +14h, with a size (488h) in its record: it
+reads as the write that +14h's read pairs with. Next: model the pair (a file kept by name in the
+backup window) and check that GH reads back what it wrote, before any default changes.
