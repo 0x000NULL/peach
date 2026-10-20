@@ -250,6 +250,9 @@ impl Cdb {
                     self.drive.conn = NONE;
                     self.info.clear();
                     self.data.clear();
+                    // the selectors were reset, as by 48h, which raises the same flag. Observed
+                    // at run time: after 0401h a title polls HIRQ for 40h
+                    done |= hirq::SELECTOR_DONE;
                 }
                 self.drive.double = sub & 0x10 == 0;
                 self.answer(st);
