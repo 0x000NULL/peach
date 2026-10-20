@@ -47,6 +47,17 @@ struct Args {
     /// Print VDP1's registers and VDP2's non-zero registers at the end.
     #[arg(long)]
     vdp: bool,
+    /// Hold pad 1's buttons: FRAME[+N]:BTN[+BTN...] (N frames, default 6), comma-separated;
+    /// buttons A B C X Y Z L R START UP DOWN LEFT RIGHT. Frames here and in --png-at and
+    /// --hash-every are the machine's own count, which a loaded state continues.
+    #[arg(long, value_delimiter = ',')]
+    press: Vec<String>,
+    /// Load a save state (peach-core's format) before running.
+    #[arg(long)]
+    load_state: Option<PathBuf>,
+    /// Write a save state at the end of the run.
+    #[arg(long)]
+    save_state: Option<PathBuf>,
     /// Also write the picture at these frames (comma-separated) as <PNG_AT_DIR>/f<frame>.png.
     #[arg(long, value_delimiter = ',', requires = "png_at_dir")]
     png_at: Vec<u32>,
@@ -94,11 +105,24 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         saturn.insn_limit = t[0].parse()?;
         saturn.insns = Some(Default::default());
     }
+    if let Some(p) = &args.load_state {
+        let data = std::fs::read(p)?;
+        saturn.load_state(&data).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+        println!("loaded state {} at frame {}", p.display(), saturn.frame());
+    }
+    let presses = args.press.iter().map(|p| parse_press(p)).collect::<anyhow::Result<Vec<_>>>()?;
     let mut pcm = Vec::new();
     let mut last: Option<(u64, u32)> = None;
-    for f in 1..=args.frames {
+    let end = saturn.frame() as u32 + args.frames;
+    for _ in 0..args.frames {
+        let next = saturn.frame() as u32 + 1;
+        if saturn.bus.smpc.pads[0].is_some() {
+            let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |a, p| a | p.2);
+            saturn.bus.smpc.pads[0] = Some(held);
+        }
         saturn.run_frame();
         pcm.extend(saturn.drain_audio());
+        let f = saturn.frame() as u32;
         if let (true, Some(dir)) = (args.png_at.contains(&f), &args.png_at_dir) {
             let pic = saturn.picture();
             let h = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
@@ -120,7 +144,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         }
     }
     if let Some((l, since)) = last {
-        println!("frames {since}-{}: {l:016x}", args.frames);
+        println!("frames {since}-{end}: {l:016x}");
+    }
+    if let Some(p) = &args.save_state {
+        std::fs::write(p, saturn.save_state())?;
+        println!("saved state {} at frame {}", p.display(), saturn.frame());
     }
     if let Some(p) = &args.wav {
         peach_test::write_wav(p, &pcm)?;
@@ -219,6 +247,36 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+/// One --press: FRAME[+N]:BTN[+BTN...] -> (first frame, frames held, pad bits).
+fn parse_press(s: &str) -> anyhow::Result<(u32, u32, u16)> {
+    use peach_core::smpc::pad;
+    let (when, buttons) = s.split_once(':').ok_or_else(|| anyhow::anyhow!("--press {s}: FRAME[+N]:BUTTONS"))?;
+    let (f, n) = match when.split_once('+') {
+        Some((f, n)) => (f.parse()?, n.parse()?),
+        None => (when.parse()?, 6),
+    };
+    let mut bits = 0;
+    for b in buttons.split('+') {
+        bits |= match b.to_ascii_uppercase().as_str() {
+            "A" => pad::A,
+            "B" => pad::B,
+            "C" => pad::C,
+            "X" => pad::X,
+            "Y" => pad::Y,
+            "Z" => pad::Z,
+            "L" => pad::L,
+            "R" => pad::R,
+            "START" => pad::START,
+            "UP" => pad::UP,
+            "DOWN" => pad::DOWN,
+            "LEFT" => pad::LEFT,
+            "RIGHT" => pad::RIGHT,
+            other => anyhow::bail!("--press {s}: no button {other}"),
+        };
+    }
+    Ok((f, n, bits))
+}
+
 /// The CD block trace as text: one line per access, a run of reads that return the same value
 /// from the same PC folded into its first line with a count; then a summary per address.
 fn write_cdb_trace(path: &std::path::Path, t: &peach_core::cdb::Trace) -> anyhow::Result<()> {
@@ -251,4 +309,18 @@ fn write_cdb_trace(path: &std::path::Path, t: &peach_core::cdb::Trace) -> anyhow
         println!("cdb {addr:08X}.{width} reads {r} writes {w}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_press;
+    use peach_core::smpc::pad;
+
+    #[test]
+    fn presses_parse() {
+        assert_eq!(parse_press("8700:START").unwrap(), (8700, 6, pad::START));
+        assert_eq!(parse_press("10+2:a+down").unwrap(), (10, 2, pad::A | pad::DOWN));
+        assert!(parse_press("10:Q").is_err());
+        assert!(parse_press("START").is_err());
+    }
 }
