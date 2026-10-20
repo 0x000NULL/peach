@@ -515,6 +515,16 @@ impl Saturn {
                         self.log.push(format!("cpu {c}:   EXPERIMENT: SR's mask left at {level:X}"));
                     }
                 }
+                // EXPERIMENT (diagnostics only, off by default): PEACH_SERVICE_IMS_<slot>=<mask>
+                // (hex) leaves the SCU's interrupt mask at that value as an unknown service
+                // returns, with SR's experiment above, to see what interrupt state a title expects
+                if let Ok(v) = std::env::var(format!("PEACH_SERVICE_IMS_{slot:08X}")) {
+                    if let Ok(mask) = u32::from_str_radix(&v, 16) {
+                        self.bus.scu.write(0xA0, mask);
+                        self.cpu[0].irl = self.bus.scu.irl;
+                        self.log.push(format!("cpu {c}:   EXPERIMENT: IMS left at {mask:X}"));
+                    }
+                }
                 // EXPERIMENT (diagnostics only, off by default):
                 // PEACH_SERVICE_FILL_<slot>=r<n>+<off>:<size>:<value>,... (hex; size 1, 2 or 4)
                 // writes into the buffer a register points at as an unknown service returns, to
