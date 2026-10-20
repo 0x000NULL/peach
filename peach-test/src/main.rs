@@ -71,8 +71,8 @@ struct Args {
     /// Print the picture's hash every N frames (a run of the same hash as one line).
     #[arg(long)]
     hash_every: Option<u32>,
-    /// Record both CPUs' data reads of START,LEN[,FRAME] (hex, addresses without partition
-    /// bits; from FRAME on, decimal) and print them at the end (at most 4000).
+    /// Record both CPUs' data reads and writes of START,LEN[,FRAME] (hex, addresses without partition
+    /// bits; from FRAME on, decimal) and print them at the end (at most 4000 writes, then 4000 reads).
     #[arg(long)]
     watch: Option<String>,
     /// Log every SCU DMA start (shown with --cpu).
@@ -262,8 +262,10 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     for (i, c) in saturn.cpu.iter().enumerate() {
         if let Some((_, _, log)) = &c.watch {
-            for w in log.iter().take(4000) {
-                println!("watch cpu {i}: {} pc {:08X} read{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
+            // writes first, so a polling loop's reads can't crowd them out
+            for w in log.iter().filter(|w| w.write).take(4000).chain(log.iter().filter(|w| !w.write).take(4000)) {
+                let rw = if w.write { "write" } else { "read" };
+                println!("watch cpu {i}: {} pc {:08X} {rw}{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
             }
         }
     }

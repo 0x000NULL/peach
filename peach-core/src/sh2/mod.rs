@@ -92,10 +92,11 @@ pub enum Step {
     Yield,
 }
 
-/// A data read in the watched range (diagnostics).
+/// A data access in the watched range (diagnostics).
 #[derive(Clone, Copy, Debug)]
 pub struct Watched {
     pub pc: u32,
+    pub write: bool,
     pub addr: u32,
     pub size: u8,
     pub value: u32,
@@ -103,7 +104,7 @@ pub struct Watched {
 }
 
 pub struct Sh2 {
-    /// Diagnostics, off when None: data reads of (start, length) (addresses without their
+    /// Diagnostics, off when None: data reads and writes of (start, length) (addresses without their
     /// partition bits) are recorded. Not saved in states.
     pub watch: Option<(u32, u32, Vec<Watched>)>,
     pub r: [u32; 16],
@@ -235,11 +236,15 @@ impl Sh2 {
         }
     }
 
-    /// Records a data read in the watched range (diagnostics; `watch`).
+    /// Records a data access in the watched range (diagnostics; `watch`).
     fn watched(&mut self, addr: u32, size: u8, v: u32) {
+        self.watched_access(addr, size, v, false);
+    }
+
+    fn watched_access(&mut self, addr: u32, size: u8, v: u32, write: bool) {
         if let Some((start, len, log)) = self.watch.as_mut() {
             if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
-                log.push(Watched { pc: self.pc, addr, size, value: v, cycles: self.cycles });
+                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles });
             }
         }
     }
@@ -391,6 +396,9 @@ impl Sh2 {
     /// Writes go to memory; a cached-area write that hits also updates the data array (p235).
     /// A cache-through write never touches the data array (p236).
     pub fn write8<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u8) {
+        if self.watch.is_some() {
+            self.watched_access(addr, 1, v as u32, true);
+        }
         match addr >> 29 {
             0 | 1 => {
                 if addr >> 29 == 0
@@ -410,6 +418,9 @@ impl Sh2 {
     }
 
     pub fn write16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u16) {
+        if self.watch.is_some() {
+            self.watched_access(addr, 2, v as u32, true);
+        }
         if self.misaligned(addr, 2) {
             return;
         }
@@ -439,6 +450,9 @@ impl Sh2 {
     }
 
     pub fn write32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32, v: u32) {
+        if self.watch.is_some() {
+            self.watched_access(addr, 4, v, true);
+        }
         if self.misaligned(addr, 4) {
             return;
         }

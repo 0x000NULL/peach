@@ -496,6 +496,15 @@ impl Saturn {
                         self.log.push(format!("cpu {c}:   r{i} @{a:08X}: {}", words.join(" ")));
                     }
                 }
+                // EXPERIMENT (diagnostics only, off by default): PEACH_SERVICE_SR_<slot>=<level>
+                // (hex) sets the caller's interrupt mask (SR I3-I0) as an unknown service returns,
+                // to see whether a title expects that service to leave it changed
+                if let Ok(v) = std::env::var(format!("PEACH_SERVICE_SR_{slot:08X}")) {
+                    if let Ok(level) = u32::from_str_radix(&v, 16) {
+                        self.cpu[c].sr = (self.cpu[c].sr & !0xF0) | ((level & 0xF) << 4);
+                        self.log.push(format!("cpu {c}:   EXPERIMENT: SR's mask left at {level:X}"));
+                    }
+                }
             }
         }
         self.cpu[c].r[0] = 0;
