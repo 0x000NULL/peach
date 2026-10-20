@@ -131,6 +131,8 @@ pub struct Saturn {
     int_handlers: [u32; 256],
     /// Log every BIOS service call, known ones too (diagnostics).
     pub log_services: bool,
+    /// Interrupt vectors (bit = vector - 40h) each CPU has taken with no handler, logged once.
+    ignored_seen: [u64; 2],
     /// The field VDP2 is drawing, a line at each visible line's H-blank-in, and the last field
     /// completed (shown from V-blank-in).
     drawing: Picture,
@@ -172,6 +174,7 @@ impl Saturn {
             insns: None,
             insn_limit: 0,
             log_services: false,
+            ignored_seen: [0; 2],
             int_handlers: [0; 256],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
@@ -298,7 +301,7 @@ impl Saturn {
         s.onchip.frt.tier = 0x81;
         s.sr = 0;
         // no entry set yet: idle until one is (bios::SLAVE_IDLE)
-        s.pc = if entry == bios::UNHANDLED_ENTRY || entry == 0 { bios::SLAVE_IDLE } else { entry };
+        s.pc = if bios::is_default_vector(entry) || entry == 0 { bios::SLAVE_IDLE } else { entry };
         self.log.push(format!("slave: boot, entry {entry:08X}"));
     }
 
@@ -324,6 +327,20 @@ impl Saturn {
                     slot, cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
                 ));
                 self.cpu[c].r[0] = 0;
+            }
+            bios::trap::IGNORED => {
+                let v = bios::ignored_vector(self.cpu[c].pc);
+                let bit = 1u64 << (v - bios::FIRST_INTERRUPT_VECTOR);
+                if self.ignored_seen[c] & bit == 0 {
+                    self.ignored_seen[c] |= bit;
+                    self.log.push(format!("cpu {c}: interrupt vector {v:02X}h has no handler: ignored (logged once)"));
+                }
+                // RTE: the stacked PC and SR
+                let cpu = &mut self.cpu[c];
+                let sp = cpu.r[15];
+                cpu.pc = cpu.read32(&mut self.bus, sp);
+                cpu.sr = cpu.read32(&mut self.bus, sp.wrapping_add(4)) & sh2::SR_MASK;
+                cpu.r[15] = sp.wrapping_add(8);
             }
             bios::trap::BUP => {
                 let offset = bup::entry_offset(self.cpu[c].pc);
@@ -411,14 +428,14 @@ impl Saturn {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
                 let i = bios::dispatch_index(r4);
                 self.int_handlers[i] = r5;
-                let entry = if r5 == 0 { bios::UNHANDLED_ENTRY } else { bios::DISPATCH_ROM + 2 * i as u32 };
+                let entry = if r5 == 0 { bios::default_vector(r4 & 0x7F) } else { bios::DISPATCH_ROM + 2 * i as u32 };
                 let a = (vbr + (r4 & 0x7F) * 4) as usize & 0xF_FFFF;
                 self.bus.wram_h[a..a + 4].copy_from_slice(&entry.to_be_bytes());
             }
             bios::service::CPU_VECTOR_SET => {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
                 let a = (vbr + (r4 & 0xFF) * 4) as usize & 0xF_FFFF;
-                let f = if r5 == 0 { bios::UNHANDLED_ENTRY } else { r5 };
+                let f = if r5 == 0 { bios::default_vector(r4 & 0xFF) } else { r5 };
                 self.bus.wram_h[a..a + 4].copy_from_slice(&f.to_be_bytes());
             }
             bios::service::SCU_MASK_SET | bios::service::SCU_MASK_CHANGE => {
@@ -517,7 +534,8 @@ impl Saturn {
             }
             Step::Hle(n) => {
                 self.hle(c, n);
-                if !matches!(n, bios::trap::BOOT | bios::trap::DISPATCH | bios::trap::DISPATCH_RETURN) && !self.halted[c] {
+                // these set the PC themselves (an entry, a call, an RTE); the rest return to PR
+                if !matches!(n, bios::trap::BOOT | bios::trap::DISPATCH | bios::trap::DISPATCH_RETURN | bios::trap::IGNORED) && !self.halted[c] {
                     self.cpu[c].hle_return();
                 }
             }

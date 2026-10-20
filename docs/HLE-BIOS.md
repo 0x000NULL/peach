@@ -60,10 +60,18 @@ SR = 0, and enters the slave's entry. It is entered directly rather than through
 The master's vector table runs to 060003FFh (256 vectors); the service page (06000200h on) is
 its upper half, so a slot may hold a vector a title sets as well as a service.
 
-## Unhandled exceptions (trap 02h)
+## Unhandled exceptions (trap 02h) and ignored interrupts (trap 08h)
 
-The CPU's stacked PC and SR are logged (`cpu N: unhandled exception, return PC ..., SR ...`) and
-the CPU parks. A title that reaches this is a bug in Peach, never a reason to load a dump.
+Vectors below 40h (the CPU's exceptions and TRAPA's) default to the unhandled trap: the CPU's
+stacked PC and SR are logged (`cpu N: unhandled exception, return PC ..., SR ...`) and the CPU
+parks. A title that reaches this is a bug in Peach, never a reason to load a dump.
+
+Interrupt vectors (40h-7Fh) default to an `F008` trap of their own (ROM 3A00h + 2 x (v - 40h)),
+which logs the vector once per CPU and returns with RTE; SYS_SETSINT or 06000310h with function
+0 puts that default back. A choice (no permitted document says what the boot ROM leaves in a
+vector nobody set): determined by runtime trace, 2026-10-20: a title
+unmasks SCU sources through 06000344h (AND FFFF8080h) with no handler set for H-blank-in (42h)
+or the sprite draw end (4Dh); parking there stopped it before its first picture.
 
 ## BIOS services
 

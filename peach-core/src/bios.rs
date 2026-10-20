@@ -24,11 +24,21 @@ pub mod trap {
     pub const ROM_ENTRY: u8 = 0x06;
     /// An entry of the backup library's function table (`bup`); which one is in the PC.
     pub const BUP: u8 = 0x07;
+    /// The default target of an interrupt vector (40h on): logged once, then RTE.
+    pub const IGNORED: u8 = 0x08;
 }
 
 /// ROM addresses of Peach's code.
 pub const BOOT_ENTRY: u32 = 0x0000_0400;
 pub const UNHANDLED_ENTRY: u32 = 0x0000_0500;
+/// The first interrupt vector: below it are the CPU's exceptions and TRAPA's vectors, which park
+/// on the unhandled trap; from it on, interrupts nobody set a handler for are ignored. A choice
+/// (the allowed documents are silent), determined by runtime trace,
+/// 2026-10-20: a title unmasks SCU sources through 06000344h (AND FFFF8080h) with no handler set for
+/// H-blank-in, and is interrupted at level 13 on the next instruction.
+pub const FIRST_INTERRUPT_VECTOR: u32 = 0x40;
+/// `IGNORED` traps, one per interrupt vector (`IGNORED_ROM + 2 * (v - 40h)`).
+pub const IGNORED_ROM: u32 = 0x0000_3A00;
 /// The service trampolines: slot `n` of the service page points at `SERVICE_ROM + 2n`.
 pub const SERVICE_ROM: u32 = 0x0000_1000;
 /// The dispatcher's entries, one per interrupt number SYS_SETSINT takes (the master's 0-7Fh,
@@ -160,17 +170,38 @@ pub fn image() -> Box<[u8]> {
         put32(&mut rom, crate::bup::TABLE_ROM + 4 * n, crate::bup::TRAPS + 2 * n);
         put16(&mut rom, crate::bup::TRAPS + 2 * n, 0xF000 | trap::BUP as u16);
     }
+    for v in FIRST_INTERRUPT_VECTOR..128 {
+        put32(&mut rom, v * 4, default_vector(v));
+        put16(&mut rom, default_vector(v), 0xF000 | trap::IGNORED as u16);
+    }
     // the "Sega Saturn" string a ROM identifies itself with is not reproduced; ours says PEACH
     rom[0x800..0x810].copy_from_slice(b"PEACH HLE BIOS  ");
     rom
 }
 
-/// Fills a CPU's vector table in work RAM with the unhandled trap (so an exception nobody set
-/// up is logged instead of jumping to 0).
+/// What vector `v` holds when nobody set it: the unhandled trap for an exception, the ignored
+/// interrupt's trap for an interrupt ([`FIRST_INTERRUPT_VECTOR`]).
+pub fn default_vector(v: u32) -> u32 {
+    // past the 128-entry table (the service page's slots, e.g. 94h): the unhandled trap
+    if !(FIRST_INTERRUPT_VECTOR..128).contains(&v) { UNHANDLED_ENTRY } else { IGNORED_ROM + 2 * (v - FIRST_INTERRUPT_VECTOR) }
+}
+
+/// Whether a vector's entry is one of Peach's defaults (nobody set it).
+pub fn is_default_vector(entry: u32) -> bool {
+    entry == UNHANDLED_ENTRY || (IGNORED_ROM..IGNORED_ROM + 2 * (128 - FIRST_INTERRUPT_VECTOR)).contains(&entry)
+}
+
+/// The interrupt vector an `IGNORED` trap at `pc` stands for.
+pub fn ignored_vector(pc: u32) -> u32 {
+    FIRST_INTERRUPT_VECTOR + (pc - IGNORED_ROM) / 2
+}
+
+/// Fills a CPU's vector table in work RAM with the defaults (so an exception nobody set up is
+/// logged instead of jumping to 0, and an interrupt nobody set up is ignored).
 pub fn fill_vectors(bus: &mut Bus, vbr: u32) {
     for v in 0..128u32 {
         let a = (vbr + v * 4) as usize & 0xF_FFFF;
-        bus.wram_h[a..a + 4].copy_from_slice(&UNHANDLED_ENTRY.to_be_bytes());
+        bus.wram_h[a..a + 4].copy_from_slice(&default_vector(v).to_be_bytes());
     }
 }
 
@@ -211,4 +242,25 @@ pub fn rom_entry_trap(slot: u32) -> u32 {
 
 pub fn rom_entry_slot(trap: u32) -> u32 {
     ROM_ENTRY_FIRST + (trap - ROM_ENTRY_TRAPS) * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exceptions_park_and_interrupts_are_ignored_by_default() {
+        let rom = image();
+        let long = |a: u32| u32::from_be_bytes(rom[a as usize..a as usize + 4].try_into().unwrap());
+        let op = |a: u32| u16::from_be_bytes([rom[a as usize], rom[a as usize + 1]]);
+        // an address error (vector 9) and a TRAPA vector park; an SCU interrupt (42h) returns
+        assert_eq!(long(9 * 4), UNHANDLED_ENTRY);
+        assert_eq!(long(0x20 * 4), UNHANDLED_ENTRY);
+        assert_eq!(op(long(0x42 * 4)), 0xF000 | trap::IGNORED as u16);
+        assert_eq!(ignored_vector(default_vector(0x42)), 0x42);
+        assert!(is_default_vector(default_vector(0x7F)) && is_default_vector(UNHANDLED_ENTRY));
+        assert_eq!(default_vector(0x94), UNHANDLED_ENTRY, "past the table: a service-page slot");
+        // the traps stay clear of the backup library's area
+        assert!(IGNORED_ROM >= crate::bup::TRAPS + 2 * crate::bup::ENTRIES);
+    }
 }
