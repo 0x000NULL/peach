@@ -914,4 +914,92 @@ mod tests {
         l.run();
         assert_eq!(l.count(RED), 9);
     }
+
+    /// docs/VDP1.md's rule, written from that text alone (not from the renderer): the pixels a
+    /// quadrangle covers, before clipping.
+    fn written_rule(q: [Pt; 4]) -> std::collections::HashSet<Pt> {
+        // `p + (q - p)·k/m`, each coordinate rounded half up, as an exact rational
+        fn point(p: Pt, q: Pt, k: i64, m: i64) -> Pt {
+            if m == 0 {
+                return p;
+            }
+            let round = |a: i32, b: i32| {
+                // (a·m + (b - a)·k) / m + 1/2, floored
+                let num = 2 * (a as i64 * m + (b - a) as i64 * k) + m;
+                num.div_euclid(2 * m) as i32
+            };
+            (round(p.0, q.0), round(p.1, q.1))
+        }
+        let steps = |p: Pt, q: Pt| ((q.0 - p.0).abs().max((q.1 - p.1).abs())) as i64;
+        let [a, b, c, d] = q;
+        let n = steps(a, d).max(steps(b, c)) + 1;
+        let mut cover = std::collections::HashSet::new();
+        for i in 0..n {
+            let (l, r) = (point(a, d, i, n - 1), point(b, c, i, n - 1));
+            let m = steps(l, r);
+            let mut last: Option<Pt> = None;
+            for k in 0..=m {
+                let p = point(l, r, k, m);
+                if let Some(o) = last
+                    && o.0 != p.0
+                    && o.1 != p.1
+                {
+                    cover.insert((p.0, o.1));
+                }
+                cover.insert(p);
+                last = Some(p);
+            }
+        }
+        cover
+    }
+
+    #[test]
+    fn distorted_sprites_cover_by_the_written_rule() {
+        // hand-picked: convex, concave, a bow-tie, a triangle, a line, a point, steep and shallow
+        // slivers, off the framebuffer's edges, and a large one
+        let mut shapes: Vec<[Pt; 4]> = vec![
+            [(10, 10), (60, 14), (55, 70), (8, 50)],
+            [(100, 10), (160, 40), (120, 30), (100, 80)],
+            [(20, 100), (80, 160), (80, 100), (20, 160)],
+            [(150, 100), (200, 100), (175, 150), (175, 150)],
+            [(30, 200), (30, 200), (90, 230), (90, 230)],
+            [(250, 20), (250, 20), (250, 20), (250, 20)],
+            [(300, 10), (302, 10), (330, 120), (328, 120)],
+            [(300, 150), (420, 152), (420, 153), (300, 151)],
+            [(-20, -15), (25, -5), (30, 20), (-10, 25)],
+            [(490, 230), (530, 240), (520, 270), (480, 262)],
+            [(40, 20), (470, 60), (430, 240), (20, 200)],
+        ];
+        // and pseudo-random quadrangles (a fixed LCG, so the test is the same every run)
+        let mut s: u32 = 0x5EAC_4001;
+        let mut next = |r: i32| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (s >> 16) as i32 % r
+        };
+        for _ in 0..300 {
+            let (ox, oy) = (next(400) - 20, next(200) - 20);
+            let mut q = [(0, 0); 4];
+            for v in &mut q {
+                *v = (ox + next(120) - 20, oy + next(90) - 20);
+            }
+            shapes.push(q);
+        }
+        for q in shapes {
+            let mut l = List::new();
+            for i in 0..64 {
+                l.put16(0x1000 + 2 * i, 0x8001);
+            }
+            // an opaque 8x8 RGB character, end codes off: every covered pixel is written
+            l.cmd(cmd::DISTORTED, RGB | NT, 0, 0x1000 / 8, (1 << 8) | 8, q, 0);
+            l.run();
+            let want: std::collections::HashSet<Pt> =
+                written_rule(q).into_iter().filter(|&(x, y)| (0..FB_W as i32).contains(&x) && (0..256).contains(&y)).collect();
+            for y in 0..256 {
+                for x in 0..FB_W {
+                    let drawn = l.px(x, y) != 0;
+                    assert_eq!(drawn, want.contains(&(x as i32, y as i32)), "{q:?}: pixel {x},{y}");
+                }
+            }
+        }
+    }
 }
