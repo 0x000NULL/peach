@@ -92,7 +92,20 @@ pub enum Step {
     Yield,
 }
 
+/// A data read in the watched range (diagnostics).
+#[derive(Clone, Copy, Debug)]
+pub struct Watched {
+    pub pc: u32,
+    pub addr: u32,
+    pub size: u8,
+    pub value: u32,
+    pub cycles: u64,
+}
+
 pub struct Sh2 {
+    /// Diagnostics, off when None: data reads of (start, length) (addresses without their
+    /// partition bits) are recorded. Not saved in states.
+    pub watch: Option<(u32, u32, Vec<Watched>)>,
     pub r: [u32; 16],
     pub sr: u32,
     pub gbr: u32,
@@ -145,6 +158,7 @@ impl Sh2 {
             id,
             irl: (0, 0),
             irl_taken: false,
+            watch: None,
             nmi: false,
             sleeping: false,
             int_block: false,
@@ -221,7 +235,40 @@ impl Sh2 {
         }
     }
 
+    /// Records a data read in the watched range (diagnostics; `watch`).
+    fn watched(&mut self, addr: u32, size: u8, v: u32) {
+        if let Some((start, len, log)) = self.watch.as_mut() {
+            if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
+                log.push(Watched { pc: self.pc, addr, size, value: v, cycles: self.cycles });
+            }
+        }
+    }
+
     pub fn read8<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u8 {
+        let v = self.read8_raw(bus, addr);
+        if self.watch.is_some() {
+            self.watched(addr, 1, v as u32);
+        }
+        v
+    }
+
+    pub fn read16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
+        let v = self.read16_raw(bus, addr);
+        if self.watch.is_some() {
+            self.watched(addr, 2, v as u32);
+        }
+        v
+    }
+
+    pub fn read32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
+        let v = self.read32_raw(bus, addr);
+        if self.watch.is_some() {
+            self.watched(addr, 4, v);
+        }
+        v
+    }
+
+    fn read8_raw<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u8 {
         match addr >> 29 {
             0 if self.cache.enabled() => match self.cached_line(bus, addr, false) {
                 Some(l) => self.cache.data[l + (addr & 15) as usize],
@@ -234,7 +281,7 @@ impl Sh2 {
         }
     }
 
-    pub fn read16<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
+    fn read16_raw<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
         if self.misaligned(addr, 2) {
             return 0;
         }
@@ -256,7 +303,7 @@ impl Sh2 {
         }
     }
 
-    pub fn read32<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
+    fn read32_raw<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
         if self.misaligned(addr, 4) {
             return 0;
         }

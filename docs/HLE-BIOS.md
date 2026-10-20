@@ -197,6 +197,17 @@ reads as the write that +14h's read pairs with.
   that is observed or ruled on.
 - +1Ch takes a name as GH's does: R5 = `XMEN_VS_SF`, R6 = 1.
 
+**+0Ch, second title** (2026-10-20, runtime trace;
+`peach-test --watch` on its buffer, a global at 0604B048h):
+- Calls for devices 0, 1 and 2 (R4), with R5 = 0 or 4FCh; +1Ch per device with a name and
+  R6 = 0.
+- The only read of the buffer is its long at +14h (0604B05Ch), the same field XvSF tests.
+- With 0 there it tries devices 0, 1 and 2 in turn, then draws "Not enough memory. additional
+  21 blocks of free memory is required to save a game ... press the Start Button". With 1 or
+  100h it stays on device 0 and goes on (fewer BUP calls, no warning).
+- So two titles agree: +14h is the device's free space, and zero means "not enough". Neither
+  compares it with its need here (1 passes PDS's 21 blocks, Fh passes XvSF's 16).
+
 **The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
 its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1
 for a file that isn't there (a model: GH tests only zero). The files live in the backup

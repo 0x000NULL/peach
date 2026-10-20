@@ -71,6 +71,10 @@ struct Args {
     /// Print the picture's hash every N frames (a run of the same hash as one line).
     #[arg(long)]
     hash_every: Option<u32>,
+    /// Record both CPUs' data reads of START,LEN[,FRAME] (hex, addresses without partition
+    /// bits; from FRAME on, decimal) and print them at the end (at most 4000).
+    #[arg(long)]
+    watch: Option<String>,
     /// Log every SCU DMA start (shown with --cpu).
     #[arg(long)]
     trace_dma: bool,
@@ -102,6 +106,15 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         saturn.bus.cdb_trace = Some(Box::new(peach_core::cdb::Trace { smpc: args.trace_smpc, ..Default::default() }));
     }
     saturn.log_services = args.trace_services;
+    let watch = match &args.watch {
+        Some(w) => {
+            let p: Vec<&str> = w.split(',').collect();
+            anyhow::ensure!(p.len() >= 2, "--watch START,LEN[,FRAME]");
+            let from: u32 = p.get(2).map(|f| f.parse()).transpose()?.unwrap_or(0);
+            Some((u32::from_str_radix(p[0], 16)? & 0x07FF_FFFF, u32::from_str_radix(p[1], 16)?, from))
+        }
+        None => None,
+    };
     if args.trace_dma {
         saturn.bus.dma_log = Some(Vec::new());
     }
@@ -125,6 +138,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     let end = saturn.frame() as u32 + args.frames;
     for _ in 0..args.frames {
         let next = saturn.frame() as u32 + 1;
+        if let Some((s, l, _)) = watch.filter(|w| w.2 <= next) {
+            for c in saturn.cpu.iter_mut().filter(|c| c.watch.is_none()) {
+                c.watch = Some((s, l, Vec::new()));
+            }
+        }
         if saturn.bus.smpc.pads[0].is_some() {
             let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |a, p| a | p.2);
             saturn.bus.smpc.pads[0] = Some(held);
@@ -241,6 +259,13 @@ fn run(args: &Args) -> anyhow::Result<bool> {
             .map(|(a, w)| format!("{a:03X}:{w:04X}"))
             .collect();
         println!("vdp2: {}", words.join(" "));
+    }
+    for (i, c) in saturn.cpu.iter().enumerate() {
+        if let Some((_, _, log)) = &c.watch {
+            for w in log.iter().take(4000) {
+                println!("watch cpu {i}: {} pc {:08X} read{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
+            }
+        }
     }
     if args.tty {
         match saturn.tty() {
