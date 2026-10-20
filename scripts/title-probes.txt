@@ -21,6 +21,6 @@ vf2    | Virtua Fighter 2 (USA) (RE)/Virtua Fighter 2 (USA) (RE).cue | 3600 | ex
 xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 3600 | exit=0 unhandled=0 screens>=2
 daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=3
 # daytona-press: Start at its save-memory warning (frame 600 on), so the probe covers its title
-# path (the Ranking screen); its screens floor comes from a baseline dispatch
-daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 | | 700+20:START
+# path (the Ranking screen); floor from the baseline dispatch 39498243780 at 46a1ea2
+daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=77 | | 700+20:START
 pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0 unhandled=0 screens>=4
