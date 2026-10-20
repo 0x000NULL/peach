@@ -417,12 +417,22 @@ impl Saturn {
         }
     }
 
-    /// The backup library's file entries as observed (`bup::READ`, `bup::WRITE`; R4 = 0, the
-    /// only device seen), against the files kept in the backup window's data bytes. Memory goes
-    /// through CPU `c`, as the library's own code would. Other entries answer 0.
+    /// The backup library's entries as observed (`bup::READ`, `bup::WRITE`, `bup::SPACE`; R4 =
+    /// 0, the internal RAM), against the files kept in the backup window's data bytes. Memory
+    /// goes through CPU `c`, as the library's own code would. Other entries answer 0.
     fn bup_file(&mut self, c: usize, offset: u32) -> u32 {
         let [r4, r5, r6] = [4, 5, 6].map(|i| self.cpu[c].r[i]);
-        if r4 != 0 || (offset != bup::READ && offset != bup::WRITE) {
+        if r4 != 0 {
+            return 0;
+        }
+        if offset == bup::SPACE {
+            let data: Vec<u8> = self.bus.backup.iter().skip(1).step_by(2).copied().collect();
+            let free = bup::free_bytes(&data) as u32;
+            self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BYTES_AT, free);
+            self.log.push(format!("cpu {c}:   BUP space: {free:X}h bytes free"));
+            return 0;
+        }
+        if offset != bup::READ && offset != bup::WRITE {
             return 0;
         }
         let name: Vec<u8> = (0..bup::NAME_LEN as u32).map(|i| self.cpu[c].read8(&mut self.bus, r5 + i)).collect();

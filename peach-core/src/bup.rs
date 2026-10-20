@@ -34,6 +34,18 @@ pub const WRITE: u32 = 0x10;
 /// at boot, with the name +10h writes and the buffer it writes from; it treats a zero
 /// result with the buffer untouched as a damaged file and goes on after a non-zero one.
 pub const READ: u32 = 0x14;
+/// +0Ch reports a device's space into a record: R4 = the device (0, 1, 2 seen), R5 = a size,
+/// R6 = the record (HLE-BIOS.md). Peach answers device 0 (the internal RAM, its store) only,
+/// and fills only [`FREE_BYTES_AT`]: the record's long at 14h, which three titles
+/// test only against zero, is not understood and
+/// is deliberately left as the caller had it.
+pub const SPACE: u32 = 0x0C;
+/// Where +0Ch leaves the device's free space in bytes. Observed at run time
+/// trace, 2026-10-20: it adds 32 to its file's size (Technical Bulletin #9's "+ 32") and
+/// compares the long here with that, unsigned, needing at least as much (byte-exact: 9BEh warns,
+/// 9BFh passes for its 99Fh bytes).
+pub const FREE_BYTES_AT: u32 = 0x0C;
+
 /// The size's offset in +10h's record (observed: 488h there, the options' length).
 pub const SIZE_AT: u32 = 0x1C;
 /// The longest name, with its terminating zero (observed: `GUARDIAN_HE` and its zero fill the
@@ -78,6 +90,13 @@ pub fn name_key(name: &[u8]) -> [u8; NAME_LEN] {
         *d = s;
     }
     k
+}
+
+/// Free bytes in the backup RAM's data under Peach's layout (all but the header in a RAM with no
+/// files yet).
+pub fn free_bytes(data: &[u8]) -> usize {
+    let used = HEADER + entries(data).iter().map(|e| ENTRY + e.2).sum::<usize>();
+    data.len().saturating_sub(used)
 }
 
 /// The file `name` in the backup RAM's data, if it is there.
@@ -137,6 +156,8 @@ mod tests {
         assert_eq!(read_file(&data, &name_key(b"OTHER")).map(|f| f.len()), Some(100));
         assert!(!write_file(&mut data, &name_key(b"BIG"), &vec![0; 0x8000]), "too big for the RAM");
         assert_eq!(read_file(&data, &gh).as_deref(), Some(&[4u8, 5][..]), "unchanged after a refusal");
+        assert_eq!(free_bytes(&data), 0x8000 - 16 - (16 + 2) - (16 + 100));
+        assert_eq!(free_bytes(&vec![0; 0x8000]), 0x7FF0);
     }
 
     #[test]

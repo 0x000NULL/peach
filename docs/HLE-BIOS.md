@@ -205,8 +205,33 @@ reads as the write that +14h's read pairs with.
 - With 0 there it tries devices 0, 1 and 2 in turn, then draws "Not enough memory. additional
   21 blocks of free memory is required to save a game ... press the Start Button". With 1 or
   100h it stays on device 0 and goes on (fewer BUP calls, no warning).
-- So two titles agree: +14h is the device's free space, and zero means "not enough". Neither
-  compares it with its need here (1 passes PDS's 21 blocks, Fh passes XvSF's 16).
+- So two titles agree that zero at +14h means "not enough". Neither compares it with its need
+  here (1 passes PDS's 21 blocks, Fh passes XvSF's 16), so what it holds is not understood
+  (see "as built" below: it is left unset).
+
+**+0Ch, first title** (2026-10-20, runtime trace; it calls the table only
+when the start call's device halfword is non-zero, so learned with `PEACH_SERVICE_FILL_06000358`):
+it adds 32 to its file's size (99Fh, so 9BFh) and compares the long at R6 + 0Ch with that,
+unsigned, needing at least as much. Byte-exact: 9BEh gives its warning,
+9BFh lets it write its file. So R6 + 0Ch is the device's free space in bytes, and the "+ 32" is
+Technical Bulletin #9's (a file's size in blocks is (bytes + 32) / 64, rounded up).
+
+**+0Ch, as built** (`bup.rs`, 2026-10-20): for device 0 (the internal RAM) Peach
+writes the store's free bytes under its own layout at R6 + 0Ch (7FF0h in an empty store) and
+answers 0. Devices 1 and 2 answer 0 and nothing is written. The record's fields, set or not:
+
+| Field | Set | Why | Read by |
+|---|---|---|---|
+| R6 + 0Ch, long | free bytes | understood: Daytona's compare with size + 32 | Daytona USA |
+| R6 + 14h, long | **left as it was** | only ever tested against zero; a meaning (free blocks?) is not observed | XvSF, PDS, pdz2 |
+| R6 + 1Ch, halfword | not ours | Daytona's own device index, written by Daytona | Daytona USA |
+
+Measured before landing: with only R6 + 0Ch set, every title probe is unchanged (pdz2 19, pds1
+4, xvsf 4, daytona 3 screens; GH 219, frame 9000 still 3758ef1979fd3e3d).
+
+**The start call (06000358h)'s halfwords at R6 + 4n** (device n): **left as they were** (0).
+Guardian Heroes (n = 0, 1) and Daytona USA (n = 0-2) test them only against zero, as "device
+present" flags; non-zero makes Daytona use that device. The value's meaning is not observed.
 
 **The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
 its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1
