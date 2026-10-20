@@ -30,7 +30,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | Panzer Dragoon II Zwei (USA) | MK-81022 | JTU | 1 + 3 | VDP1 3D over a rotation floor | header reads (M0) |
 | Virtua Fighter 2 (USA) (RE) | MK-81014 | U | 1 + 33 | both SH-2s, 704-wide hi-res | header reads (M0). 2026-10-20: runs its IP and main program, starts the slave (0605AC3Ch), takes H-blank-in and sprite-end interrupts it set no handler for (ignored, HLE-BIOS.md), sets filter ranges (40h) and reads its files through the CD block; still on a blank picture at frame 3600: after an 8-sector read at FAD 9D5h it disconnects the drive and polls 51h, the master waiting on its FRT input capture and the slave on an empty queue |
 | X-Men vs. Street Fighter (Japan) (3M) | T-1226G | J | 1 + 40 | the 4 MB RAM cart | header reads (M0). 2026-10-20: after the CD block's soft reset raises ESEL it runs on, starts the backup library and draws its save-memory warning (no room for new records, 16 blocks needed; BUP +0Ch, its capacity query, not answered yet) |
-| Daytona USA (USA) | MK-81200 | BKUT | 1 + 21 | CD-DA music, 3D pad | header reads (M0) |
+| Daytona USA (USA) | MK-81200 | BKUT | 1 + 21 | CD-DA music, 3D pad | header reads (M0). 2026-10-20: reaches its save-memory warning (39 blocks of free space needed; the backup start call's per-device entries at R6 read 0), and with Start pressed its title: the Ranking screen, PRESS START BUTTON |
 | Panzer Dragoon Saga (USA) (Disc 1) | MK-81307 | U | 1 + 2 | RPG, FMV, disc 1 of 4 | header reads (M0) |
 
 ## First-read fallback
