@@ -45,15 +45,19 @@ wait_room() {
   until [ "$(mem_gb)" -ge 8 ] && [ "$(free_kb "${PROBE_TMP:-/tmp}")" -ge "$need_kb" ]; do sleep 30; done
 }
 
-# One probe: name|disc|frames|checks|env. Writes <out>/<name>.log and <out>/<name>.verdict.
+# One probe: name|disc|frames|checks|env|input. Writes <out>/<name>.log and <out>/<name>.verdict.
 probe() {
-  local name=$1 disc=$2 frames=$3 checks=$4 vars=$5 tmp lock="" log=$out/$name.log
-  local dir=${disc%%/*} v
+  local name=$1 disc=$2 frames=$3 checks=$4 vars=$5 input=$6 tmp lock="" log=$out/$name.log
+  local dir=${disc%%/*} v presses=()
   red() { echo "$1" >>"$log"; echo red >>"$log"; echo red >"$out/$name.verdict"; }
   : >"$log"
   [ -e "$PEACH_ROMS/$disc" ] || { red "missing disc: $disc"; return; }
   for v in $vars; do
     [[ $v =~ ^[A-Z][A-Z0-9_]*=[^[:space:]]*$ ]] || { red "bad env field: $v"; return; }
+  done
+  for v in $input; do
+    [[ $v =~ ^[0-9]+(\+[0-9]+)?:[A-Za-z]+(\+[A-Za-z]+)*$ ]] || { red "bad input field: $v"; return; }
+    presses+=(--press "$v")
   done
   wait_room "$dir"
   if [ -n "${HEAVY_LOCK_OWNER:-}" ]; then
@@ -77,10 +81,10 @@ probe() {
     return
   fi
   # shellcheck disable=SC2086 # the env field is KEY=VAL words, checked above
-  env $vars "$bin" "$tmp/$disc" --frames "$frames" --hash-every 30 --cpu >"$tmp/run.txt" 2>&1
+  env $vars "$bin" "$tmp/$disc" --frames "$frames" --hash-every 30 --cpu "${presses[@]}" >"$tmp/run.txt" 2>&1
   local code=$?
   {
-    echo "probe $name: $disc, $frames frames${vars:+, env $vars}, exit $code"
+    echo "probe $name: $disc, $frames frames${vars:+, env $vars}${input:+, input $input}, exit $code"
     grep -m1 '^frame ' "$tmp/run.txt"
     echo "unhandled $(grep -c 'unhandled exception' "$tmp/run.txt")"
     echo "screens $(grep '^frames ' "$tmp/run.txt" | awk '{print $3}' | sort -u | wc -l)"
@@ -119,14 +123,14 @@ probe() {
 }
 
 running=0
-while IFS='|' read -r name disc frames checks vars; do
+while IFS='|' read -r name disc frames checks vars input; do
   trim() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<<"$1"; }
-  name=$(trim "$name"); disc=$(trim "$disc"); frames=$(trim "$frames"); checks=$(trim "$checks"); vars=$(trim "${vars:-}")
+  name=$(trim "$name"); disc=$(trim "$disc"); frames=$(trim "$frames"); checks=$(trim "$checks"); vars=$(trim "${vars:-}"); input=$(trim "${input:-}")
   case $name in ''|'#'*) continue ;; esac
   if [ $# -gt 0 ]; then
     case " $* " in *" $name "*) ;; *) continue ;; esac
   fi
-  probe "$name" "$disc" "$frames" "$checks" "$vars" &
+  probe "$name" "$disc" "$frames" "$checks" "$vars" "$input" &
   running=$((running + 1))
   if [ $running -ge "$jobs" ]; then wait -n; running=$((running - 1)); fi
 done <"$table"

@@ -505,6 +505,37 @@ impl Saturn {
                         self.log.push(format!("cpu {c}:   EXPERIMENT: SR's mask left at {level:X}"));
                     }
                 }
+                // EXPERIMENT (diagnostics only, off by default):
+                // PEACH_SERVICE_FILL_<slot>=r<n>+<off>:<size>:<value>,... (hex; size 1, 2 or 4)
+                // writes into the buffer a register points at as an unknown service returns, to
+                // vary what it leaves there and watch what the caller does (learning a service)
+                if let Ok(spec) = std::env::var(format!("PEACH_SERVICE_FILL_{slot:08X}")) {
+                    for item in spec.split(',') {
+                        let f: Vec<&str> = item.split(':').collect();
+                        let Some((reg, off)) = f.first().and_then(|r| r.strip_prefix('r')).and_then(|r| r.split_once('+')) else {
+                            continue;
+                        };
+                        let (Ok(reg), Ok(off), Some(Ok(size)), Some(Ok(v))) = (
+                            reg.parse::<usize>(),
+                            u32::from_str_radix(off, 16),
+                            f.get(1).map(|s| s.parse::<u32>()),
+                            f.get(2).map(|s| u32::from_str_radix(s, 16)),
+                        ) else {
+                            continue;
+                        };
+                        if reg > 15 {
+                            continue;
+                        }
+                        let a = self.cpu[c].r[reg].wrapping_add(off);
+                        match size {
+                            1 => self.cpu[c].write8(&mut self.bus, a, v as u8),
+                            2 => self.cpu[c].write16(&mut self.bus, a, v as u16),
+                            4 => self.cpu[c].write32(&mut self.bus, a, v),
+                            _ => continue,
+                        }
+                        self.log.push(format!("cpu {c}:   EXPERIMENT: wrote {v:X} ({size} bytes) at {a:08X}"));
+                    }
+                }
             }
         }
         self.cpu[c].r[0] = 0;

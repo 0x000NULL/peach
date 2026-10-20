@@ -1,6 +1,8 @@
 # The nightly's title probes (scripts/title-probes.sh): the six exit titles. One per line:
-#   name | disc, relative to PEACH_ROMS (its whole folder is copied) | frames | checks | env
+#   name | disc, relative to PEACH_ROMS (its whole folder is copied) | frames | checks | env | input
 # env (optional): KEY=VAL words passed to that probe's peach-test only (an experiment hook).
+# input (optional, a sixth field): FRAME[+N]:BUTTON[+BUTTON] words, each passed as a --press
+# (the machine's frame count; N frames held, 6 by default), for a title that waits on the pad.
 # Checks are floors on what a run measured: exit=0, unhandled=0 (no CPU parked on an exception
 # nobody set up), screens>=N (distinct pictures, sampled every 30 frames); defaulttraps (interrupts
 # taken with no handler, both CPUs) is measured and logged, with no floor yet. The floors are to be
@@ -18,4 +20,7 @@ pdz2   | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | 
 vf2    | Virtua Fighter 2 (USA) (RE)/Virtua Fighter 2 (USA) (RE).cue | 3600 | exit=0 unhandled=0 screens>=1
 xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 3600 | exit=0 unhandled=0 screens>=2
 daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=3
+# daytona-press: Start at its save-memory warning (frame 600 on), so the probe covers its title
+# path (the Ranking screen); its screens floor comes from a baseline dispatch
+daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 | | 700+20:START
 pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0 unhandled=0 screens>=4
