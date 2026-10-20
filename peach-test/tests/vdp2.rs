@@ -301,8 +301,8 @@ fn double_density_interlace() {
 }
 
 /// vdp2ilace's woven frame (any frame from the second double-density field on), pinned after
-/// the contact-sheet review.
-const ILACE_GOLDEN: Option<&str> = None;
+/// the contact-sheet review (approved 2026-10-20).
+const ILACE_GOLDEN: Option<&str> = Some("87f6718cd3fc5059");
 
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
 /// field, including mid-field changes and the sprite layer.

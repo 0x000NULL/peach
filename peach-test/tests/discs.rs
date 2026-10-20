@@ -76,3 +76,30 @@ fn guardian_heroes_title() {
     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
     assert_eq!(format!("{hash:016x}"), "3758ef1979fd3e3d", "GH's title changed: new contact sheet");
 }
+
+/// Radiant Silvergun (Japan) reaches its title with Start held at frames 700-719 and 1000-1019
+/// (past the Treasure and ESP logos), and frame 2400 shows the title: 704 x 448 in
+/// double-density interlace, the frame the last two fields woven (the ship art panel on the
+/// left over all 448 lines, the logo, PRESS START BUTTON). The golden was pinned after the
+/// contact-sheet review (2026-10-20). A title run: slow in debug.
+#[test]
+fn radiant_silvergun_title() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Radiant Silvergun (Japan)";
+    let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
+    for _ in 0..2400 {
+        let next = s.frame() as u32 + 1;
+        if s.bus.smpc.pads[0].is_some() {
+            let start = (700..720).contains(&next) || (1000..1020).contains(&next);
+            s.bus.smpc.pads[0] = Some(if start { peach_core::smpc::pad::START } else { 0 });
+        }
+        s.run_frame();
+    }
+    let pic = s.picture();
+    assert_eq!((pic.width, pic.height), (704, 448), "the woven double-density frame");
+    let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+    assert_eq!(format!("{hash:016x}"), "a66673a14b42097c", "RS's title changed: new contact sheet");
+}
