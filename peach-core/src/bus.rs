@@ -56,6 +56,9 @@ pub struct Bus {
     /// it raw instead of through the backup library fixes its layout (HLE-BIOS.md "Backup RAM").
     /// Not saved.
     pub backup_accesses: [u64; 2],
+    /// FRT input captures signalled to each CPU (SINIT to the master, MINIT to the slave), for
+    /// diagnostics.
+    pub init_writes: [u64; 2],
 }
 
 fn mem(n: usize) -> Box<[u8]> {
@@ -83,6 +86,7 @@ impl Default for Bus {
             sync_request: false,
             unmapped: 0,
             backup_accesses: [0; 2],
+            init_writes: [0; 2],
         }
     }
 }
@@ -187,6 +191,7 @@ impl Bus {
     }
 
     fn init_write(&mut self, cpu: usize, now: u64) {
+        self.init_writes[cpu] += 1;
         self.captures.push(Capture { cpu, time: now });
         self.sync_request = true;
     }
