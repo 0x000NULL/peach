@@ -423,7 +423,7 @@ impl Cdb {
         if code != cmd::STATUS && std::env::var_os("PEACH_CDB_CMDLOG").is_some() {
             let [a1, a2, a3, a4] = self.cr;
             self.notes.push(format!(
-                "cdb: cmd {c1:04X} {c2:04X} {c3:04X} {c4:04X} -> {a1:04X} {a2:04X} {a3:04X} {a4:04X} (conn {:02X}, buffered {})",
+                "cdb: cmd {c1:04X} {c2:04X} {c3:04X} {c4:04X} -> {a1:04X} {a2:04X} {a3:04X} {a4:04X} (conn {:02X}, buffered {}) at {now}",
                 self.drive.conn,
                 self.buffered()
             ));
