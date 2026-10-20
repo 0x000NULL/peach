@@ -47,6 +47,12 @@ struct Args {
     /// Print VDP1's registers and VDP2's non-zero registers at the end.
     #[arg(long)]
     vdp: bool,
+    /// Also write the picture at these frames (comma-separated) as <PNG_AT_DIR>/f<frame>.png.
+    #[arg(long, value_delimiter = ',', requires = "png_at_dir")]
+    png_at: Vec<u32>,
+    /// The directory for --png-at's pictures.
+    #[arg(long)]
+    png_at_dir: Option<PathBuf>,
     /// Print the picture's hash every N frames (a run of the same hash as one line).
     #[arg(long)]
     hash_every: Option<u32>,
@@ -93,6 +99,12 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     for f in 1..=args.frames {
         saturn.run_frame();
         pcm.extend(saturn.drain_audio());
+        if let (true, Some(dir)) = (args.png_at.contains(&f), &args.png_at_dir) {
+            let pic = saturn.picture();
+            let h = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+            peach_test::write_png(&dir.join(format!("f{f}.png")), pic.width, pic.height, &pic.rgba)?;
+            println!("png frame {f} xxh3 {h:016x}");
+        }
         if let Some(n) = args.hash_every.filter(|&n| n > 0 && f % n == 0) {
             let pic = saturn.picture();
             let h = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
