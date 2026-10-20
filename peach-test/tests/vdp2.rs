@@ -259,11 +259,56 @@ fn quarter_reduction_and_mosaic() {
     golden(&p, "vdp2zoom", "d5278ebe716bb932");
 }
 
+/// Double-density interlace: `vdp2ilace`'s woven 320 x 448 frame, every dot as its setup says
+/// (see the program's header comment): the back screen's 448-line table, NBG0's cells over all
+/// 448 lines, and W0's vertical range in field lines. The frame is the last two fields woven,
+/// so once both fields have been drawn it is the same whichever field ends the frame.
+#[test]
+fn double_density_interlace() {
+    let disc = peach_test::own_roms().join("vdp2ilace.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..60 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    s.run_frame();
+    s.run_frame();
+    let p = s.picture();
+    assert_eq!((p.width, p.height), (320, 448));
+    let red = c(31, 0, 0);
+    for line in 0..448usize {
+        let back = if line & 1 == 1 { c((line >> 4) as u8, 0, 8) } else { c(0, (line >> 4) as u8, 8) };
+        for x in 0..320usize {
+            let (cx, cy) = (x / 8, line / 8);
+            let cell = cx == 0 || cx == 39 || cy == 0 || cy == 55 || cx == cy * 39 / 55;
+            let window = (160..=319).contains(&x) && (50..=99).contains(&(line >> 1));
+            let want = if cell && !window { red } else { back };
+            assert_eq!(px(&p, x, line), want, "dot ({x}, {line})");
+        }
+    }
+    // the next field (the other parity) ends a frame woven from the same two pictures
+    s.run_frame();
+    assert!(s.picture() == p, "the woven frame depends on the field that ends it");
+    let hash = peach_test::frame_hash(p.width, p.height, &p.rgba);
+    eprintln!("vdp2ilace: xxh3 {hash:016x}");
+    if let Some(want) = ILACE_GOLDEN {
+        assert_eq!(format!("{hash:016x}"), want, "vdp2ilace's picture changed: new contact sheet");
+    }
+}
+
+/// vdp2ilace's woven frame (any frame from the second double-density field on), pinned after
+/// the contact-sheet review.
+const ILACE_GOLDEN: Option<&str> = None;
+
 /// The render worker gives the same pictures as drawing on the emulation thread, field after
 /// field, including mid-field changes and the sprite layer.
 #[test]
 fn the_worker_draws_what_the_emulation_thread_draws() {
-    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx", "rotatetest", "vdp2zoom"] {
+    for name in ["rastertest", "spritetest", "vdp2test", "vdp1test", "vdp2fx", "rotatetest", "vdp2zoom", "vdp2ilace"] {
         let disc = peach_test::own_roms().join(format!("{name}.cue"));
         let mut threaded = peach_test::open(&disc).unwrap();
         let mut here = peach_test::open(&disc).unwrap();

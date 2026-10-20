@@ -12,7 +12,7 @@
 use std::collections::VecDeque;
 
 /// Bumped whenever any section's layout changes.
-pub const VERSION: u32 = 6; // 2: the CART section; 3: SYS_SETSINT's handlers (MISC); 4: CDB; 5: the drive's repeats; 6: CDB's unread answer
+pub const VERSION: u32 = 7; // 2: the CART section; 3: SYS_SETSINT's handlers (MISC); 4: CDB; 5: the drive's repeats; 6: CDB's unread answer; 7: VDP2's field parity
 pub const MAGIC: &[u8; 8] = b"PEACHSAT";
 /// IP.BIN's product number (10), version (6) and device (8) fields, then an FNV-1a 64 of its
 /// title (8; our own test discs share a product number).

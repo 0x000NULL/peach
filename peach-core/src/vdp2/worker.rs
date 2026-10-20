@@ -26,8 +26,9 @@ enum Msg {
         eight_bit: bool,
         rotated: bool,
     },
-    /// Send the field back.
-    EndField,
+    /// Send the field back; with `weave` (double-density interlace) keep drawing the next
+    /// field over it.
+    EndField(bool),
     /// Send a copy of the field drawn so far, and keep drawing it (a save state).
     Peek,
     /// Start over from this state (a loaded save state): the mirror, the sprite layer and the
@@ -63,9 +64,14 @@ impl Worker {
                             let layer = SpriteLayer { fb: &sprite, width: sprite_width, eight_bit, rotated };
                             render_line(&mirror, &layer, line, &mut field.rgba[line as usize * row..(line as usize + 1) * row]);
                         }
-                        Msg::EndField => {
-                            let next = Picture::black(field.width, field.height);
-                            if done.send(std::mem::replace(&mut field, next)).is_err() {
+                        Msg::EndField(weave) => {
+                            let shown = if weave {
+                                field.clone()
+                            } else {
+                                let next = Picture::black(field.width, field.height);
+                                std::mem::replace(&mut field, next)
+                            };
+                            if done.send(shown).is_err() {
                                 return;
                             }
                         }
@@ -115,9 +121,10 @@ impl Worker {
         self.send(Msg::Reset(Box::new((mirror, sprite.into(), field))));
     }
 
-    /// Waits for the field's lines and returns the picture.
-    pub fn end_field(&self) -> Picture {
-        self.send(Msg::EndField);
+    /// Waits for the field's lines and returns the picture (woven over the last field's with
+    /// `weave`).
+    pub fn end_field(&self, weave: bool) -> Picture {
+        self.send(Msg::EndField(weave));
         self.rx.recv().expect("the VDP2 worker stopped")
     }
 }

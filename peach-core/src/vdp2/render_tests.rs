@@ -1392,3 +1392,38 @@ fn fb_rotation_fields() {
     // (3.5 + 2 * 3, -1.25 - 2) floored
     assert_eq!(r.at(2), (9, -4));
 }
+
+#[test]
+fn double_density_interlace_counts_picture_and_field_lines() {
+    let mut v = vdp();
+    nbg0_coordinate_bitmap(&mut v);
+    // double-density interlace, 320 x 224 a field: a 448-line picture (p.17), the 256-line
+    // bitmap repeated down it (p.143)
+    v.write(reg::TVMD, 0x80C0);
+    let p = draw(&v);
+    assert_eq!((p.width, p.height), (320, 448));
+    for (x, y) in [(0, 0), (7, 1), (9, 255), (9, 256), (319, 447)] {
+        assert_eq!(px(&p, x, y), at(x as i64, y as i64), "({x}, {y})");
+    }
+    // a screen in mosaic shows as in single-density interlace (p.117): its lines are the
+    // field's, the same picture in both fields
+    v.write(reg::MZCTL, 0x2301);
+    let p = draw(&v);
+    for (x, y) in [(0, 0), (5, 1), (7, 11), (9, 13), (319, 447)] {
+        let f = y / 2;
+        assert_eq!(px(&p, x, y), at((x - x % 4) as i64, (f - f % 3) as i64), "mosaic ({x}, {y})");
+    }
+    v.write(reg::MZCTL, 0);
+    // W0's vertical coordinates are field lines in bits 8-1 (Table 8.2): field lines 10-20 are
+    // picture lines 20-41; NBG0 transparent inside
+    v.write(reg::WPSX0, 0);
+    v.write(reg::WPSX0 + 2, 10 << 1 | 1);
+    v.write(reg::WPSX0 + 4, 319 * 2);
+    v.write(reg::WPSX0 + 6, 20 << 1);
+    v.write(reg::WCTLA, 0x0002);
+    let p = draw(&v);
+    for y in [19, 20, 41, 42] {
+        let inside = (20..=41).contains(&y);
+        assert_eq!(px(&p, 50, y), if inside { wide(0, 0, 31) } else { at(50, y as i64) }, "window line {y}");
+    }
+}

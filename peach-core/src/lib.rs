@@ -744,11 +744,16 @@ impl Saturn {
                 self.bus.vdp2.field_start = t;
             }
             if self.line == 0 {
+                self.bus.vdp2.new_field();
                 self.start_field_picture();
             }
             if self.line == self.bus.vdp2.vres() {
+                // in double-density interlace the picture is woven: the next field draws its
+                // lines over this one's, so the shown frame is the last two fields
+                let weave = self.drawing.height > self.bus.vdp2.vres();
                 match &self.worker {
-                    Some(w) => self.shown = w.end_field(),
+                    Some(w) => self.shown = w.end_field(weave),
+                    None if weave => self.shown = self.drawing.clone(),
                     None => {
                         // the next field starts black, as the worker's does (save states
                         // carry the field drawn so far)
@@ -1080,10 +1085,10 @@ impl Saturn {
     }
 
     /// A field picture at the display's current size (the size is taken at line 0; a mode
-    /// change within a field shows from the next).
+    /// change within a field shows from the next), twice the lines in double-density interlace.
     fn start_field_picture(&mut self) {
         let (w, _) = self.bus.vdp2.hres();
-        let h = self.bus.vdp2.vres();
+        let h = self.bus.vdp2.picture_height();
         if (self.drawing.width, self.drawing.height) != (w as u32, h) {
             self.drawing = Picture::black(w as u32, h);
         }
@@ -1092,7 +1097,13 @@ impl Saturn {
     /// Renders the current line (if visible) from VDP2's registers and memories as they are now,
     /// with the displayed VDP1 framebuffer as the sprite layer.
     fn draw_line(&mut self) {
-        let line = self.line;
+        if self.line >= self.bus.vdp2.vres() {
+            return;
+        }
+        // the picture's line: the field's, or every other one in double-density interlace.
+        // Choice: the odd field scans the picture's even lines (0, 2, 4: the tables' "1st,
+        // 3rd" lines, ST-058 §7-8) and the even field its odd ones
+        let line = if self.drawing.height > self.bus.vdp2.vres() { 2 * self.line + !self.bus.vdp2.odd as u32 } else { self.line };
         if line >= self.drawing.height {
             return;
         }

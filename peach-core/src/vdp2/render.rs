@@ -36,9 +36,18 @@
 //! sprite framebuffer's rotated read with rotation parameter A (p.159; VDP1 User's Manual
 //! Table 4.2, pp.15, 37).
 //!
-//! Not yet (later milestones): RPRCTL's once-only parameter reads, external input, interlace
-//! (window vertical coordinates are lines), VRAM cycle-pattern and rotation bank
-//! restrictions (every screen reads VRAM freely here), the 8 Mbit VRAM.
+//! Double-density interlace (§2.2 p14, p17): `line` is the picture's line (0-447), which the
+//! screens, the line scroll, line window, line color and back screen tables all count in
+//! (pp.138, 172, 175, 184: "line data of odd and even fields are stored together"); the
+//! window registers' vertical coordinates count field lines (Table 8.2, p183), and so does the
+//! sprite layer (Choice: VDP1's framebuffer is one field's lines, whether VDP1 draws in double
+//! interlace or not; untested); a screen in mosaic shows as in single-density (pp.117, 119:
+//! its vertical coordinate is the field's line). Single-density interlace draws as
+//! non-interlace.
+//!
+//! Not yet (later milestones): RPRCTL's once-only parameter reads, external input, VRAM
+//! cycle-pattern and rotation bank restrictions (every screen reads VRAM freely here), the
+//! 8 Mbit VRAM.
 //!
 //! Choices where the manual is ambiguous are marked "Choice" and listed in CLEAN-ROOM.
 
@@ -465,7 +474,8 @@ impl Screen {
         // the vertical coordinate: increment * line counter + scroll (p.126)
         let mut counter = line;
         if ctl & 0xE != 0 {
-            // Choice: the interval is in the lines drawn (1, 2, 4, 8): interlace is not drawn
+            // Choice: the interval is in the picture's lines (1, 2, 4, 8; the same in
+            // double-density interlace, p.138)
             let shift = ctl >> 4 & 3;
             let block = line >> shift;
             let entry = 4 * (ctl >> 1 & 7).count_ones();
@@ -1181,20 +1191,26 @@ fn window_h(r: u16, hreso: u16, end: bool) -> i32 {
 
 /// Window 0 and 1 on `line`: the rectangle, or with the line window enable the line window
 /// table's horizontal span inside the rectangle's vertical range (pp.182-189).
-fn window_spans(v: &Vdp2, line: u32, hreso: u16) -> [Span; 2] {
+fn window_spans(v: &Vdp2, line: u32, hreso: u16, double: bool) -> [Span; 2] {
     let mut spans = [Span::EMPTY; 2];
     for (w, span) in spans.iter_mut().enumerate() {
         let r = |i: usize| v.reg16(reg::WPSX0 + 8 * w + 2 * i);
-        // Choice: vertical coordinates are lines (non-interlace), 9 bits
-        let (sy, ey) = ((r(1) & 0x1FF) as u32, (r(3) & 0x1FF) as u32);
+        // vertical coordinates: 9 bits of lines, or in double-density interlace the field's
+        // line in bits 8-1 (Table 8.2, p183)
+        let (sy, ey, y) = if double {
+            ((r(1) >> 1 & 0xFF) as u32, (r(3) >> 1 & 0xFF) as u32, line >> 1)
+        } else {
+            ((r(1) & 0x1FF) as u32, (r(3) & 0x1FF) as u32, line)
+        };
         // a start past the end puts the whole line outside (p.185)
-        if line < sy || line > ey {
+        if y < sy || y > ey {
             continue;
         }
         let lwtau = v.reg16(reg::LWTA0U + 4 * w);
         let (sx, ex) = if lwtau & 0x8000 != 0 {
-            // the table's lead address (p.187); Choice: indexed by the display line, each
-            // entry in the same units as the rectangle registers
+            // the table's lead address (p.187); Choice: indexed by the picture's line (both
+            // fields' lines in double-density interlace, p.185), each entry in the same units
+            // as the rectangle registers
             let lead = (((lwtau & 7) as u32) << 16 | (v.reg16(reg::LWTA0U + 4 * w + 2) & 0xFFFE) as u32) << 1;
             (read16(v, lead + line * 4), read16(v, lead + line * 4 + 2))
         } else {
@@ -1278,7 +1294,7 @@ fn color_offset(v: &Vdp2, layer: Layer, rgb: [u8; 3]) -> [u8; 3] {
 /// The picture of one field at the current register state.
 pub fn render(v: &Vdp2, sprite: &SpriteLayer) -> Picture {
     let (width, _) = v.hres();
-    let height = v.vres();
+    let height = v.picture_height();
     let mut pic = Picture::black(width as u32, height);
     let row = width as usize * 4;
     for line in 0..height {
@@ -1303,8 +1319,16 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         return;
     }
     let cram = Cram { cram: &v.cram, mode: v.reg16(reg::RAMCTL) >> 12 & 3 };
-    let bgon = v.reg16(reg::BGON);
-    let rot = sprite.rotated.then(|| FbRotation::read(v, line));
+    // EXPERIMENT (diagnostics only, off by default): PEACH_VDP2_ONLY=<hex mask> keeps only the
+    // screens whose BGON enable bits (NBG0-NBG3, RBG0-RBG1 in bits 0-5) are in the mask, to see
+    // which screen draws what
+    static ONLY: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    let only = *ONLY.get_or_init(|| std::env::var("PEACH_VDP2_ONLY").ok().and_then(|m| u16::from_str_radix(&m, 16).ok()));
+    let bgon = v.reg16(reg::BGON) & only.map_or(0xFFFF, |m| m | 0xFFC0);
+    // double-density interlace: the field's line, for what counts in field lines
+    let double = v.double_density();
+    let field_line = if double { line >> 1 } else { line };
+    let rot = sprite.rotated.then(|| FbRotation::read(v, field_line));
     let rot = rot.as_ref();
     // mosaic (§4.11 pp.117-119): sizes of 1-16 dots; vertical for NBG0-NBG3 only (the rotation
     // screens take the horizontal size, p.119)
@@ -1350,8 +1374,10 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         for n in 0..4 {
             if bgon >> n & 1 != 0 && shown(n) {
                 let s = if mosaic(n) {
-                    // the area's top line's scroll; no vertical cell scroll (p.119)
-                    let mut s = Screen::read(v, n, line - line % mosaic_v);
+                    // the area's top line's scroll; no vertical cell scroll (p.119); in
+                    // double-density interlace, as single-density (p.117): field lines
+                    let l = field_line;
+                    let mut s = Screen::read(v, n, l - l % mosaic_v);
                     s.mosaic = mosaic_h;
                     s.vcs = None;
                     s
@@ -1370,7 +1396,7 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     let sdctl = v.reg16(reg::SDCTL);
     let lnclen = v.reg16(reg::LNCLEN);
     let ccrlb = v.reg16(reg::CCRLB);
-    let spans = window_spans(v, line, hreso);
+    let spans = window_spans(v, line, hreso, double);
     let wctl: [u8; 8] = std::array::from_fn(|i| (v.reg16(reg::WCTLA + 2 * (i >> 1)) >> (8 * (i & 1))) as u8);
     let back = Dot { rgb: back_color(v, line), prio: 0, cc: true, ratio: (ccrlb >> 8 & 0x1F) as u8, rgb_format: true };
     let lc_addr = line_color(v, line);
@@ -1393,9 +1419,9 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
         Some(g) => {
             let own: Vec<Option<[u8; 3]>> = (0..width)
                 .map(|x| match g {
-                    Layer::Sprite => sprite_dot(v, sprite, &cram, rot, x, line as usize).0.map(|(d, _)| d.rgb),
+                    Layer::Sprite => sprite_dot(v, sprite, &cram, rot, x, field_line as usize).0.map(|(d, _)| d.rgb),
                     _ => screens.iter().find(|s| s.layer() == g).and_then(|s| {
-                        let sprite_window = sprite_dot(v, sprite, &cram, rot, x, line as usize).1;
+                        let sprite_window = sprite_dot(v, sprite, &cram, rot, x, field_line as usize).1;
                         let rotation_window = window_active(wctl[WIN_ROTATION], &spans, x as i32, sprite_window);
                         s.sample(v, &cram, x as u32, rotation_window).0.map(|d| d.rgb)
                     }),
@@ -1413,7 +1439,7 @@ pub fn render_line(v: &Vdp2, sprite: &SpriteLayer, line: u32, out: &mut [u8]) {
     };
     let extended = ccctl & 0x400 != 0 && normal && ccctl & 0x8000 == 0;
     for x in 0..width {
-        let (sp, sprite_window) = sprite_dot(v, sprite, &cram, rot, x, line as usize);
+        let (sp, sprite_window) = sprite_dot(v, sprite, &cram, rot, x, field_line as usize);
         let xi = x as i32;
         // the layers present here, in equal-priority order; a screen's transparency window
         // makes it transparent in the window's active area (§8.5 p.192); Choice: the sprite's

@@ -40,6 +40,9 @@ pub struct Vdp2 {
     pub line_cycles: u64,
     /// The H and V counters latched by the last read of EXTEN (EXLTEN = 0, p19).
     latch: (u16, u16),
+    /// The field being scanned is odd (TVSTAT ODD, p23): always without interlace, alternating
+    /// field by field in either interlace mode (`new_field`).
+    pub odd: bool,
     /// Every write to VRAM, CRAM and the registers since the render worker was last sent them,
     /// when a worker draws the lines (`worker`); None when lines are drawn here.
     pub log: Option<Vec<Write>>,
@@ -71,6 +74,7 @@ impl Default for Vdp2 {
             field_start: 0,
             line_cycles: LINE_CYCLES_320,
             latch: (0, 0),
+            odd: true,
             log: None,
         }
     }
@@ -100,6 +104,23 @@ impl Vdp2 {
             0 => 224,
             _ => 240,
         }
+    }
+
+    /// Double-density interlace (TVMD LSMD 11b, p17): the odd and even fields show different
+    /// lines of a picture twice `vres` lines high (§2.2 p14).
+    pub fn double_density(&self) -> bool {
+        self.reg16(reg::TVMD) >> 6 & 3 == 3
+    }
+
+    /// The picture's height: `vres`, or twice it in double-density interlace.
+    pub fn picture_height(&self) -> u32 {
+        if self.double_density() { 2 * self.vres() } else { self.vres() }
+    }
+
+    /// A field begins: ODD alternates in either interlace mode and is 1 without (p23).
+    /// Choice: every field is 263 lines, interlaced or not.
+    pub fn new_field(&mut self) {
+        self.odd = if self.reg16(reg::TVMD) & 0x80 != 0 { !self.odd } else { true };
     }
 
     pub fn lines(&self) -> u32 {
@@ -136,8 +157,8 @@ impl Vdp2 {
                 let (line, x) = self.position(now);
                 let vblank = line >= self.vres() && line + 1 < self.lines();
                 let hblank = x >= self.hblank_at();
-                // ODD is always 1 without interlace (p23); NTSC
-                (vblank as u16) << 3 | (hblank as u16) << 2 | 1 << 1
+                // ODD (p23); NTSC
+                (vblank as u16) << 3 | (hblank as u16) << 2 | (self.odd as u16) << 1
             }
             reg::HCNT => self.latch.0,
             reg::VCNT => self.latch.1,
@@ -146,13 +167,15 @@ impl Vdp2 {
     }
 
     /// HCNT/VCNT as Tables 2.3/2.4 lay them out: normal modes count dots in H8-H0 with HCT0
-    /// invalid (0 here), hi-res uses all ten bits; V8-V0 above an invalid VCT0 without interlace.
+    /// invalid (0 here), hi-res uses all ten bits; V8-V0 above VCT0, which in double-density
+    /// interlace is the field (0 odd, 1 even, Table 2.4) and otherwise invalid (0 here).
     fn counters(&self, now: u64) -> (u16, u16) {
         let (line, x) = self.position(now);
         let (_, clocks) = self.hres();
         let dot = (x / clocks) as u16;
         let h = if clocks == 4 { dot << 1 } else { dot };
-        ((h & 0x3FF), ((line as u16) << 1) & 0x3FF)
+        let even = self.double_density() && !self.odd;
+        ((h & 0x3FF), ((line as u16) << 1 | even as u16) & 0x3FF)
     }
 
     pub fn write(&mut self, off: usize, v: u16) {
@@ -205,7 +228,7 @@ impl Vdp2 {
 }
 
 // the write log is the render worker's, rebuilt on load (Saturn::load_state)
-crate::fields!(Vdp2 { vram, cram, regs, field_start, line_cycles, latch });
+crate::fields!(Vdp2 { vram, cram, regs, field_start, line_cycles, latch, odd });
 
 #[cfg(test)]
 mod tests {
@@ -225,5 +248,30 @@ mod tests {
             m.apply(w);
         }
         assert_eq!(m.cram, v.cram);
+    }
+
+    #[test]
+    fn odd_alternates_in_interlace_and_vct0_is_the_field_in_double_density() {
+        let mut v = Vdp2::default();
+        let odd = |v: &mut Vdp2| v.read(reg::TVSTAT, 0) & 2 != 0;
+        v.new_field();
+        assert!(odd(&mut v), "always 1 without interlace (p23)");
+        v.write(reg::TVMD, 0x8080);
+        v.new_field();
+        let a = odd(&mut v);
+        v.new_field();
+        assert_ne!(a, odd(&mut v), "single-density interlace alternates");
+        v.write(reg::TVMD, 0x80C0);
+        for _ in 0..2 {
+            v.new_field();
+            v.read(reg::EXTEN, 0);
+            let field = v.read(reg::VCNT, 0) & 1;
+            assert_eq!(field, !odd(&mut v) as u16, "VCT0: 0 odd, 1 even (Table 2.4)");
+        }
+        v.write(reg::TVMD, 0x8000);
+        v.new_field();
+        assert!(odd(&mut v));
+        v.read(reg::EXTEN, 0);
+        assert_eq!(v.read(reg::VCNT, 0) & 1, 0, "VCT0 invalid (0) without interlace");
     }
 }

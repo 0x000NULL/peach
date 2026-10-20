@@ -82,6 +82,10 @@ struct Args {
     /// never committed or copied off the machine that ran it).
     #[arg(long)]
     dump_vdp1: Option<PathBuf>,
+    /// Write VDP2's VRAM (512 KB) and then its color RAM (4 KB), raw, to this file at the end
+    /// (diagnostics; a title's data: never committed or copied off the machine that ran it).
+    #[arg(long)]
+    dump_vdp2: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -224,6 +228,10 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     if let Some(p) = &args.dump_vdp1 {
         std::fs::write(p, &saturn.bus.vdp1.vram)?;
+    }
+    if let Some(p) = &args.dump_vdp2 {
+        let v2 = &saturn.bus.vdp2;
+        std::fs::write(p, [&v2.vram[..], &v2.cram[..]].concat())?;
     }
     if args.vdp {
         let v1 = &saturn.bus.vdp1;
