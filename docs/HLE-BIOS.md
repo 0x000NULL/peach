@@ -172,5 +172,19 @@ Option Mode, Start to leave Options; with +14h answering 1). Leaving Options, GH
 | 3 | +10h | 0 | 06001F6Ch | 0601D7BCh | 0 | R5: a record, `GUARDIAN_HE` (12 bytes with its zero) at 0, `GUR_HER` at 0Ch, 488h at 1Ch. R6: +14h's buffer, now holding the options |
 
 So +10h takes the same name and the same buffer as +14h, with a size (488h) in its record: it
-reads as the write that +14h's read pairs with. Next: model the pair (a file kept by name in the
-backup window) and check that GH reads back what it wrote, before any default changes.
+reads as the write that +14h's read pairs with.
+
+**The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
+its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1
+for a file that isn't there (a model: GH tests only zero). The files live in the backup
+window's data bytes in Peach's own layout (`bup::MAGIC`), so the frontend's `internal.bup`
+carries them. The other entries still log and answer 0.
+
+**Verified at run time, no experiment hooks** (2026-10-20):
+1. A blank RAM: +14h answers 1, there is no error screen, and the title shows at frame 8745
+   (3758ef1979fd3e3d, the reviewed contact sheet's picture).
+2. From the title: Option Mode, DIP Switch, LEVEL NORMAL to HARD, then out of DIP Switch and
+   Options. GH calls +0Ch, +28h, then +10h, writing `GUARDIAN_HE` (488h bytes; its byte 8 is
+   now 02, 01 before).
+3. A new boot with that RAM: +14h answers 0 with the file, there is no error screen, the title
+   is the same picture, and DIP Switch shows LEVEL HARD.

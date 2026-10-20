@@ -60,3 +60,19 @@ fn exit_titles_match_the_manifest() {
         assert_eq!(n, t.tracks + 1, "{}: one cue and a bin a track", t.dir);
     }
 }
+
+/// Guardian Heroes (USA) reaches its title screen as shipped (a blank backup RAM: BUP's read
+/// finds no file), and frame 8745 shows the title with PRESS START BUTTON. The golden was
+/// pinned after the contact-sheet review (2026-10-20). A title run: slow in debug.
+#[test]
+fn guardian_heroes_title() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Guardian Heroes (USA)";
+    let s = peach_test::run(&roms.join(dir).join(format!("{dir}.cue")), 8745).unwrap();
+    let pic = s.picture();
+    let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+    assert_eq!(format!("{hash:016x}"), "3758ef1979fd3e3d", "GH's title changed: new contact sheet");
+}

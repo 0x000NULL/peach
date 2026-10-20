@@ -342,10 +342,11 @@ impl Saturn {
                         self.log.push(format!("cpu {c}:   r{i} @{a:08X}: {}", words.join(" ")));
                     }
                 }
+                let result = self.bup_file(c, offset);
                 self.cpu[c].r[0] = std::env::var(format!("PEACH_BUP_RET_{offset:02X}"))
                     .ok()
                     .and_then(|v| u32::from_str_radix(&v, 16).ok())
-                    .unwrap_or(0);
+                    .unwrap_or(result);
             }
             _ => {
                 let sp = self.cpu[c].r[15];
@@ -357,6 +358,45 @@ impl Saturn {
                 self.insn_limit = 0;
             }
         }
+    }
+
+    /// The backup library's file entries as observed (`bup::READ`, `bup::WRITE`; R4 = 0, the
+    /// only device seen), against the files kept in the backup window's data bytes. Memory goes
+    /// through CPU `c`, as the library's own code would. Other entries answer 0.
+    fn bup_file(&mut self, c: usize, offset: u32) -> u32 {
+        let [r4, r5, r6] = [4, 5, 6].map(|i| self.cpu[c].r[i]);
+        if r4 != 0 || (offset != bup::READ && offset != bup::WRITE) {
+            return 0;
+        }
+        let name: Vec<u8> = (0..bup::NAME_LEN as u32).map(|i| self.cpu[c].read8(&mut self.bus, r5 + i)).collect();
+        let key = bup::name_key(&name);
+        let mut data: Vec<u8> = self.bus.backup.iter().skip(1).step_by(2).copied().collect();
+        let result = if offset == bup::READ {
+            match bup::read_file(&data, &key) {
+                Some(file) => {
+                    for (i, b) in file.iter().enumerate() {
+                        self.cpu[c].write8(&mut self.bus, r6 + i as u32, *b);
+                    }
+                    0
+                }
+                None => bup::NOT_FOUND,
+            }
+        } else {
+            let size = (self.cpu[c].read32(&mut self.bus, r5 + bup::SIZE_AT) as usize).min(data.len());
+            let file: Vec<u8> = (0..size as u32).map(|i| self.cpu[c].read8(&mut self.bus, r6 + i)).collect();
+            if bup::write_file(&mut data, &key, &file) {
+                for (w, d) in self.bus.backup.iter_mut().skip(1).step_by(2).zip(&data) {
+                    *w = *d;
+                }
+                0
+            } else {
+                bup::NO_ROOM
+            }
+        };
+        let shown = String::from_utf8_lossy(&key).trim_end_matches('\0').to_string();
+        let op = if offset == bup::READ { "read" } else { "write" };
+        self.log.push(format!("cpu {c}:   BUP file {shown:?}: {op}, result {result}"));
+        result
     }
 
     /// A BIOS service call (`bios::service`), with the arguments in R4-R7 and the result in R0.

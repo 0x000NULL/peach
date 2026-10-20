@@ -52,6 +52,10 @@ struct Args {
     /// --hash-every are the machine's own count, which a loaded state continues.
     #[arg(long, value_delimiter = ',')]
     press: Vec<String>,
+    /// The backup RAM's data (32 KB, the window's odd bytes, as the frontend's internal.bup):
+    /// loaded before the run when the file exists, written after it.
+    #[arg(long)]
+    bup: Option<PathBuf>,
     /// Load a save state (peach-core's format) before running.
     #[arg(long)]
     load_state: Option<PathBuf>,
@@ -110,6 +114,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         saturn.load_state(&data).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
         println!("loaded state {} at frame {}", p.display(), saturn.frame());
     }
+    if let Some(data) = args.bup.as_ref().filter(|p| p.exists()).map(std::fs::read).transpose()? {
+        for (w, d) in saturn.bus.backup.iter_mut().skip(1).step_by(2).zip(&data) {
+            *w = *d;
+        }
+    }
     let presses = args.press.iter().map(|p| parse_press(p)).collect::<anyhow::Result<Vec<_>>>()?;
     let mut pcm = Vec::new();
     let mut last: Option<(u64, u32)> = None;
@@ -145,6 +154,10 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     if let Some((l, since)) = last {
         println!("frames {since}-{end}: {l:016x}");
+    }
+    if let Some(p) = &args.bup {
+        let data: Vec<u8> = saturn.bus.backup.iter().skip(1).step_by(2).copied().collect();
+        std::fs::write(p, data)?;
     }
     if let Some(p) = &args.save_state {
         std::fs::write(p, saturn.save_state())?;
