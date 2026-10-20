@@ -103,3 +103,53 @@ fn radiant_silvergun_title() {
     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
     assert_eq!(format!("{hash:016x}"), "a66673a14b42097c", "RS's title changed: new contact sheet");
 }
+
+/// A save state taken in the middle of a CD read carries on exactly as the unbroken run: Guardian
+/// Heroes (USA) is stopped at the first frame where the drive is reading a data track with sectors
+/// in flight (buffered in a partition or in the data transfer), saved, run on 300 frames, and the
+/// state loaded into a freshly opened machine runs the same 300: the same pictures, work RAM
+/// (both halves), backup RAM and CD block every frame, and the same state bytes after.
+#[test]
+fn guardian_heroes_state_round_trips_mid_read() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Guardian Heroes (USA)";
+    let cue = roms.join(dir).join(format!("{dir}.cue"));
+    let mut a = peach_test::open(&cue).unwrap();
+    let reading = |s: &peach_core::Saturn| {
+        let cd = &s.bus.cd;
+        let data_track = cd.disc.as_ref().and_then(|d| d.track_at(cd.drive.fad)).is_some_and(|t| t.kind != peach_core::disc::TrackKind::Audio);
+        cd.drive.status == peach_core::cdb::regs::status::PLAY
+            && data_track
+            && (cd.parts.iter().any(|p| !p.is_empty()) || !cd.data.is_empty())
+    };
+    while !reading(&a) {
+        assert!(a.frame() < 3000, "no frame mid-read by 3000");
+        a.run_frame();
+    }
+    let at = a.frame();
+    let cd = &a.bus.cd;
+    eprintln!(
+        "mid-read at frame {at}: FAD {:X}, {} sectors buffered, {} words in transfer",
+        cd.drive.fad,
+        cd.parts.iter().map(|p| p.len()).sum::<usize>(),
+        cd.data.len()
+    );
+    let state = a.save_state();
+    let mut b = peach_test::open(&cue).unwrap();
+    b.load_state(&state).unwrap();
+    assert_eq!(b.frame(), at);
+    let look = |s: &peach_core::Saturn| {
+        let p = s.picture();
+        let h = |m: &[u8]| peach_test::frame_hash(0, 0, m);
+        (peach_test::frame_hash(p.width, p.height, &p.rgba), h(&s.bus.wram_l), h(&s.bus.wram_h), h(&s.bus.backup), s.bus.cd.drive.fad)
+    };
+    for f in 0..300 {
+        a.run_frame();
+        b.run_frame();
+        assert_eq!(look(&a), look(&b), "frame {} ({f} after the load)", at as u32 + f + 1);
+    }
+    assert!(a.save_state() == b.save_state(), "the states differ 300 frames after the load");
+}
