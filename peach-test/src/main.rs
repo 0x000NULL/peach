@@ -44,6 +44,16 @@ struct Args {
     /// Log every BIOS service call (shown with --cpu).
     #[arg(long)]
     trace_services: bool,
+    /// Print VDP1's registers and VDP2's non-zero registers at the end.
+    #[arg(long)]
+    vdp: bool,
+    /// Log every SCU DMA start (shown with --cpu).
+    #[arg(long)]
+    trace_dma: bool,
+    /// Write VDP1's VRAM (512 KB, raw) to this file at the end (diagnostics; a title's data:
+    /// never committed or copied off the machine that ran it).
+    #[arg(long)]
+    dump_vdp1: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -68,6 +78,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         saturn.bus.cdb_trace = Some(Box::new(peach_core::cdb::Trace { smpc: args.trace_smpc, ..Default::default() }));
     }
     saturn.log_services = args.trace_services;
+    if args.trace_dma {
+        saturn.bus.dma_log = Some(Vec::new());
+    }
     if let Some(t) = &args.trace_insns {
         saturn.insn_limit = t[0].parse()?;
         saturn.insns = Some(Default::default());
@@ -105,6 +118,47 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         for l in &saturn.log {
             println!("log: {l}");
         }
+        for l in saturn.bus.dma_log.iter().flatten() {
+            println!("dma: {l}");
+        }
+    }
+    if let Some(p) = &args.dump_vdp1 {
+        std::fs::write(p, &saturn.bus.vdp1.vram)?;
+    }
+    if args.vdp {
+        let v1 = &saturn.bus.vdp1;
+        println!(
+            "vdp1: tvmr {:04X} fbcr {:04X} ptmr {:04X} ewdr {:04X} ewlr {:04X} ewrr {:04X} edsr {:04X} lopr {:04X} copr {:04X}",
+            v1.tvmr, v1.fbcr, v1.ptmr, v1.ewdr, v1.ewlr, v1.ewrr, v1.edsr, v1.lopr, v1.copr
+        );
+        // the command list as VDP1 walks it (vdp1::draw::execute): CMDCTRL..CMDGRDA per table
+        let rd = |a: usize| u16::from_be_bytes([v1.vram[a & 0x7FFFF], v1.vram[(a + 1) & 0x7FFFF]]);
+        let (mut addr, mut ret) = (0usize, None);
+        for _ in 0..256 {
+            let w: Vec<String> = (0..15).map(|i| format!("{:04X}", rd(addr + 2 * i))).collect();
+            println!("vdp1 cmd {addr:05X}: {}", w.join(" "));
+            let ctrl = rd(addr);
+            if ctrl & 0x8000 != 0 {
+                break;
+            }
+            let (next, link) = (addr + 0x20, rd(addr + 2) as usize * 8);
+            addr = match ctrl >> 12 & 3 {
+                0 => next,
+                1 => link,
+                2 => {
+                    ret = Some(next);
+                    link
+                }
+                _ => ret.take().unwrap_or(next),
+            } & 0x7FFFF;
+        }
+        let regs = &saturn.bus.vdp2.regs;
+        let words: Vec<String> = (0..regs.len() / 2)
+            .map(|i| (i * 2, u16::from_be_bytes([regs[2 * i], regs[2 * i + 1]])))
+            .filter(|&(_, w)| w != 0)
+            .map(|(a, w)| format!("{a:03X}:{w:04X}"))
+            .collect();
+        println!("vdp2: {}", words.join(" "));
     }
     if args.tty {
         match saturn.tty() {

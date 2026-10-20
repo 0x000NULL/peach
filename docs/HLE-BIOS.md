@@ -149,3 +149,15 @@ directly fixes the layout, observed the same way.
 
 What these entries do is not settled yet. The run says only this much: after +14h returned 0,
 the title treated its buffer at R6 (left as it was) as a file it could not use.
+
+**Varying the results** (2026-10-19, the experiment hook `PEACH_BUP_RET_<offset>`, off by
+default; `PEACH_BUP_DUMP=1` logs 32 bytes at R5-R7 per call):
+- R5 at both calls points at the string `GUARDIAN_HE` (zero-terminated, more names follow it):
+  a file name.
+- +1Ch returning 1, 2, 80h or FFFFFFFFh changes nothing: the same calls follow and the same
+  picture at frame 900.
+- +14h returning any of those four values: no error screen. The title starts its slave again
+  and goes on to its next screens, every value giving the same pictures. Only zero versus
+  non-zero is tested.
+- So far a reading, not a fact: +14h reads the named file into R6 and non-zero means it is not
+  there. Peach still returns 0 by default until a save is observed and the reading holds.

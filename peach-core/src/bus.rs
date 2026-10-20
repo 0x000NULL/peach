@@ -44,6 +44,8 @@ pub struct Bus {
     pub cd: crate::cdb::Cdb,
     /// The CD block window's trace, when on (cdb/mod.rs).
     pub cdb_trace: Option<Box<crate::cdb::Trace>>,
+    /// Every SCU DMA start (level, mode, addresses, count), when on (diagnostics).
+    pub dma_log: Option<Vec<String>>,
     /// FRT captures requested since the scheduler last looked.
     pub captures: Vec<Capture>,
     /// A CPU touched something that ends its slice early (MINIT/SINIT, SMPC COMREG).
@@ -76,6 +78,7 @@ impl Default for Bus {
             cdb: mem(0x10_0000),
             cd: crate::cdb::Cdb::default(),
             cdb_trace: None,
+            dma_log: None,
             captures: Vec::new(),
             sync_request: false,
             unmapped: 0,

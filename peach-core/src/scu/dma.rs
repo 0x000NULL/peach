@@ -5,7 +5,8 @@
 //! starts and its end interrupt fires after an estimated duration (each long word costs a read
 //! and a write at the bus's wait states; B-bus writes are two 16-bit writes). While a level is
 //! "running" in that window a new start factor is held once (No.22). A count of 0 is the
-//! largest count (1 MB at level 0, 4 KB at levels 1-2). Direct transfers that read the VDP2
+//! largest count (1 MB at level 0, 4 KB at levels 1-2); an indirect table's counts are 20 bits
+//! at every level (`table_count`). Direct transfers that read the VDP2
 //! area or work RAM-L, or write the A-bus or work RAM-L (No.01, 02, 04), raise DMA-illegal
 //! instead and move nothing; indirect ones never do (No.24).
 
@@ -47,6 +48,10 @@ impl Bus {
             return;
         }
         let d = self.scu.dma[l];
+        if let Some(log) = self.dma_log.as_mut() {
+            let kind = if d.indirect() { "indirect, table" } else { "direct" };
+            log.push(format!("{now}: scu dma {l} {kind} r {:08X} w {:08X} c {:08X} -> {:X} bytes", d.r, d.w, d.c, count(l, d.c)));
+        }
         if let Some(t) = self.cdb_trace.as_mut() {
             t.dma = true;
         }
@@ -59,7 +64,10 @@ impl Bus {
                 let w = self.read32(0, t + 4, now);
                 let r = self.read32(0, t + 8, now);
                 t += 12;
-                let (_, _, n) = self.dma_copy(r & 0x07FF_FFFF, w & 0x07FF_FFFF, count(l, c), &d, now);
+                if let Some(log) = self.dma_log.as_mut() {
+                    log.push(format!("  entry r {r:08X} w {w:08X} c {c:08X} -> {:X} bytes", table_count(l, c)));
+                }
+                let (_, _, n) = self.dma_copy(r & 0x07FF_FFFF, w & 0x07FF_FFFF, table_count(l, c), &d, now);
                 cycles += n;
                 if r & 0x8000_0000 != 0 {
                     break;
@@ -187,6 +195,18 @@ impl Bus {
     }
 }
 
+/// An indirect table entry's byte count: 20 bits at every level, 0 meaning the level's largest.
+/// ST-097 gives levels 1-2 a 12-bit count register (D1C/D2C, p.42); neither it nor ST-210 No.25
+/// limits a table's count. Observed at run time: one level 1-2
+/// table entry moves a title's 320 x 224 picture (23000h bytes) into VDP1 VRAM, and with the count cut
+/// to 12 bits only its first 4 KB arrived (CLEAN-ROOM "Choices on ambiguities").
+fn table_count(l: usize, c: u32) -> u32 {
+    match c & 0xF_FFFF {
+        0 => count(l, 0),
+        n => n,
+    }
+}
+
 /// The level's byte count, 0 meaning the largest.
 fn count(l: usize, c: u32) -> u32 {
     let (mask, max) = if l == 0 { (0xF_FFFF, 0x10_0000) } else { (0xFFF, 0x1000) };
@@ -217,5 +237,19 @@ impl super::dsp::DspBus for DspPort<'_> {
     }
     fn write16(&mut self, addr: u32, v: u16) {
         self.bus.write16(0, addr & 0x07FF_FFFE, v, self.now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_counts_are_20_bits_at_every_level() {
+        // the D1C register would cut it to 12 bits: 0, the largest
+        assert_eq!(count(1, 0x2_3000), 0x1000);
+        assert_eq!(table_count(1, 0x2_3000), 0x2_3000);
+        assert_eq!(table_count(2, 0), 0x1000);
+        assert_eq!(table_count(0, 0), 0x10_0000);
     }
 }

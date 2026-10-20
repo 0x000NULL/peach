@@ -332,7 +332,20 @@ impl Saturn {
                     "cpu {c}: BUP entry +{offset:02X}h (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X}",
                     cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
                 ));
-                self.cpu[c].r[0] = 0;
+                // EXPERIMENT (diagnostics only, off by default): PEACH_BUP_DUMP=1 logs 32 bytes at
+                // R5, R6 and R7; PEACH_BUP_RET_<offset> = a result for one entry, to observe what
+                // the title does with it (bup.rs: results are learned this way, never guessed)
+                if std::env::var_os("PEACH_BUP_DUMP").is_some() {
+                    for i in 5..8 {
+                        let a = self.cpu[c].r[i];
+                        let words: Vec<String> = (0..8).map(|k| format!("{:08X}", self.read_long(a.wrapping_add(4 * k)))).collect();
+                        self.log.push(format!("cpu {c}:   r{i} @{a:08X}: {}", words.join(" ")));
+                    }
+                }
+                self.cpu[c].r[0] = std::env::var(format!("PEACH_BUP_RET_{offset:02X}"))
+                    .ok()
+                    .and_then(|v| u32::from_str_radix(&v, 16).ok())
+                    .unwrap_or(0);
             }
             _ => {
                 let sp = self.cpu[c].r[15];
