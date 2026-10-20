@@ -188,6 +188,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         }
         let [r, w] = saturn.bus.backup_accesses;
         println!("backup window: reads {r} writes {w}");
+        // interrupts taken with no handler (bios::FIRST_INTERRUPT_VECTOR): a storm shows here
+        for (c, counts) in saturn.ignored.iter().enumerate() {
+            let seen: Vec<String> = counts.iter().enumerate().filter(|&(_, &n)| n > 0).map(|(i, n)| format!("{:02X}h:{n}", i + 0x40)).collect();
+            println!("default traps cpu {c}: total {} {}", counts.iter().sum::<u64>(), seen.join(" "));
+        }
         for l in &saturn.log {
             println!("log: {l}");
         }

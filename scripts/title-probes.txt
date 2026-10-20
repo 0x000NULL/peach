@@ -2,7 +2,8 @@
 #   name | disc, relative to PEACH_ROMS (its whole folder is copied) | frames | checks | env
 # env (optional): KEY=VAL words passed to that probe's peach-test only (an experiment hook).
 # Checks are floors on what a run measured: exit=0, unhandled=0 (no CPU parked on an exception
-# nobody set up), screens>=N (distinct pictures, sampled every 30 frames). The floors are to be
+# nobody set up), screens>=N (distinct pictures, sampled every 30 frames); defaulttraps (interrupts
+# taken with no handler, both CPUs) is measured and logged, with no floor yet. The floors are to be
 # the values measured on the Linux box at the commit that adds them (PROBE_BASELINE=1); runs are
 # deterministic, so a floor missed is a change in behaviour. They move only by hand, in a commit
 # that says why.

@@ -160,6 +160,10 @@ pub mod cmd {
     /// 4.1 connect the CD device to a filter (30h, the filter in CR3 high; seen 3000h with
     /// filter 0 after the selector setup).
     pub const CD_CONNECT: u8 = 0x30;
+    /// 5.1 the filter's sector range (40h): the start FAD in CR1 low and CR2, the count in CR3
+    /// low and CR4, the filter in CR3 high (PLAY's layout). Observed at run time
+    /// (2026-10-20, runtime trace): 4000h 09D5h 0000h 0008h; to be confirmed by what it reads.
+    pub const FILTER_RANGE: u8 = 0x40;
     /// 5.3 filter subheader conditions (42h, filter in CR3 high).
     pub const FILTER_SUBHEADER: u8 = 0x42;
     /// 5.5 filter mode (44h, mode in CR1 low, filter in CR3 high).

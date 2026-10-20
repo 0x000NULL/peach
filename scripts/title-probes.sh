@@ -86,15 +86,18 @@ probe() {
     echo "screens $(grep '^frames ' "$tmp/run.txt" | awk '{print $3}' | sort -u | wc -l)"
     echo "services $(grep -c 'unknown BIOS service' "$tmp/run.txt")"
     echo "bup $(grep -c 'BUP entry' "$tmp/run.txt")"
+    grep '^default traps ' "$tmp/run.txt"
     grep '^frames ' "$tmp/run.txt"
   } >"$log"
   chmod -R u+w "$tmp" && rm -rf "$tmp"
   [ -n "$lock" ] && release_slot "$lock"
   # the measured values
-  local unhandled screens
+  local unhandled screens defaulttraps
   unhandled=$(awk '$1=="unhandled" {print $2}' "$log")
   screens=$(awk '$1=="screens" {print $2}' "$log")
-  local values="exit=$code unhandled=${unhandled:-?} screens=${screens:-0}"
+  # interrupts taken with no handler, both CPUs (a storm shows as a large number)
+  defaulttraps=$(awk '$1=="default" && $2=="traps" {s+=$6} END {print s+0}' "$log")
+  local values="exit=$code unhandled=${unhandled:-?} screens=${screens:-0} defaulttraps=$defaulttraps"
   echo "values $values" >>"$log"
   if [ -n "${PROBE_BASELINE:-}" ]; then
     echo baseline >"$out/$name.verdict"

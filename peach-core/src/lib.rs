@@ -131,8 +131,9 @@ pub struct Saturn {
     int_handlers: [u32; 256],
     /// Log every BIOS service call, known ones too (diagnostics).
     pub log_services: bool,
-    /// Interrupt vectors (bit = vector - 40h) each CPU has taken with no handler, logged once.
-    ignored_seen: [u64; 2],
+    /// Entries into the ignored-interrupt trap per CPU and vector (index = vector - 40h): the
+    /// first is logged; the counts show a storm (an interrupt that keeps coming back).
+    pub ignored: [[u64; 64]; 2],
     /// The field VDP2 is drawing, a line at each visible line's H-blank-in, and the last field
     /// completed (shown from V-blank-in).
     drawing: Picture,
@@ -174,7 +175,7 @@ impl Saturn {
             insns: None,
             insn_limit: 0,
             log_services: false,
-            ignored_seen: [0; 2],
+            ignored: [[0; 64]; 2],
             int_handlers: [0; 256],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
@@ -330,9 +331,9 @@ impl Saturn {
             }
             bios::trap::IGNORED => {
                 let v = bios::ignored_vector(self.cpu[c].pc);
-                let bit = 1u64 << (v - bios::FIRST_INTERRUPT_VECTOR);
-                if self.ignored_seen[c] & bit == 0 {
-                    self.ignored_seen[c] |= bit;
+                let n = &mut self.ignored[c][(v - bios::FIRST_INTERRUPT_VECTOR) as usize];
+                *n += 1;
+                if *n == 1 {
                     self.log.push(format!("cpu {c}: interrupt vector {v:02X}h has no handler: ignored (logged once)"));
                 }
                 // RTE: the stacked PC and SR

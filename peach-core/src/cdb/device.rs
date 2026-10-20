@@ -37,7 +37,8 @@ impl Sector {
 /// A filter (ST-38 §5.3.1): the conditions a sector must meet, and where it goes either way.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Filter {
-    /// The FAD range (start, count); count 0 passes every FAD. A model until 40h is observed.
+    /// The FAD range (start, count), set by 40h; count 0 passes every FAD (ST-38 5.1: "0
+    /// indicates disc end").
     pub range: (u32, u32),
     pub mode: u8,
     /// Where a sector that passes goes: a partition (ST-38: filter n to partition n by default).
@@ -91,6 +92,9 @@ pub struct Cdb {
     pub clock: u64,
     pub next_sector: u64,
     pub next_report: u64,
+    /// A command's answer the host has not read to its last word (CR4) yet: the periodic report
+    /// does not replace it (TB#8: "not updated during command or response processing").
+    pub answer_unread: bool,
     /// Something the machine should log (an unknown command), taken by `Saturn`.
     pub notes: Vec<String>,
 }
@@ -116,6 +120,7 @@ impl Default for Cdb {
             clock: 1,
             next_sector: u64::MAX,
             next_report: 0,
+            answer_unread: false,
             notes: Vec::new(),
         }
     }
@@ -178,7 +183,12 @@ impl Cdb {
                 self.moved += 1;
                 Some(self.info.pop_front().unwrap_or(0))
             }
-            _ => regs::CR.iter().position(|&r| r == a).map(|i| self.cr[i]),
+            _ => regs::CR.iter().position(|&r| r == a).map(|i| {
+                if i == 3 {
+                    self.answer_unread = false;
+                }
+                self.cr[i]
+            }),
         }
     }
 
@@ -322,6 +332,13 @@ impl Cdb {
                 self.answer(st);
                 done |= hirq::SELECTOR_DONE;
             }
+            cmd::FILTER_RANGE => {
+                if let Some(f) = self.filters.get_mut(sel) {
+                    f.range = ((c1 as u32 & 0xFF) << 16 | c2 as u32, (c3 as u32 & 0xFF) << 16 | c4 as u32);
+                }
+                self.answer(st);
+                done |= hirq::SELECTOR_DONE;
+            }
             cmd::FILTER_SUBHEADER => {
                 self.answer(st);
                 done |= hirq::SELECTOR_DONE;
@@ -409,8 +426,12 @@ impl Cdb {
             ));
         }
         self.hirq |= hirq::CMOK | done;
-        // the answer stays until the next refresh (TB#8)
-        self.next_report = now + self.report_period();
+        // the answer stays until it is read; the drive's communication cycle goes on (TB#8: "after a
+        // response is read by a command, the response is updated at the next CD drive
+        // communication timing"). Observed at run time, 2026-10-20: a title polls
+        // with commands faster than the cycle and waits for SCDQ, which restarting the cycle at
+        // every command never raised.
+        self.answer_unread = true;
     }
 
     fn reset_selectors(&mut self) {
@@ -441,7 +462,9 @@ impl Cdb {
                 if self.drive.status == status::PLAY { t + self.clock / if self.drive.double { 150 } else { 75 } } else { u64::MAX };
         }
         if self.next_report <= now {
-            self.report();
+            if !self.answer_unread {
+                self.report();
+            }
             self.next_report = now + self.report_period();
         }
     }
@@ -578,6 +601,7 @@ mod saved {
             self.actual.put(w);
             self.next_sector.put(w);
             self.next_report.put(w);
+            self.answer_unread.put(w);
         }
         fn get(&mut self, r: &mut Reader) -> Result<(), StateError> {
             self.hirq.get(r)?;
@@ -600,7 +624,8 @@ mod saved {
             self.len.1.get(r)?;
             self.actual.get(r)?;
             self.next_sector.get(r)?;
-            self.next_report.get(r)
+            self.next_report.get(r)?;
+            self.answer_unread.get(r)
         }
     }
 }
