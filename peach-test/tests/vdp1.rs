@@ -206,5 +206,5 @@ fn vdp1cover_matches_the_written_rule() {
     }
 }
 
-/// Pinned after the contact-sheet review (None until then).
-const COVER_GOLDEN: Option<&str> = None;
+/// Pinned after the contact-sheet review (approved 2026-10-20).
+const COVER_GOLDEN: Option<&str> = Some("3205aa7fb7e29286");
