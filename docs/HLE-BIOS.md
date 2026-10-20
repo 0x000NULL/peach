@@ -182,6 +182,21 @@ Option Mode, Start to leave Options; with +14h answering 1). Leaving Options, GH
 So +10h takes the same name and the same buffer as +14h, with a size (488h) in its record: it
 reads as the write that +14h's read pairs with.
 
+**+0Ch, third title** (2026-10-20, runtime trace; hooks
+`PEACH_TRACE_AFTER_BUP=0C,<n>,<k>` and `PEACH_BUP_FILL_0C=<off>:<long>`, both off by default):
+- Two calls at boot: (R4 = 2, R5 = 0, R6 = a stack buffer), then (R4 = 0, R5 = 400h, R6 = a
+  stack buffer). GH's single call had R4 = 0, R5 = 488h (its file's size). R4 reads as a device
+  number, R5 as a size.
+- After the first, the caller compares R0 with 1; after the second, with 2. Both answers are 0.
+- After the second, it reads the long at R6 + 14h and tests it against 0. With 0 there (Peach
+  leaves the buffer as it was) it draws its save-memory warning ("no room for new records; 16
+  blocks needed; press a button to start"). With Fh, 10h or 100h there: no warning, more BUP
+  calls (+0Ch, +1Ch), then NOW LOADING. Only zero versus non-zero is seen so far (Fh and 10h
+  behave the same).
+- Not answered yet: what the other fields are, and the units. The buffer stays untouched until
+  that is observed or ruled on.
+- +1Ch takes a name as GH's does: R5 = `XMEN_VS_SF`, R6 = 1.
+
 **The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
 its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1
 for a file that isn't there (a model: GH tests only zero). The files live in the backup
