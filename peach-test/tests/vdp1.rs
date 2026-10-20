@@ -103,3 +103,108 @@ fn vdp1test_draws_every_part() {
 }
 
 const GOLDEN: &str = "2af0a197e70cd5fc";
+
+/// vdp1cover's shapes (tests/roms/vdp1cover/main.c): the vertices A, B, C, D and the color.
+const COVER_SHAPES: [([(i32, i32); 4], u16); 11] = [
+    ([(10, 10), (60, 14), (55, 70), (8, 50)], 0x801F),
+    ([(80, 10), (140, 40), (100, 30), (80, 80)], 0x83E0),
+    ([(160, 10), (220, 70), (220, 10), (160, 70)], 0xFC00),
+    ([(240, 10), (300, 10), (270, 60), (270, 60)], 0x83FF),
+    ([(10, 100), (10, 100), (70, 130), (70, 130)], 0xFFE0),
+    ([(90, 100), (90, 100), (90, 100), (90, 100)], 0xFC1F),
+    ([(110, 95), (112, 95), (140, 200), (138, 200)], 0xC210),
+    ([(160, 100), (300, 102), (300, 103), (160, 101)], 0xFFFF),
+    ([(-20, 140), (25, 150), (30, 175), (-10, 180)], 0xA94A),
+    ([(160, 115), (280, 125), (270, 195), (165, 190)], 0x8210),
+    ([(290, 200), (340, 210), (330, 240), (280, 232)], 0xC01F),
+];
+
+/// docs/VDP1.md's rule, from that text alone: the pixels a quadrangle covers, before clipping.
+fn written_rule(q: [(i32, i32); 4]) -> std::collections::HashSet<(i32, i32)> {
+    // `p + (q - p)·k/m`, each coordinate rounded half up, as an exact rational
+    fn point(p: (i32, i32), q: (i32, i32), k: i64, m: i64) -> (i32, i32) {
+        if m == 0 {
+            return p;
+        }
+        let round = |a: i32, b: i32| (2 * (a as i64 * m + (b - a) as i64 * k) + m).div_euclid(2 * m) as i32;
+        (round(p.0, q.0), round(p.1, q.1))
+    }
+    let steps = |p: (i32, i32), q: (i32, i32)| ((q.0 - p.0).abs().max((q.1 - p.1).abs())) as i64;
+    let [a, b, c, d] = q;
+    let n = steps(a, d).max(steps(b, c)) + 1;
+    let mut cover = std::collections::HashSet::new();
+    for i in 0..n {
+        let (l, r) = (point(a, d, i, n - 1), point(b, c, i, n - 1));
+        let m = steps(l, r);
+        let mut last: Option<(i32, i32)> = None;
+        for k in 0..=m {
+            let p = point(l, r, k, m);
+            if let Some(o) = last
+                && o.0 != p.0
+                && o.1 != p.1
+            {
+                cover.insert((p.0, o.1));
+            }
+            cover.insert(p);
+            last = Some(p);
+        }
+    }
+    cover
+}
+
+/// vdp1cover: every distorted sprite covers exactly the written rule's pixels inside the
+/// program's 320 x 224 system clip, through the program's own command list.
+#[test]
+fn vdp1cover_matches_the_written_rule() {
+    let disc = peach_test::own_roms().join("vdp1cover.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    for _ in 0..30 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    s.run_frame();
+    s.run_frame();
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    let (w, h) = (320usize, 224usize);
+    for (q, color) in COVER_SHAPES {
+        let want: std::collections::HashSet<(i32, i32)> =
+            written_rule(q).into_iter().filter(|&(x, y)| (0..w as i32).contains(&x) && (0..h as i32).contains(&y)).collect();
+        assert!(!want.is_empty(), "{q:?} has pixels on screen");
+        for y in 0..h {
+            for x in 0..w {
+                let drawn = px(&s, x, y) == color;
+                assert_eq!(drawn, want.contains(&(x as i32, y as i32)), "{q:?} ({color:04X}): pixel {x},{y}");
+            }
+        }
+    }
+    // the rest is the erased background
+    let shapes: std::collections::HashSet<u16> = COVER_SHAPES.iter().map(|s| s.1).collect();
+    for y in 0..h {
+        for x in 0..w {
+            let c = px(&s, x, y);
+            assert!(c == BG || shapes.contains(&c), "pixel {x},{y} is {c:04X}");
+        }
+    }
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let c = px(&s, x, y);
+            let e = |v: u16| ((v & 31) << 3 | (v & 31) >> 2) as u8;
+            rgba[4 * (y * w + x)..4 * (y * w + x) + 4].copy_from_slice(&[e(c), e(c >> 5), e(c >> 10), 255]);
+        }
+    }
+    if let Ok(dir) = std::env::var("PEACH_VDP1_PNG") {
+        peach_test::write_png(std::path::Path::new(&dir).join("vdp1cover.png").as_path(), w as u32, h as u32, &rgba).unwrap();
+    }
+    let hash = peach_test::frame_hash(w as u32, h as u32, &rgba);
+    eprintln!("vdp1cover: xxh3 {hash:016x}");
+    if let Some(want) = COVER_GOLDEN {
+        assert_eq!(format!("{hash:016x}"), want, "vdp1cover's picture changed: new contact sheet");
+    }
+}
+
+/// Pinned after the contact-sheet review (None until then).
+const COVER_GOLDEN: Option<&str> = None;
