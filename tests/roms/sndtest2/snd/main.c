@@ -324,17 +324,17 @@ int main(void)
     wait_ticks(2);
     SCSP(0x400) = 0x0200 | 15;
 
-    /* 2: a slow attack (AR 06h) without EGHOLD, then with it: the second note is at full level
+    /* 2: a slow attack (AR 0Ch) without EGHOLD, then with it: the second note is at full level
        for as long as the first one's attack takes (p.41) */
     section(2);
     v = tone;
-    v.w[4] = 0x06;
+    v.w[4] = 0x0C;
     set(0, &v);
     key(0, 1);
     wait_ticks(6);
     key(0, 0);
     wait_ticks(3);
-    v.w[4] = 0x20 | 0x06;
+    v.w[4] = 0x20 | 0x0C;
     set(0, &v);
     key(0, 1);
     wait_ticks(6);

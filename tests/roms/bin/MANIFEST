@@ -35,7 +35,7 @@ b0250d6e663a2c7852a9067b91da27c6f9731810  tests/roms/sndtest/main.c
 217a3d83b15ac65145038973a5ebca18397dbb25  tests/roms/sndtest2/main.c
 839257b5f21110fef3443c7e41fa935ccce445fd  tests/roms/sndtest2/snd.h
 a53e7c9a007baae87bd4ed44d88f49365e33ff65  tests/roms/sndtest2/snd/crt0.S
-7f8794f314370f7f6957af45e44a000008ebce9f  tests/roms/sndtest2/snd/main.c
+60495838c138d7b5b88a86548b062186a1ba6cf8  tests/roms/sndtest2/snd/main.c
 8ad6cd6d9f80c336fb83dc1f69fce10252897223  tests/roms/sndtest2/snd/snd.ld
 c5b73b2e8e38a029a8b3a91260181c1ec92be963  tests/roms/spritetest/main.c
 3e3a83cd222f86a7a55a5adef96f4cff577bb5af  tests/roms/vdp1cover/main.c
@@ -74,7 +74,7 @@ b5498e1193a3a704b1a120265e9f50e95b545b39  tests/roms/bin/rastertest.cue
 6899109a0311e6e9cdb14bda3e9e178c17ddf57e  tests/roms/bin/smpctest.cue
 fd62837f1172a0a64a35f682863a63309e39d7b3  tests/roms/bin/sndtest.bin
 182cbfe90e324efc7ab0cb109a433bf52e7aac8b  tests/roms/bin/sndtest.cue
-449a825f7d9d2c578d26587b30a68a1f6676db54  tests/roms/bin/sndtest2.bin
+d92b5d4b2fa6350e21d473f51a0e06665c87a482  tests/roms/bin/sndtest2.bin
 cd365fa5e9938e69ca8bbcc311c86d4ee4e02379  tests/roms/bin/sndtest2.cue
 78cdf31189aac8a6e0624f9a5c34649fc8bae9f6  tests/roms/bin/spritetest.bin
 32fb7743c7301ff075c1297e4008eec51cb5efdd  tests/roms/bin/spritetest.cue
