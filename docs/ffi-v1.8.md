@@ -1,12 +1,16 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: DRAFT 2026-10-21, for review by the iOS and Android apps.**
+**Status: DRAFT 2026-10-21; reviewed (2026-10-21), sent to Android
+(android-a6); queued for iOS, offline until the Mac is back.**
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
 
 Peach (Sega Saturn, No. 13, `fb_peach_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6) and
-Mango's v1.7 draft (`..\mangosteen\docs\ffi-v1.7.md`; still in review, so v1.8 is numbered after
-it and borrows none of its types). Part 1 is what the existing calls mean on the Saturn. Part 2 is
+Mango's v1.7 draft (`..\mangosteen\docs\ffi-v1.7.md`; still in iOS's review, so v1.8 is numbered
+after it). **v1.8 depends on v1.7 for one thing only: `set_axes`' axis numbering, axes 4 and 5
+being the triggers** (v1.7 item 2), which the analog device's Z uses. It takes no other call,
+type or rule from v1.7. If iOS's review changes that numbering, v1.8 follows it; v1.8 never
+defines axis 4 on its own. Part 1 is what the existing calls mean on the Saturn. Part 2 is
 v1.8: the few additive calls nothing earlier covers. Peach needs no new shared type.
 
 What the Saturn brings, and where it lands:
@@ -27,8 +31,8 @@ What the Saturn brings, and where it lands:
 
 `abi_minor()` returns **8**. Peach implements all of v1.0 and v1.1, **none of v1.2** (one screen,
 no touch, no lid), **none of v1.4** (a game is one disc's files), **none of v1.5** (no C buttons,
-paks or expansion), **none of v1.6** (no memory stick), **none of v1.7** (one renderer, the CPU's;
-no JIT), and of v1.3: `FbFile`, `create_disc`, `set_disc`, `disc_id`, `FB_DISPLAY_ASPECT_4_3`,
+paks or expansion), **none of v1.6** (no memory stick), **none of v1.7's calls** (one renderer, the
+CPU's; no JIT; only its `set_axes` numbering, above), and of v1.3: `FbFile`, `create_disc`, `set_disc`, `disc_id`, `FB_DISPLAY_ASPECT_4_3`,
 input bits 12-13, `set_pad`, `set_axes` and `pad_analog`. Not `rumble` (no Saturn pad has a motor;
 the call is not exported) and not `card_*` (no backup cartridge in v1.8).
 
@@ -38,16 +42,16 @@ the call is not exported) and not `card_*` (no backup cartridge in v1.8).
 | `create_disc` | `files[0]` is a **CUE** (its FILE lines name the other files, matched against `files[1..]` by name, ASCII case-insensitive, no directories), a **CHD** or a **2048-byte ISO**, told by content, never by extension. **v1.3's disc rules**: the array and names live only for the call; `ctx` and `read` stay valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_peach_` calls on their thread; the disc is streamed, never loaded whole; a read error is a disc error to the game. NULL and `FB_ERR_ROM` for anything whose sector 0 does not start `SEGA SEGASATURN ` (the launcher's probe), a CUE naming a file not given, or a damaged CHD |
 | `set_disc` | v1.3's swap (the lid held open 60 fields, then closed on the new disc). `count` 0 opens the lid. A disc of another game (`game_id`) is `FB_ERR_ROM` and changes nothing |
 | `disc_id` | `<game_id>-<disc number>-<version>` from IP.BIN, e.g. "<product>-1-v1000" for a first disc at version 1.000 (exact spelling pinned at implementation). Apps keep states per `disc_id` |
-| `FbInfo` | **320 x 224**, NTSC; `fps_num`/`fps_den` from one 263-line field at the CPU clock (about 59.83 Hz; the exact pair pinned at implementation); 48000 Hz; **2 ports**. PAL timing is not modelled (COMPAT records it): a disc runs NTSC whatever its area |
+| `FbInfo` | **320 x 224**, NTSC; `fps_num`/`fps_den` = one 263-line field at the CPU clock: **6718525 / 112301 (59.8260 Hz, 16.715 ms)** in the 320 mode the boot sets (26 874 100 Hz from the SMPC manual, over 427 x 4 x 263 cycles, VDP2's line length); the 352 mode (28 636 400 Hz over 455 x 4 x 263 = 110140 / 1841) differs by 3 ppm, so `FbInfo` reports the 320 pair, constant; 48000 Hz; **2 ports**. PAL timing is not modelled (COMPAT records it): a disc runs NTSC whatever its area |
 | `FbDisplay` | base 320 x 224, max **704 x 480**, `tv_par` 1/1, flags `FB_DISPLAY_VARIABLE_SIZE \| FB_DISPLAY_ASPECT_4_3`: every frame fills 4:3 |
 | `frame_size` | VDP2's picture as the game programs it: 320, 352, 640 or 704 wide; 224 or 240 high, doubled to 448/480 interlaced |
 | `framebuffer` | RGBA8888 of `frame_size`, A = 255, the field just run (Peach's VDP2 worker is drained inside `run_frame`). The pointer never moves (allocated at max) |
 | input mask | ports 0 and 1, **by position on a six-face pad, Plum's layout** (UI-SPEC §19) so the two Sega fruits agree: the bottom row **A B C** = the ABI's west, south, east (**Y bit 11, B bit 1, A bit 0**); the top row **X Y Z** = left bumper, north, right bumper (**L bit 9, X bit 10, R bit 8**); **Saturn L, R = L2, R2 (bits 12, 13)**, the triggers; Start; the D-pad. Select and bits 14-20 are ignored (the Saturn pad has no Select) |
 | `set_pad` | `FB_PAD_NONE` unplugs; `FB_PAD_DIGITAL` the standard pad; `FB_PAD_DUALSHOCK` (2, "the system's analog pad") the **analog device** as the SMPC manual's Table 3.11 reports it (ID 15h), which Peach's SMPC already models. Default: port 0 standard pad, port 1 none. A host input |
-| `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 4 (v1.7's left-trigger slot) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 5 are ignored. On a standard pad: ignored |
+| `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 4 (v1.7's numbering: the left trigger) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 5 are ignored. On a standard pad: ignored |
 | `pad_analog` | true for a port with the analog device plugged in |
 | `audio_read` | 48 kHz stereo, resampled from the SCSP's 44.1 kHz mix (CD-DA included), paced by emulated time |
-| `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game** (Mango's SRAM precedent): the apps keep one Peach backup file and restore it before every first frame. `sram_write` takes exactly 32768 bytes before the first frame (`FB_ERR_SAVE` otherwise). `sram_dirty` after the game writes it |
+| `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game: the apps store it per core, not per game**, one Peach backup file restored before every first frame. This is the same app behaviour as Mango's `sram_*` (v1.7 part 1: "One per console, not per game: the apps keep a single Mango SRAM file ... and restore it before every first frame"). `sram_write` takes exactly 32768 bytes before the first frame (`FB_ERR_SAVE` otherwise). `sram_dirty` after the game writes it |
 | `state_*` | Peach's own format (the `save_state` sections, its version, the disc's identity, the machine), a few MB (measured at implementation), plus the cartridge's RAM when the game uses the Extended RAM cart (+1 or 4 MB). **No disc and no backup RAM**: a load keeps the live ones and never rolls a save back. Another identity or version, or garbage, is `FB_ERR_STATE` and changes nothing |
 | `reset` | a power-on with the same disc; the backup RAM, the region and the host inputs stay |
 
@@ -134,7 +138,7 @@ When Peach is pinned, fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored 
 2. **The face buttons follow Plum's six-face layout** (Z on the right bumper, X on the left, L/R on
    the triggers). The alternative, L/R on the bumpers and X/Z on the triggers, matches the Saturn
    pad's shoulder buttons but splits the top row.
-3. **The analog device's Z on axis 4** (v1.7's left-trigger slot), not a new axis. The apps say if
+3. **The analog device's Z on axis 4** (v1.7's trigger numbering, which v1.8 follows), not a new axis. The apps say if
    one trigger driving Z reads wrong on their pads.
 4. **The multitap waits** (2 ports in v1.8). Guardian Heroes' versus mode takes 6; adding it later is
    `FbInfo.ports` 12 and a `set_multitap` call, a new revision.
