@@ -1,6 +1,6 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21) and to FB_ERR_IO in advance (re-asked 2026-10-21);
+**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21) and to FB_ERR_IO (confirmed at 255c003; its glue already reads statuses as u32);
 queued for iOS, offline until the Mac is back.**
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
