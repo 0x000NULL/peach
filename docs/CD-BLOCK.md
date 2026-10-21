@@ -205,7 +205,7 @@ distinct arguments were then checked against ST-38 and TB#8.
 - **Titles:** each exit title past its boot to a fixed frame (`discs.rs`, PEACH_ROMS), with
   goldens only after the contact sheet. The first-read boot fallback stays per title in COMPAT
   until the title's own reads work.
-- `SH2_CHECK=1` and both schedules agree on `cdtest`. A save state taken mid-read round-trips
+- `SH2_CHECK=1` (from M6, with the cached interpreter) and both schedules agree on `cdtest`. A save state taken mid-read round-trips
   (`tests/state.rs`).
 
 ## The answers (2026-10-18)
