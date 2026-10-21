@@ -50,10 +50,15 @@ static inline s32 asr8(s32 x)
     return (s32)(x < 0 ? u | 0xFF000000u : u);
 }
 
+static s32 tri8(s32 i)
+{
+    return i < 128 ? -128 + 2 * i : 127 - 2 * (i - 128);
+}
+
 static void waves(void)
 {
     volatile s16 *sine = (volatile s16 *)(SOUND_RAM + SINE_ADDR);
-    volatile signed char *tri = (volatile signed char *)(SOUND_RAM + TRI8_ADDR);
+    volatile u16 *tri = (volatile u16 *)(SOUND_RAM + TRI8_ADDR);
     volatile s16 *saw = (volatile s16 *)(SOUND_RAM + SAW_ADDR);
     s32 c = 0x6000 << 8, s = 0, i;
     /* the "magic circle" rotation: k = 2 sin(pi/1024) in 1/65536 */
@@ -62,8 +67,10 @@ static void waves(void)
         c -= asr8(asr8(s) * 402);
         s += asr8(asr8(c) * 402);
     }
-    for (i = 0; i < 256; i++)
-        tri[i] = (signed char)(i < 128 ? -128 + 2 * i : 127 - 2 * (i - 128));
+    /* 8-bit samples two to a word, the even address the high byte: the main CPU writes sound
+       memory in 16-bit units only (ST-077 p.19) */
+    for (i = 0; i < 256; i += 2)
+        tri[i / 2] = (u16)((u8)tri8(i) << 8 | (u8)tri8(i + 1));
     for (i = 0; i < 64; i++)
         saw[i] = (s16)(-0x4000 + i * 0x200);
 }
@@ -75,10 +82,13 @@ int main(void)
     volatile u32 *ram = (volatile u32 *)SOUND_RAM;
     tty_init();
     tty_print("sndtest\n");
+    /* MEM4MB before anything is downloaded, DAC18B 0 (ST-077 p.5) */
+    SCSP_REG(0x400) = 0x0200;
     for (i = 0; i < 0x80000 / 4; i++)
         ram[i] = 0;
-    for (p = snd_image, i = 0; p < snd_image_end; p++, i++)
-        REG8(SOUND_RAM + i) = *p;
+    /* the 68000 image in 16-bit units (p.19); a last odd byte goes in with a 0 after it */
+    for (p = snd_image, i = 0; p < snd_image_end; p += 2, i += 2)
+        REG16(SOUND_RAM + i) = (u16)(p[0] << 8 | (p + 1 < snd_image_end ? p[1] : 0));
     waves();
 
     vbr[0x46] = (u32)irq_6;

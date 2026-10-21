@@ -49,6 +49,9 @@ pub struct Scsp {
     /// Samples since power-on.
     pub samples: u64,
     timers: [u8; 3],
+    /// Each timer's prescaler: samples since its last count. It starts at the TIMx write
+    /// ("counting begins immediately after the settings are set", p.94).
+    prescale: [u32; 3],
     scipd: u16,
     scieb: u16,
     scilv: [u8; 3],
@@ -74,6 +77,7 @@ impl Default for Scsp {
             dsp: vec![0u16; DSP_WORDS].into_boxed_slice(),
             samples: 0,
             timers: [0; 3],
+            prescale: [0; 3],
             scipd: 0,
             scieb: 0,
             scilv: [0; 3],
@@ -168,7 +172,10 @@ impl Scsp {
                         self.midi_out_busy = true;
                     }
                     0x416 if v & 0x1000 != 0 => self.dma(),
-                    0x418 | 0x41A | 0x41C if mask & 0xFF != 0 => self.timers[(o - 0x418) / 2] = new as u8,
+                    0x418 | 0x41A | 0x41C if mask & 0xFF != 0 => {
+                        self.timers[(o - 0x418) / 2] = new as u8;
+                        self.prescale[(o - 0x418) / 2] = 0;
+                    }
                     0x41E => self.scieb = new & 0x7FF,
                     0x420 => self.scipd |= v & 0x20,
                     0x422 => self.scipd &= !v,
@@ -337,10 +344,12 @@ impl Scsp {
         let lr = [out(l), out(r)];
 
         self.samples += 1;
-        // timers: one shared prescaler, the sample count (our reading of Table 4.36)
+        // timers: a count every 2^xCTL samples (Table 4.36), counted from the TIMx write (p.94)
         for t in 0..3 {
             let ctl = self.common(0x418 + 2 * t) >> 8 & 7;
-            if self.samples & ((1 << ctl) - 1) == 0 {
+            self.prescale[t] += 1;
+            if self.prescale[t] >= 1 << ctl {
+                self.prescale[t] = 0;
                 self.timers[t] = self.timers[t].wrapping_add(1);
                 if self.timers[t] == 0xFF {
                     self.raise(irq::TIMER_A + t as u32);
@@ -386,6 +395,7 @@ crate::fields!(Scsp {
     dsp,
     samples,
     timers,
+    prescale,
     scipd,
     scieb,
     scilv,
@@ -435,6 +445,25 @@ mod tests {
         }
         // (255 - F0h) counts of 4 samples
         assert_eq!(n, 15 * 4);
+    }
+
+    /// "Counting begins immediately after the settings are set" (p.94): FEh is one whole count
+    /// from the write, wherever the write falls (Table 4.37's shortest time).
+    #[test]
+    fn a_timer_counts_from_its_write() {
+        for before in 0..9 {
+            let mut s = Scsp::default();
+            for _ in 0..before {
+                s.sample();
+            }
+            s.write(0x41C, 0x0700 | 0xFE, 0xFFFF); // TCCTL 7 (128 samples a count), TIMC FEh
+            let mut n = 0;
+            while s.read(0x420) & 0x100 == 0 {
+                s.sample();
+                n += 1;
+            }
+            assert_eq!(n, 128, "written after {before} samples");
+        }
     }
 
     #[test]
