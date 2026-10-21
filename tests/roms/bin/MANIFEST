@@ -12,6 +12,12 @@ c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 7bd0c52ba3ae06f9edab4cc73129d5d08345b372  tests/roms/dsptest/main.c
 4ad0e04f52442e80cf49f0a2c011c7881e8c015b  tests/roms/dualcpu/main.c
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
+1dc7a23c99b249fd24bc9338432e96285bc0b72b  tests/roms/pgomix/irq.S
+a75333fc59ba13420a2ce9e7cf2ac869fb5e29f9  tests/roms/pgomix/main.c
+2d4c94eb979ce349e8e3f42078e2c4401f8e4d53  tests/roms/pgomix/mix.h
+2c886f3b806bde62c3af0aeae3602cfc34f185fb  tests/roms/pgomix/snd/crt0.S
+af81f153f492f69072ab2494af86d05a4c0e287d  tests/roms/pgomix/snd/main.c
+6cbc63a55b7c2d1365152fd29fe89461d88218f0  tests/roms/pgomix/snd/snd.ld
 8c85141a9c7cc42d5412fd6bf17cfddc761d0a1b  tests/roms/rastertest/irq.S
 177bfe9697e35ea817945b7c821031227c55bd2d  tests/roms/rastertest/main.c
 d41b662018350dedad3ea7d28b0ccca352409deb  tests/roms/rotatetest/main.c
@@ -50,6 +56,8 @@ c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
 0a8b80f70541bdb838ed2e72384663b930c143ae  tests/roms/bin/dualcpu.cue
 560969a165178eb7de97b7e7a288d2d6656ab4aa  tests/roms/bin/hello.bin
 b16ee6862b7c96a2a12d0777f01c52405ee62c0b  tests/roms/bin/hello.cue
+63089473eacdadc4df6408391185a1db9c6146e5  tests/roms/bin/pgomix.bin
+79ff9b02b136bac224b0d78f64abd4a1afef3692  tests/roms/bin/pgomix.cue
 26918fd4029a8e13fea757e0f6366429f4c9b5a3  tests/roms/bin/rastertest.bin
 b5498e1193a3a704b1a120265e9f50e95b545b39  tests/roms/bin/rastertest.cue
 9ee342efbebaf0103cdd7aea49543084962218c1  tests/roms/bin/rotatetest.bin

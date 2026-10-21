@@ -9,7 +9,9 @@
 # instrument: `--profile dist` with -Cprofile-generate into target/pgo-train (the build scripts'
 #             own counters are dropped);
 # train:      every program in tests/roms/bin headless for PGO_FRAMES frames (default 600),
-#             PGO_JOBS cargo jobs (default 4);
+#             except pgomix, the workload written for this (tests/roms/pgomix), for
+#             PGO_MIX_FRAMES (default 600);
+# PGO_JOBS:   cargo jobs (default 4);
 # merge:      the counters into target/pgo/peach.profdata with the toolchain's llvm-profdata
 #             (`rustup component add llvm-tools`), the LLVM version beside it;
 # use:        `--profile dist` with -Cprofile-use into target/pgo-use.
@@ -21,6 +23,7 @@ cd "$(dirname "$0")/.."
 steps=("$@")
 [ ${#steps[@]} -eq 0 ] && steps=(instrument train merge use)
 frames=${PGO_FRAMES:-600}
+mix_frames=${PGO_MIX_FRAMES:-600}
 jobs=${PGO_JOBS:-4}
 
 llvm=$(rustc -vV | sed -n 's/^LLVM version: //p' | tr -d '\r')
@@ -48,7 +51,9 @@ for step in "${steps[@]}"; do
       ;;
     train)
       for cue in tests/roms/bin/*.cue; do
-        echo "train: $(basename "$cue" .cue): $("$bin" "$cue" --frames "$frames" 2>&1 | tail -1)"
+        n=$frames
+        [ "$(basename "$cue" .cue)" = pgomix ] && n=$mix_frames
+        echo "train: $(basename "$cue" .cue): $("$bin" "$cue" --frames "$n" 2>&1 | tail -1)"
       done
       ;;
     merge)
