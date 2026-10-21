@@ -1,0 +1,250 @@
+diff --git a/peach-core/src/lib.rs b/peach-core/src/lib.rs
+index 6bc1c81..42b86da 100644
+--- a/peach-core/src/lib.rs
++++ b/peach-core/src/lib.rs
+@@ -24,6 +24,19 @@ pub mod vdp2;
+ use bus::Bus;
+ use sh2::{Sh2, Step};
+ 
++/// MEASUREMENT ONLY: books a sampled step's time in step_cpu (less the step) and in events().
++fn meter_after(ta: u64, tb: u64) {
++    let tc = sh2::meter::tsc();
++    sh2::meter::M.with(|m| {
++        let mut m = m.borrow_mut();
++        if let Some(st) = m.last.take() {
++            m.step += st;
++            m.step_cpu += (tb - ta).saturating_sub(st);
++            m.events += tc - tb;
++        }
++    });
++}
++
+ /// The picture the machine shows: width, height and RGBA8 rows, VDP2's last completed field
+ /// (black 320 x 224 until the first V-blank-in).
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -883,11 +896,25 @@ impl Saturn {
+     fn catch_up(&mut self, c: usize, t: u64) {
+         while self.cpu[c].cycles < t {
+             self.cpu[c].yield_shared = false;
++            let s = self.cpu[c].instructions & 255 == 0;
++            let ta = if s { sh2::meter::tsc() } else { 0 };
+             self.step_cpu(c, t);
++            let tb = if s { sh2::meter::tsc() } else { 0 };
+             self.events();
++            if s {
++                meter_after(ta, tb);
++            }
+         }
+     }
+ 
++    /// MEASUREMENT ONLY: run_frame, its time booked.
++    pub fn run_frame_metered(&mut self) {
++        let t = sh2::meter::tsc();
++        self.run_frame();
++        let d = sh2::meter::tsc() - t;
++        sh2::meter::M.with(|m| m.borrow_mut().outer += d);
++    }
++
+     /// Runs one frame: one field of the screen timing (263 lines).
+     ///
+     /// Both schedules order every cache-through access (shared memory, MINIT/SINIT, the SMPC,
+@@ -909,13 +936,19 @@ impl Saturn {
+                 while self.cpu[0].cycles < end {
+                     let target = (self.cpu[0].cycles + s as u64).min(end).min(self.next_event().max(self.cpu[0].cycles + 1));
+                     while self.cpu[0].cycles < target {
++                        let s = self.cpu[0].instructions & 255 == 0;
++                        let ta = if s { sh2::meter::tsc() } else { 0 };
+                         self.cpu[0].yield_shared = self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles;
+                         if self.step_cpu(0, target) == Step::Yield {
+                             let t = self.cpu[0].cycles;
+                             self.catch_up(1, t);
+                             continue;
+                         }
++                        let tb = if s { sh2::meter::tsc() } else { 0 };
+                         self.events();
++                        if s {
++                            meter_after(ta, tb);
++                        }
+                     }
+                     if self.slave_on {
+                         let t = self.cpu[0].cycles;
+diff --git a/peach-core/src/sh2/mod.rs b/peach-core/src/sh2/mod.rs
+index 8c2f87a..297291c 100644
+--- a/peach-core/src/sh2/mod.rs
++++ b/peach-core/src/sh2/mod.rs
+@@ -7,6 +7,33 @@
+ //! CLEAN-ROOM's "Choices on ambiguities".
+ 
+ pub mod cache;
++
++/// MEASUREMENT ONLY (scripts/measure/sh2-step-time.diff): one instruction in 256 per CPU timed
++/// in segments with the TSC.
++pub mod meter {
++    use std::cell::RefCell;
++    #[derive(Default)]
++    pub struct Meter {
++        pub n: u64,
++        pub pre: u64,
++        pub fetch: u64,
++        pub exec: u64,
++        pub step: u64,
++        pub step_cpu: u64,
++        pub events: u64,
++        pub outer: u64,
++        pub last: Option<u64>,
++        pub ops: Vec<u16>,
++    }
++    thread_local! { pub static M: RefCell<Meter> = RefCell::new(Meter::default()); }
++    #[inline(always)]
++    pub fn tsc() -> u64 {
++        unsafe { core::arch::x86_64::_rdtsc() }
++    }
++    pub fn is_illegal(op: u16) -> bool {
++        super::exec::is_illegal(op)
++    }
++}
+ mod exec;
+ pub mod onchip;
+ // save states (crate::state): `id` is fixed by construction
+@@ -630,6 +657,8 @@ impl Sh2 {
+ 
+     /// Runs one instruction (with its delay slot, if a branch) or takes one exception.
+     pub fn step<B: Sh2Bus>(&mut self, bus: &mut B) -> Step {
++        let sampled = self.instructions & 255 == 0;
++        let t0 = if sampled { meter::tsc() } else { 0 };
+         // An input-capture interrupt the other CPU may still raise must not be missed: with ICIE
+         // on, a CPU ahead of the other waits for it before every instruction.
+         if self.yield_shared && self.onchip.frt.tier & 0x80 != 0 {
+@@ -662,10 +691,12 @@ impl Sh2 {
+         {
+             return Step::Yield;
+         }
++        let t1 = if sampled { meter::tsc() } else { 0 };
+         let op = self.fetch(bus, pc);
+         if op & 0xFF00 == HLE_TRAP && pc < 0x0008_0000 {
+             return Step::Hle(op as u8);
+         }
++        let t2 = if sampled { meter::tsc() } else { 0 };
+         self.instructions += 1;
+         self.cycles += 1;
+         self.pc = pc.wrapping_add(2);
+@@ -675,6 +706,20 @@ impl Sh2 {
+             let ret = self.pc;
+             self.exception(bus, vector::CPU_ADDRESS_ERROR, ret);
+         }
++        if sampled {
++            let t3 = meter::tsc();
++            meter::M.with(|m| {
++                let mut m = m.borrow_mut();
++                m.n += 1;
++                m.pre += t1 - t0;
++                m.fetch += t2 - t1;
++                m.exec += t3 - t2;
++                m.last = Some(t3 - t0);
++                if m.ops.len() < 1 << 20 {
++                    m.ops.push(op);
++                }
++            });
++        }
+         Step::Ran
+     }
+ 
+diff --git a/peach-test/src/main.rs b/peach-test/src/main.rs
+index b1f4801..d6b72c5 100644
+--- a/peach-test/src/main.rs
++++ b/peach-test/src/main.rs
+@@ -100,6 +100,58 @@ fn main() -> ExitCode {
+     }
+ }
+ 
++/// MEASUREMENT ONLY (scripts/measure/sh2-step-time.diff): the meter's segments as ms a frame.
++fn meter_report(t: std::time::Instant, i0: [u64; 2], f0: u32, saturn: &peach_core::Saturn) {
++    use peach_core::sh2::meter::{M, is_illegal, tsc};
++    use std::hint::black_box;
++    let wall = t.elapsed().as_secs_f64();
++    let frames = (saturn.frame() as u32 + 1 - f0) as f64;
++    let insns = [saturn.cpu[0].instructions - i0[0], saturn.cpu[1].instructions - i0[1]];
++    let total = (insns[0] + insns[1]) as f64;
++    // the TSC's cost per read, best of 5
++    let o = (0..5)
++        .map(|_| {
++            let a = tsc();
++            for _ in 0..1_000_000 {
++                black_box(tsc());
++            }
++            (tsc() - a) as f64 / 1e6
++        })
++        .fold(f64::MAX, f64::min);
++    M.with(|m| {
++        let m = m.borrow();
++        let tsc_per_s = m.outer as f64 / wall;
++        // decode proxy: is_illegal's two-level match over the sampled opcodes, less the loop
++        let ops = &m.ops;
++        let reps = (4_000_000 / ops.len().max(1)).max(1);
++        let a = tsc();
++        for _ in 0..reps {
++            for &op in ops {
++                black_box(black_box(op));
++            }
++        }
++        let b = tsc();
++        for _ in 0..reps {
++            for &op in ops {
++                black_box(is_illegal(black_box(op)));
++            }
++        }
++        let c = tsc();
++        let dec = ((c - b) as f64 - (b - a) as f64) / (reps * ops.len()).max(1) as f64;
++        let n = m.n.max(1) as f64;
++        let ms = |ticks_per_insn: f64| ticks_per_insn.max(0.0) * total / tsc_per_s * 1000.0 / frames;
++        let per = |sum: u64, reads: f64| sum as f64 / n - reads * o;
++        println!("meter: frames {frames} from {f0}, wall {:.2} ms/frame, insns {} + {} ({:.0}/frame), sampled {}, tsc {:.2} GHz, read {o:.1} ticks", wall * 1000.0 / frames, insns[0], insns[1], total / frames, m.n, tsc_per_s / 1e9);
++        println!("meter: run_frame {:.2} ms/frame", m.outer as f64 / tsc_per_s * 1000.0 / frames);
++        println!("meter: step pre-fetch checks {:.2} ms/frame ({:.1} ticks/insn)", ms(per(m.pre, 1.0)), per(m.pre, 1.0));
++        println!("meter: step fetch {:.2} ms/frame ({:.1})", ms(per(m.fetch, 1.0)), per(m.fetch, 1.0));
++        println!("meter: step execute {:.2} ms/frame ({:.1})", ms(per(m.exec, 1.0)), per(m.exec, 1.0));
++        println!("meter:   of which decode (proxy) {:.2} ms/frame ({dec:.1})", ms(dec));
++        println!("meter: step_cpu less step {:.2} ms/frame ({:.1})", ms(per(m.step_cpu, 3.0)), per(m.step_cpu, 3.0));
++        println!("meter: events() per insn {:.2} ms/frame ({:.1})", ms(per(m.events, 1.0)), per(m.events, 1.0));
++    });
++}
++
+ fn run(args: &Args) -> anyhow::Result<bool> {
+     if args.info {
+         let mut disc = peach_test::open_disc(&args.disc)?;
+@@ -140,8 +192,16 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+     let mut pcm = Vec::new();
+     let mut last: Option<(u64, u32)> = None;
+     let end = saturn.frame() as u32 + args.frames;
++    // MEASUREMENT ONLY: PEACH_METER_FROM=<frame> starts the meter's window at that frame
++    let meter_from: u32 = std::env::var("PEACH_METER_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
++    let mut meter_start: Option<(std::time::Instant, [u64; 2], u32)> = None;
+     for _ in 0..args.frames {
+         let next = saturn.frame() as u32 + 1;
++        if next >= meter_from && meter_start.is_none() {
++            use peach_core::sh2::meter::M;
++            M.with(|m| *m.borrow_mut() = Default::default());
++            meter_start = Some((std::time::Instant::now(), [saturn.cpu[0].instructions, saturn.cpu[1].instructions], next));
++        }
+         if let Some((s, l, _)) = watch.filter(|w| w.2 <= next) {
+             for c in saturn.cpu.iter_mut().filter(|c| c.watch.is_none()) {
+                 c.watch = Some((s, l, Vec::new()));
+@@ -151,7 +211,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+             let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |a, p| a | p.2);
+             saturn.bus.smpc.pads[0] = Some(held);
+         }
+-        saturn.run_frame();
++        if meter_start.is_some() { saturn.run_frame_metered() } else { saturn.run_frame() }
+         pcm.extend(saturn.drain_audio());
+         let f = saturn.frame() as u32;
+         if let (true, Some(dir)) = (args.png_at.contains(&f), &args.png_at_dir) {
+@@ -292,6 +352,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+             None => println!("tty: none"),
+         }
+     }
++    if let Some((t, i0, f0)) = meter_start {
++        meter_report(t, i0, f0, &saturn);
++    }
+     let pic = saturn.picture();
+     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+     println!("frame {} {}x{} xxh3 {hash:016x}", saturn.frame(), pic.width, pic.height);
