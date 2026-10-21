@@ -127,8 +127,10 @@ The accumulators are 32-bit; the final output clips to 16 bits. In order:
   entry: bits 3-0, then 19-4).
 - **Effects.** EFREG 0-15 at EFSDL/EFPAN from slots 0-15's last word (Table 4.31), shifted and
   panned like the direct path. EXTS0/1 (slots 16-17's EFSDL/EFPAN, Table 4.31) are the external
-  digital audio input (Table 2.3, Fig 4.56). It is not modelled yet. ST-077 does not say what
-  drives it on the Saturn; CD-DA is the M5 candidate.
+  digital audio input (Table 2.3, Fig 4.56). On the Saturn that is the CD block's CD-DA (TB#2;
+  docs/CD-BLOCK.md "CD-DA"), one frame a sample. Choice: EXTS0 is the left channel and EXTS1 the
+  right, which the manual doesn't say; a title's hard-left EXTS0 and hard-right EXTS1
+  pans fit it. Test: `exts_mixes_through_slots_16_and_17`.
 - **MVOL (ours).** ST-077 gives no curve. We use 3 dB a step down from 15 (0 dB), and 0 mutes.
   It is applied to the sum, which is then clipped to 16 bits.
 
@@ -217,7 +219,7 @@ manual, or are "ours" where the manual gives no number (above).
   - The PLFO sign.
   - The memory mirrors.
 - **Not modelled:** MEM4MB's 1 Mbit map, VER (reads 0), the DMA's duration, the memory-cycle
-  waits, EXTS, and the DSP.
+  waits, and the DSP. (EXTS: built since, the CD-DA path.)
 - **Untested, for the second program (`sndtest2`):** KYONEX across slots; timers B and C and the
   shared SCILV column; CA/MSLC; MIXS read-back and EFREG through EFSDL/EFPAN; MVOL below 15; KRS,
   EGHOLD, LPSLNK and a measured EG timeline; every LFO wave, LFORE and depth; FM with MDXSL ≠

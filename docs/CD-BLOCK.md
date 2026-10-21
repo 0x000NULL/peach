@@ -120,8 +120,20 @@ and it is never read.
   - SCU DMA from the port (A-bus reads already exist).
 - `files.rs`: the file-system commands on Fig's `iso9660.rs` (directory numbers, the 254-entry
   window, file ids).
-- **CD-DA:** audio sectors in PLAY go to the SCSP's EXTS input. They are mixed there with the
-  levels the title sets (EFSDL/EFPAN for EXTS), at 44.1 kHz, which is already the SCSP's rate.
+- **CD-DA (built, M5 2026-10-20):** audio sectors in PLAY go to the SCSP's EXTS input
+  (`Cdb::audio`). Each sector is 588 frames of 16-bit little-endian left, right, read one frame a
+  sample. They are mixed there at the levels the title sets (EFSDL/EFPAN for EXTS, slots 16 and
+  17), at 44.1 kHz, which is already the SCSP's rate. TB#2 (preemphasis) confirms that CD-DA
+  passes through the SCSP's output stage.
+  - Choices: CD-DA plays at its own rate, 75 sectors a second, whatever the read speed, because
+    no document gives a CD-DA speed. Audio sectors are never buffered, so a full buffer doesn't
+    stop them. The queue to the SCSP holds at most two sectors, oldest dropped.
+  - Observed at runtime:
+    - Daytona USA (USA) plays track 3 once (PLAY 1000 0301 0000 0363, mode 00) and sets EXTS0 and
+      EXTS1 to EFSDL 3, centred (0060h).
+    - Guardian Heroes (USA) plays track 20 on endless repeat (mode 0Fh) for its title. It sets
+      EXTS0 to EFSDL 6 panned hard left (00DFh) and EXTS1 to EFSDL 6 hard right (00CFh), which
+      fits our EXTS0 = left.
 - **Save states:** a `CDB ` section with the registers, drive, selectors, buffer contents and
   pending events. The disc itself is not saved; it is identified by the game id.
 - **Out of scope** (listed in COMPAT): the MPEG card (the MPEG bits and commands answer REJECT),

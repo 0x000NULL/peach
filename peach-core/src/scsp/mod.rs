@@ -56,6 +56,8 @@ pub struct Scsp {
     mcieb: u16,
     /// The 68000's interrupt level from the pending, enabled sources.
     pub ipl: u8,
+    /// The external digital input (EXTS0, EXTS1) for this sample: the CD's audio (left, right).
+    pub exts: [i16; 2],
     noise: u32,
     /// A MIDI-out byte is "sending": the buffer empties at the next sample.
     midi_out_busy: bool,
@@ -78,6 +80,7 @@ impl Default for Scsp {
             mcipd: 0,
             mcieb: 0,
             ipl: 0,
+            exts: [0; 2],
             noise: 1,
             midi_out_busy: false,
         }
@@ -279,12 +282,13 @@ impl Scsp {
                 mixs[s.isel()] += (out << 4) >> (7 - s.imxl());
             }
         }
-        // the DSP's outputs (EFREG 0-15) at the levels and pans in slots 0-15 (Table 4.31);
-        // EXTS0/1 (slots 16, 17: the external digital input, Fig 4.56) are not modelled yet
-        for i in 0..16 {
+        // the DSP's outputs (EFREG 0-15) at the levels and pans in slots 0-15, and the external
+        // input EXTS0/1 at slots 16 and 17's (Table 4.31, Fig 4.56). Choice: EXTS0 is the left
+        // channel of the input, EXTS1 the right (the manual doesn't say)
+        for i in 0..18 {
             let s = &self.slots[i];
             if s.efsdl() != 0 {
-                let ef = self.dsp[(EFREG_BASE - DSP_BASE) / 2 + i] as i16 as i32;
+                let ef = if i < 16 { self.dsp[(EFREG_BASE - DSP_BASE) / 2 + i] as i16 as i32 } else { self.exts[i - 16] as i32 };
                 let (a, b) = pan(ef >> (7 - s.efsdl()), s.efpan());
                 l += a;
                 r += b;
@@ -344,6 +348,7 @@ crate::fields!(Scsp {
     mcipd,
     mcieb,
     ipl,
+    exts,
     noise,
     midi_out_busy
 });
@@ -442,6 +447,21 @@ mod tests {
         s.write(0x000, 0x1000, 0xFFFF);
         s.write(0x000, 0x1800, 0xFFFF);
         assert!(s.slots[0].active(), "keyed on again after an OFF");
+    }
+
+    /// The external input (EXTS0/1, the CD's audio) reaches the output through slots 16 and
+    /// 17's EFSDL and EFPAN (Table 4.31, Fig 4.56); with EFSDL 0 it is not sent.
+    #[test]
+    fn exts_mixes_through_slots_16_and_17() {
+        let mut s = Scsp::default();
+        s.write(0x400, 15, 0xFFFF); // MVOL 15
+        s.exts = [0x1000, -0x0800];
+        assert_eq!(s.sample(), [0, 0], "EFSDL 0: not sent");
+        s.write(16 * 0x20 + 0x16, 7 << 5 | 0x1F, 0xFFFF); // EXTS0: full level, left only
+        s.write(17 * 0x20 + 0x16, 7 << 5 | 0x0F, 0xFFFF); // EXTS1: full level, right only
+        assert_eq!(s.sample(), [0x1000, -0x0800]);
+        s.write(16 * 0x20 + 0x16, 6 << 5 | 0x1F, 0xFFFF); // EXTS0 6 dB down
+        assert_eq!(s.sample(), [0x0800, -0x0800]);
     }
 
     /// The input mixer's sums land in the MIXS words at 100E80h, after MEMS (Figure 4.7):

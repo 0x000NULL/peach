@@ -693,6 +693,8 @@ impl Saturn {
             let t = self.next_sample();
             if t <= now {
                 self.sound_n += 1;
+                // the CD's audio output into the SCSP's external input, a frame a sample
+                self.bus.sound.side.scsp.exts = self.bus.cd.audio.pop_front().unwrap_or([0, 0]);
                 self.bus.sound.run_sample();
             }
             let line = self.bus.sound.side.scsp.main_irq();

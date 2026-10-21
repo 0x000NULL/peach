@@ -97,6 +97,9 @@ pub struct Cdb {
     pub answer_unread: bool,
     /// Something the machine should log (an unknown command), taken by `Saturn`.
     pub notes: Vec<String>,
+    /// CD-DA played: stereo frames (left, right) on their way to the SCSP's external input
+    /// (EXTS), one taken a sample (`Saturn`).
+    pub audio: VecDeque<[i16; 2]>,
 }
 
 impl Default for Cdb {
@@ -122,6 +125,7 @@ impl Default for Cdb {
             next_report: 0,
             answer_unread: false,
             notes: Vec::new(),
+            audio: VecDeque::new(),
         }
     }
 }
@@ -460,9 +464,11 @@ impl Cdb {
     pub fn advance(&mut self, now: u64) {
         while self.next_sector <= now {
             let t = self.next_sector;
-            self.read_sector();
-            self.next_sector =
-                if self.drive.status == status::PLAY { t + self.clock / if self.drive.double { 150 } else { 75 } } else { u64::MAX };
+            let audio = self.read_sector();
+            // Choice: CD-DA plays at its own rate, 75 sectors a second (44.1 kHz), whatever the
+            // read speed; the documents give no CD-DA speed (docs/CD-BLOCK.md)
+            let per_second = if audio || !self.drive.double { 75 } else { 150 };
+            self.next_sector = if self.drive.status == status::PLAY { t + self.clock / per_second } else { u64::MAX };
         }
         if self.next_report <= now {
             if !self.answer_unread {
@@ -472,8 +478,9 @@ impl Cdb {
         }
     }
 
-    /// One sector from the disc into the selector the CD device feeds (ST-38 §5.3).
-    fn read_sector(&mut self) {
+    /// One sector from the disc into the selector the CD device feeds (ST-38 §5.3); a CD-DA
+    /// sector goes to the audio output instead. Returns whether the sector was CD-DA.
+    fn read_sector(&mut self) -> bool {
         if self.drive.fad >= self.drive.end {
             // ST-38 4.2(4): repeat while under the maximum (0Fh: endless), else pause there
             let d = &mut self.drive;
@@ -483,41 +490,55 @@ impl Cdb {
             } else {
                 d.status = status::PAUSE;
                 self.hirq |= hirq::PEND;
-                return;
+                return false;
             }
         }
-        if self.buffered() >= BUFFER_SECTORS {
-            // ST-38 4.2(5): a full buffer pauses the drive (it resumes when there is room)
-            self.hirq |= hirq::BFUL;
-            return;
-        }
-        let Some(disc) = self.disc.as_mut() else { return };
+        let Some(disc) = self.disc.as_mut() else { return false };
         // CD-DA sectors play to the audio output and are not buffered (a model; the documents
         // are silent). Observed at run time: a title starts its
         // music with the CD device still connected to filter 0, and on leaving the title it
         // drains partition 0 and runs what it holds; with the music's sectors there it ran them.
+        // The output is the SCSP's external digital input (EXTS, ST-077 Fig 4.56; TB#2: CD-DA
+        // passes the SCSP's DAC): 588 frames of 16-bit little-endian left, right (Red Book)
         if disc.track_at(self.drive.fad).is_some_and(|t| t.kind == TrackKind::Audio) {
+            let mut raw = [0u8; SECTOR];
+            let _ = disc.read_raw(self.drive.fad, &mut raw);
+            for f in raw.chunks_exact(4) {
+                self.audio.push_back([i16::from_le_bytes([f[0], f[1]]), i16::from_le_bytes([f[2], f[3]])]);
+            }
+            // a bounded queue: two sectors' worth of lag at most (the sound side drains it)
+            while self.audio.len() > 2 * SECTOR / 4 {
+                self.audio.pop_front();
+            }
             self.drive.fad += 1;
-            return;
+            return true;
+        }
+        if self.buffered() >= BUFFER_SECTORS {
+            // ST-38 4.2(5): a full buffer pauses the drive (it resumes when there is room)
+            self.hirq |= hirq::BFUL;
+            return false;
         }
         let mut raw = Box::new([0u8; SECTOR]);
-        let _ = disc.read_raw(self.drive.fad, &mut raw);
+        if let Some(disc) = self.disc.as_mut() {
+            let _ = disc.read_raw(self.drive.fad, &mut raw);
+        }
         let sector = Sector { fad: self.drive.fad, raw };
         self.drive.fad += 1;
         let mut at = self.drive.conn;
         // a chain of filters, each passing to its partition or on to the next filter
         for _ in 0..SELECTORS {
-            let Some(f) = self.filters.get(at as usize).copied() else { return };
+            let Some(f) = self.filters.get(at as usize).copied() else { return false };
             let (start, n) = f.range;
             if n == 0 || (start..start + n).contains(&sector.fad) {
                 if let Some(p) = self.parts.get_mut(f.true_to as usize) {
                     p.push_back(sector);
                     self.hirq |= hirq::CSCT;
                 }
-                return;
+                return false;
             }
             at = f.false_to;
         }
+        false
     }
 }
 
@@ -605,6 +626,7 @@ mod saved {
             self.next_sector.put(w);
             self.next_report.put(w);
             self.answer_unread.put(w);
+            self.audio.put(w);
         }
         fn get(&mut self, r: &mut Reader) -> Result<(), StateError> {
             self.hirq.get(r)?;
@@ -628,7 +650,8 @@ mod saved {
             self.actual.get(r)?;
             self.next_sector.get(r)?;
             self.next_report.get(r)?;
-            self.answer_unread.get(r)
+            self.answer_unread.get(r)?;
+            Field::get(&mut self.audio, r)
         }
     }
 }
@@ -670,6 +693,36 @@ mod tests {
         // two 2048-byte sectors: 2048 words, in CR1 low and CR2
         let a = issue(&mut cdb, [0x5300, 0, 0, 0]);
         assert_eq!((a[0] & 0xFF, a[1]), (0, 0x800));
+    }
+
+    /// PLAY over an audio track sends its frames, in order and as left/right pairs, to the
+    /// audio output (the SCSP's EXTS) at 75 sectors a second, whatever the read speed, and
+    /// buffers nothing in the partitions.
+    #[test]
+    fn cd_da_plays_to_the_audio_output_at_its_own_rate() {
+        // track 2: 4 sectors of frames (k, -k) for k = 0.. (16-bit little-endian, Red Book)
+        let frames = 4 * SECTOR / 4;
+        let pcm: Vec<u8> = (0..frames as i16).flat_map(|k| [k.to_le_bytes(), (-k).to_le_bytes()].concat()).collect();
+        let disc = crate::disc::testdisc::build(&[0u8; 256], &[("0.BIN;1", vec![1; 10])], &[pcm]);
+        let clock = 75 * 1000;
+        let mut cdb = Cdb::with_disc(disc, clock);
+        assert!(cdb.drive.double, "the drive reads at double speed");
+        // PLAY from track 2 index 1 to its end (bit 23 clear: by track and index)
+        issue(&mut cdb, [0x1000, 0x0201, 0x0000, 0x0201]);
+        assert_eq!(cdb.drive.status, status::PLAY);
+        let first = cdb.drive.fad;
+        // the first sector lands one double-speed sector-time after the command, then one
+        // 1x sector-time (1000 clocks) apart
+        cdb.advance(500);
+        assert_eq!(cdb.audio.len(), 588, "the first sector");
+        cdb.advance(1000);
+        assert_eq!(cdb.audio.len(), 588, "not yet the second (1x: 1000 clocks a sector)");
+        cdb.advance(1500);
+        assert_eq!(cdb.audio.len(), 2 * 588);
+        assert_eq!(cdb.drive.fad, first + 2);
+        let got: Vec<[i16; 2]> = cdb.audio.iter().copied().take(3).collect();
+        assert_eq!(got, [[0, 0], [1, -1], [2, -2]]);
+        assert!(cdb.parts.iter().all(|p| p.is_empty()), "CD-DA is not buffered");
     }
 
     #[test]
