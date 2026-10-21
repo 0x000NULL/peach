@@ -24,3 +24,8 @@ daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 scr
 # path (the Ranking screen); floor from the baseline dispatch 39498243780 at 46a1ea2
 daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=77 | | 700+20:START
 pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0 unhandled=0 screens>=4
+# gh-play: past the title into stage 1's gameplay (2026-10-20): Start through the title, mode menu
+# (Story), Player Select (Han) and STAGE-01, then C (GH's attack and dialogue button) every 90
+# frames through the opening dialogue; gameplay from about frame 13000. Floor from the baseline at
+# 0b1ca6b on the Linux box (approved path)
+gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhandled=0 screens>=357 | | 8800+10:START 9100+10:START 9400+10:START 9700+10:START 10000+10:START 10500+10:C 10590+10:C 10680+10:C 10770+10:C 10860+10:C 10950+10:C 11040+10:C 11130+10:C 11220+10:C 11310+10:C 11400+10:C 11490+10:C 11580+10:C 11670+10:C 11760+10:C 11850+10:C 11940+10:C 12030+10:C 12120+10:C 12210+10:C 12300+10:C 12390+10:C 12480+10:C 12570+10:C 12660+10:C 12750+10:C 12840+10:C 12930+10:C 13020+10:C 13110+10:C 13200+10:C 13290+10:C 13380+10:C 13470+10:C 13560+10:C 13650+10:C 13740+10:C 13830+10:C

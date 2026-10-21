@@ -610,6 +610,53 @@ pub mod tests {
         }
     }
 
+    /// Guardian Heroes (USA) played through the frontend's input path (PEACH_ROMS; skipped when
+    /// unset; read only): the keys the default keyboard layout maps (Enter for START, C for C)
+    /// go through the key map and `input::controller` into `Console::set_input`, along the
+    /// gh-play probe's path (scripts/title-probes.txt): Start through the title, mode menu,
+    /// Player Select and STAGE-01, then C every 90 frames through the dialogue into stage 1's
+    /// gameplay. A headless machine given the same pad bits directly draws the same pictures,
+    /// every 30 frames, and the gameplay keeps changing the picture. A title run: slow in debug.
+    #[test]
+    fn guardian_heroes_plays_through_the_frontend_input_path() {
+        let Some(roms) = peach_test::roms_dir() else {
+            eprintln!("PEACH_ROMS unset: skipped");
+            return;
+        };
+        let dir = "Guardian Heroes (USA)";
+        let cue = roms.join(dir).join(format!("{dir}.cue"));
+        let held = |f: u32| {
+            let start = [8800, 9100, 9400, 9700, 10000].iter().any(|&s| (s..s + 10).contains(&f));
+            let c = (10500..14000).contains(&f) && (f - 10500) % 90 < 10;
+            (start, c)
+        };
+        let keymap = crate::input::default_keymap();
+        let mut c = Console::open(&cue).unwrap();
+        let mut s = peach_test::open(&cue).unwrap();
+        let mut late = std::collections::HashSet::new();
+        for _ in 0..14000 {
+            let f = c.frame_count() as u32 + 1;
+            let (start, button_c) = held(f);
+            use minifb::Key;
+            let down: Vec<Key> = [(start, Key::Enter), (button_c, Key::C)].iter().filter(|k| k.0).map(|k| k.1).collect();
+            let keys = keymap.mask(|k| down.contains(&k));
+            c.set_input(crate::input::controller(crate::input::PadType::Saturn, keys, 0, [0; 4], 0.0, false));
+            c.run_frame();
+            let bits = if start { crate::input::START } else { 0 } | if button_c { crate::input::C } else { 0 };
+            s.bus.smpc.pads[0] = Some(bits);
+            s.run_frame();
+            if f % 30 == 0 {
+                let (p, q) = (c.saturn.picture(), s.picture());
+                let h = peach_test::frame_hash(p.width, p.height, &p.rgba);
+                assert_eq!(h, peach_test::frame_hash(q.width, q.height, &q.rgba), "frame {f}: the frontend's machine went its own way");
+                if f >= 13000 {
+                    late.insert(h);
+                }
+            }
+        }
+        assert!(late.len() >= 20, "stage 1's gameplay changes the picture: {} pictures from frame 13000", late.len());
+    }
+
     #[test]
     fn the_test_disc_draws_a_picture() {
         let mut c = console();
