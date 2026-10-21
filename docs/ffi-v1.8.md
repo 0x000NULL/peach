@@ -1,6 +1,6 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: FROZEN 2026-10-21 at 85eb760, agreed by both apps; any change is a new revision.**
+**Status: FROZEN 2026-10-21 at 85eb760 (head CI 39650039851 at 4e3da4e green), agreed by both apps; any change is a new revision. Implemented in peach-ffi at 7bab73c (CI 39651867314).**
 Android agreed to the five open questions, to FB_ERR_IO (its glue reads
 statuses as u32) and to iOS's amendments (a), (b), (d), (e). iOS agreed after six amendments (the
 trigger threshold, a short `set_axes`, the multi-disc rule (g), `disc_id`'s alphabet, short reads,
