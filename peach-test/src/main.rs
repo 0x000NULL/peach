@@ -35,9 +35,14 @@ struct Args {
     /// identical reads as one line, and print a summary per address (docs/CD-BLOCK.md).
     #[arg(long)]
     trace_cdb: Option<PathBuf>,
-    /// Write the last N instructions run (both CPUs, with their registers) to FILE.
+    /// Write the last N instructions run (both CPUs: the PC and the registers; no opcodes) to FILE.
     #[arg(long, num_args = 2, value_names = ["N", "FILE"])]
     trace_insns: Option<Vec<String>>,
+    /// With --trace-insns, also record each instruction's opcode: our own test programs only,
+    /// never a title (CLEAN-ROOM: a title's code is not decoded, whether its own or a linked
+    /// library's).
+    #[arg(long)]
+    trace_opcodes: bool,
     /// With --trace-cdb, also trace the SMPC's registers.
     #[arg(long)]
     trace_smpc: bool,
@@ -176,6 +181,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     if let Some(t) = &args.trace_insns {
         saturn.insn_limit = t[0].parse()?;
         saturn.insns = Some(Default::default());
+        saturn.insn_opcodes = args.trace_opcodes;
     }
     if let Some(p) = &args.load_state {
         let data = std::fs::read(p)?;

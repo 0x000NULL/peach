@@ -87,7 +87,9 @@ pub struct Insn {
     pub cpu: u8,
     pub time: u64,
     pub pc: u32,
-    pub op: u16,
+    /// The opcode, only when `insn_opcodes` asked for it: our own programs only. A title's code
+    /// is never decoded, so its traces carry PCs and register values alone (CLEAN-ROOM).
+    pub op: Option<u16>,
     pub r: [u32; 16],
     pub pr: u32,
     pub sr: u32,
@@ -95,7 +97,12 @@ pub struct Insn {
 
 impl std::fmt::Display for Insn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:>12} {} {:08X} {:04X} pr {:08X} sr {:03X} r", self.time, self.cpu, self.pc, self.op, self.pr, self.sr)?;
+        write!(f, "{:>12} {} {:08X} ", self.time, self.cpu, self.pc)?;
+        match self.op {
+            Some(op) => write!(f, "{op:04X}")?,
+            None => write!(f, "----")?,
+        }
+        write!(f, " pr {:08X} sr {:03X} r", self.pr, self.sr)?;
         for x in self.r {
             write!(f, " {x:08X}")?;
         }
@@ -127,6 +134,9 @@ pub struct Saturn {
     /// docs/CD-BLOCK.md).
     pub insns: Option<std::collections::VecDeque<Insn>>,
     pub insn_limit: usize,
+    /// Record each traced instruction's opcode (`Insn::op`): for our own programs only, never a
+    /// title (CLEAN-ROOM: a title's code is not decoded). Off by default.
+    pub insn_opcodes: bool,
     /// Instructions still to record before the trace freezes (EXPERIMENT, PEACH_TRACE_AFTER_BUP:
     /// the trace then ends that many instructions after the BUP entry's call).
     trace_stop_in: Option<usize>,
@@ -233,6 +243,7 @@ impl Saturn {
             trace: None,
             insns: None,
             insn_limit: 0,
+            insn_opcodes: false,
             trace_stop_in: None,
             bup_calls_seen: 0,
             log_services: false,
@@ -772,7 +783,7 @@ impl Saturn {
                 v.pop_front();
             }
             let cpu = &self.cpu[c];
-            let op = sh2::Sh2Bus::peek16(&mut self.bus, cpu.pc);
+            let op = if self.insn_opcodes { Some(sh2::Sh2Bus::peek16(&mut self.bus, cpu.pc)) } else { None };
             v.push_back(Insn { cpu: c as u8, time: cpu.cycles, pc: cpu.pc, op, r: cpu.r, pr: cpu.pr, sr: cpu.sr });
         }
         let r = self.cpu[c].step(&mut self.bus);
