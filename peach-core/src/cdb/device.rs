@@ -169,6 +169,41 @@ impl Cdb {
         c
     }
 
+    /// The tray opened by hand (ST-38 Fig 4.1, "Manual Open"): the drive stops in <OPEN>, the
+    /// session information (the TOC) is cleared (ST-38 4.2: "initialized when the tray is
+    /// opened"), and DCHG is raised (HIRQ bit 5: "disk has changed (tray is open)"). The disc
+    /// comes out; the host information (filters, partitions, sector lengths) stays ("tray
+    /// opening is ignored"). docs/CD-BLOCK.md "The tray".
+    pub fn open_tray(&mut self) -> Option<Disc> {
+        self.drive.status = status::OPEN;
+        self.drive.standby_at = u64::MAX;
+        self.next_sector = u64::MAX;
+        self.toc.clear();
+        self.audio.clear();
+        self.hirq |= hirq::DCHG;
+        self.disc.take()
+    }
+
+    /// The tray closed by hand ("Manual Close") on `disc`: its TOC is read and the drive pauses
+    /// at FAD 150 ("There is a disc"; the startup position), the standby time running from `now`;
+    /// with no disc it reports <NODISC>. Choice: the transition's <BUSY> and the TOC read take no
+    /// time (ST-38 gives none).
+    pub fn close_tray(&mut self, disc: Option<Disc>, now: u64) {
+        match disc {
+            Some(d) => {
+                self.toc = toc_words(&d);
+                self.disc = Some(d);
+                let dr = &mut self.drive;
+                (dr.fad, dr.start, dr.end, dr.repeats) = (150, 150, 150, 0);
+                self.pause(now);
+            }
+            None => {
+                self.drive.status = status::NODISC;
+                self.drive.standby_at = u64::MAX;
+            }
+        }
+    }
+
     /// The drive pauses where it is (ST-38 1.6(2): the standby time runs from here).
     fn pause(&mut self, now: u64) {
         self.drive.status = status::PAUSE;
@@ -827,6 +862,30 @@ mod tests {
         let got: Vec<[i16; 2]> = cdb.audio.iter().copied().take(3).collect();
         assert_eq!(got, [[0, 0], [1, -1], [2, -2]]);
         assert!(cdb.parts.iter().all(|p| p.is_empty()), "CD-DA is not buffered");
+    }
+
+    /// The tray by hand (ST-38 Fig 4.1): opened, the drive is <OPEN> with DCHG raised, no TOC and
+    /// no disc, the filters kept; closed on another disc, it pauses at FAD 150 with that disc's
+    /// TOC; closed on nothing, <NODISC>.
+    #[test]
+    fn the_tray_opens_and_closes_by_hand() {
+        let one = crate::disc::testdisc::build(&[0u8; 256], &[("0.BIN;1", vec![1; 10])], &[]);
+        let two = disc_with_audio();
+        let two_toc = toc_words(&two);
+        let mut cdb = Cdb::with_disc(one, 1000);
+        cdb.filters[1].range = (5, 6);
+        cdb.hirq &= !hirq::DCHG;
+        let out = cdb.open_tray();
+        assert!(out.is_some() && cdb.disc.is_none());
+        assert_eq!((cdb.drive.status, cdb.hirq & hirq::DCHG, cdb.toc.len()), (status::OPEN, hirq::DCHG, 0));
+        assert_eq!(cdb.filters[1].range, (5, 6), "host information survives the tray");
+        cdb.close_tray(Some(two), 2000);
+        assert_eq!((cdb.drive.status, cdb.drive.fad), (status::PAUSE, 150));
+        assert_eq!(cdb.toc, two_toc);
+        assert_eq!(cdb.drive.standby_at, 2000 + 1000 * STANDBY_DEFAULT as u64, "the standby time runs from the close");
+        cdb.open_tray();
+        cdb.close_tray(None, 3000);
+        assert_eq!((cdb.drive.status, cdb.disc.is_none()), (status::NODISC, true));
     }
 
     fn disc_with_audio() -> Disc {

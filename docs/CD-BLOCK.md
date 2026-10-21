@@ -190,6 +190,18 @@ distinct arguments were then checked against ST-38 and TB#8.
 - **75h**: not in ST-38's list (as before).
 - **50h buffer size** (6.1): the total of 200 sectors is still a model.
 
+## The tray (M7, for the apps' disc swap)
+
+From ST-38 alone (Fig 4.1, 4.2, the HIRQ bits): `Cdb::open_tray` is the "Manual Open". The
+drive goes to <OPEN>, DCHG (HIRQ bit 5, "disk has changed (tray is open)") is raised, and the
+session information, the TOC, is cleared ("initialized when the tray is opened"). The host
+information (filters, partitions, sector lengths) stays ("tray opening is ignored").
+`Cdb::close_tray` is the "Manual Close": the TOC is read and the drive pauses at FAD 150 ("there
+is a disc"), or reports <NODISC> with none. Our choices, since ST-38 gives no times: the
+transition's <BUSY> and the TOC read take no time, and the apps hold the tray open for 60 fields
+(CORE-ABI v1.3's swap). How a title reacts to DCHG is the title's own code, which is not read;
+which discs may go in is the apps' rule (docs/ffi-v1.8.md rule (g)).
+
 ## Tests
 
 - **`cdtest`, our own MIT program**, on a `testdisc.rs` disc with a data track and two audio

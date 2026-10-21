@@ -369,6 +369,24 @@ impl Saturn {
         self.bus.cd.disc.as_mut()
     }
 
+    /// Opens the tray by hand: the disc comes out, the drive reports <OPEN> and raises DCHG
+    /// (`Cdb::open_tray`, docs/CD-BLOCK.md "The tray").
+    pub fn open_tray(&mut self) -> Option<disc::Disc> {
+        self.bus.cd.open_tray()
+    }
+
+    /// Closes the tray by hand on `disc` (or on nothing): the drive reads its TOC and pauses, and
+    /// [`Saturn::ip`] becomes the new disc's header (an empty tray keeps the last one, so a state's
+    /// identity stays the game's). The cartridge stays (chosen at power-on). Which discs may go
+    /// in is the caller's rule (the apps': docs/ffi-v1.8.md rule (g)).
+    pub fn close_tray(&mut self, mut disc: Option<disc::Disc>) {
+        if let Some(h) = disc.as_mut().and_then(|d| disc::ip::read_header(d).ok()) {
+            self.ip = Some(h);
+        }
+        let now = self.now();
+        self.bus.cd.close_tray(disc, now);
+    }
+
     /// The HLE boot of the master (ST-079B's flow, ST-040's IP): load the IP and the first-read
     /// file, set the state the boot leaves, enter the IP code. The security and area checks are
     /// not made: Peach plays the disc in its own region (`docs/HLE-BIOS.md`).
