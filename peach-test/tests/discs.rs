@@ -153,3 +153,31 @@ fn guardian_heroes_state_round_trips_mid_read() {
     }
     assert!(a.save_state() == b.save_state(), "the states differ 300 frames after the load");
 }
+
+/// Guardian Heroes (USA) plays into stage 1: Start held 10 frames at 8800, 9100, 9400, 9700 and
+/// 10000 (the title, STORY MODE, Player Select with Han, STAGE-01), then C (its attack and
+/// dialogue button) held 10 frames every 90 from 10500, through the opening dialogue. Frame 14500
+/// is gameplay in the burning inn: the HUD, three enemies, fire (the gh-play probe's path). The
+/// golden was pinned after the sheet review (2026-10-20). A title run: slow in debug.
+#[test]
+fn guardian_heroes_stage_one() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Guardian Heroes (USA)";
+    let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
+    for _ in 0..14500 {
+        let f = s.frame() as u32 + 1;
+        let start = [8800, 9100, 9400, 9700, 10000].iter().any(|&t| (t..t + 10).contains(&f));
+        let c = f >= 10500 && (f - 10500) % 90 < 10;
+        if s.bus.smpc.pads[0].is_some() {
+            use peach_core::smpc::pad;
+            s.bus.smpc.pads[0] = Some(if start { pad::START } else { 0 } | if c { pad::C } else { 0 });
+        }
+        s.run_frame();
+    }
+    let pic = s.picture();
+    let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+    assert_eq!(format!("{hash:016x}"), "363300aed2955ff1", "GH's stage 1 changed: new contact sheet");
+}

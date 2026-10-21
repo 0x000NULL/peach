@@ -1609,6 +1609,61 @@ mod tests {
         }
     }
 
+    /// Guardian Heroes (USA)'s own save goes through the frontend and survives a restart
+    /// (PEACH_ROMS; skipped when unset; read only). A session plays, with the default keys
+    /// (Enter, the arrows, C) through `input::controllers`, the title, OPTION MODE, DIP Switch,
+    /// LEVEL set to HARD with Right, and Start out of both menus, which saves GUARDIAN_HE
+    /// through the backup library. The session writes `internal.bup` as it does on quit
+    /// (`flush_save`). A new session on the same file then shows DIP Switch with LEVEL HARD
+    /// without Right being pressed: the same picture as the first session's after its Right.
+    #[test]
+    fn guardian_heroes_saves_through_the_frontend_and_keeps_it_after_a_restart() {
+        let Some(roms) = peach_test::roms_dir() else {
+            eprintln!("PEACH_ROMS unset: skipped");
+            return;
+        };
+        let dir = "Guardian Heroes (USA)";
+        let cue = roms.join(dir).join(format!("{dir}.cue"));
+        let data = temp_dir("app-gh-bup");
+        let bup = data.join(crate::bup::FILE_NAME);
+        use minifb::Key;
+        // (first frame, frames held, key) in the machine's frame count
+        type Script = &'static [(u32, u32, Key)];
+        const TO_DIP: Script = &[(8800, 10, Key::Enter), (8900, 8, Key::Down), (8960, 8, Key::Down), (9020, 10, Key::Enter), (9200, 10, Key::C)];
+        const HARD_AND_OUT: Script = &[(9320, 8, Key::Right), (9680, 10, Key::Enter), (9900, 10, Key::Enter)];
+        let keymap = crate::input::default_keymap();
+        let types = Settings::default().pad_types;
+        // plays to `frames`, returning the picture's hash at each frame of `looks`
+        let run = |s: &mut Session, script: &[Script], frames: u32, looks: &[u32]| -> Vec<u64> {
+            s.set_paused(true);
+            let mut seen = Vec::new();
+            for f in 1..=frames {
+                let down: Vec<Key> = script.iter().flat_map(|p| p.iter()).filter(|(t, n, _)| (*t..t + n).contains(&f)).map(|p| p.2).collect();
+                let keys = keymap.mask(|k| down.contains(&k));
+                s.set_controllers(crate::input::controllers(types, keys, false, [0; 2], [[0; 4]; 2], &crate::input::PadReport::keyboard()));
+                assert!(s.step(), "frame {f}");
+                if looks.contains(&f) {
+                    let p = s.runner.with(|c| c.saturn.picture());
+                    seen.push(peach_test::frame_hash(p.width, p.height, &p.rgba));
+                }
+            }
+            seen
+        };
+        let mut s = Session::new(&cue, bup.clone(), AudioMode::Off, None, 10, 0).unwrap();
+        let first = run(&mut s, &[TO_DIP, HARD_AND_OUT], 10200, &[9300, 9400]);
+        assert_ne!(first[0], first[1], "Right changed LEVEL");
+        s.flush_save();
+        let file = std::fs::read(&bup).expect("internal.bup written");
+        assert!(file.windows(11).any(|w| w == b"GUARDIAN_HE"), "GH's save is in the file");
+        drop(s);
+        let mut again = Session::new(&cue, bup.clone(), AudioMode::Off, None, 10, 0).unwrap();
+        assert!(again.runner.with(|c| c.backup()) == file, "the next session reads it");
+        let second = run(&mut again, &[TO_DIP], 9400, &[9300, 9400]);
+        assert_eq!(second[1], first[1], "the restarted game shows LEVEL HARD on DIP Switch");
+        assert_ne!(second[1], first[0], "not LEVEL NORMAL");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     /// An unreadable `internal.bup` loads its `.bak` and the game window says so; with neither,
     /// the RAM starts empty and says that too.
     #[test]
