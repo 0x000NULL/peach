@@ -106,7 +106,8 @@ and it is never read.
 - `drive.rs`:
   - the status machine of Fig 4.1 and Table 4.5;
   - FAD, the play range, repeat and seek;
-  - reads at 75 or 150 sectors/s (1x or 2x).
+  - reads data at 150 sectors/s (2x; TB#8: standard speed cannot be set for data) and CD-DA
+    at 75.
 
   Seek time is a simple function of distance, kept in one place and measured against titles at
   M8. Each sector is a scheduler event on the SH-2 timeline, like the SCSP's samples, so the
@@ -138,6 +139,56 @@ and it is never read.
   pending events. The disc itself is not saved; it is identified by the game id.
 - **Out of scope** (listed in COMPAT): the MPEG card (the MPEG bits and commands answer REJECT),
   the BIOS's CD player, and subcode R-W beyond returning empty packs unless a title needs them.
+
+## Command breadth (the audit, 2026-10-20)
+
+**Method.** Every command the seven probe runs send was counted with `PEACH_CDB_CMDLOG=1`:
+gh-play (14000 frames), Daytona, Radiant Silvergun, PDZ2, XvSF, PDS disc 1 and VF2. No title
+sends a command Peach does not know: the `_ =>` branch ("unknown command") never fires. All
+seven send 02h, 03h, 04h, 06h, 10h, 30h, 42h, 44h, 46h, 48h, 50h-53h, 61h and 62h; six send
+60h and 75h. Only XvSF sends 63h, only VF2 sends 40h, and only GH sends 11h. Each command's
+distinct arguments were then checked against ST-38 and TB#8.
+
+**Implemented from ST-38/TB#8, with a test each (`cdb/device.rs`):**
+
+| Command | Seen | What changed |
+|---|---|---|
+| 04h init | `0400 0000 0000 040F/050F` (all); `04FF FFFF 0000 FFFF` (Daytona); `0400 0384 …` (XvSF); `0401` (XvSF, VF2) | TB#8 p.78 (1): data cannot be set to standard speed. Daytona's flag FFh had put its reads at 1x, and data now always reads at 2x. TB#8 p.78 (2): the standby time in CR2: 0 is 180 s, 3Ch-384h is seconds, FFFFh is no change. <PAUSE> becomes <STANDBY> when it runs out (ST-38 1.6(2)). A soft reset also clears the play information (range to the whole disc, mode 0), the standby time and the transfer (§5.4, "host information"). |
+| 06h end transfer | `0600` (all) | ST-38 1.9: the answer is the block side's set size, or 0 if the host moved fewer words; moving more still answers the set size. Before, it answered the words moved. Same layout as 53h (CR1 low, CR2). |
+| 11h seek | `11FF FFFF` (GH, 41 times) | ST-38 2.2/3.4: a frame address or a track/index moves the pickup and pauses; FFFFFFh pauses where it is (as before). The position is encoded as PLAY's start, matched by shape; only FFFFFFh is observed. |
+| 30h connect | `3000 … 0000` (all); `3000 0000 FF00` (VF2) | ST-38 5.3.4: "if the connection is completely cut off, the stream stops." With no filter connected the drive now holds its place, where before it read on and threw the sectors away. |
+| 44h filter mode | `4401` (all); `4441` (VF2, after its 40h range) | ST-38 5.5(2): bit 7 returns the conditions to their defaults. The range now counts only with the "valid sector range" bit: 40h, by use (`regs::filter_mode`). |
+| 52h/61h/63h | counts 1-0Ah | ST-38 7.1: at the 2048 length a mode 2 form 2 sector gives 2324 bytes, and the actual size counts them. No exit title has form 2 sectors in these runs. |
+
+**Specified by ST-38, but not on the wire we have seen (recorded, not guessed):**
+- **42h subheader conditions.** Seen as `4200 0000 0000 0000` (all titles) and `42FF FFFF 0000
+  FFFF` (VF2). ST-38 3.6 gives the conditions (FN, CN, SM mask and value, CI mask and value), but
+  not where 42h carries them. The mode's FN/CN/SM/CI/reverse bits (0-4 by the list's order) are
+  therefore not applied. Every title sets mode 01h, and their data tracks are mode 1, whose
+  subheaders are 0 (§5.4).
+- **48h reset selector.** Seen as `48FC 0000 FF00` (all) and `4800 0000 0000` (all, up to 101
+  times). ST-38 5.9 gives six flags, but its diagram does not say which bit is which; FCh sets all
+  six. Its function has no partition argument, yet the wire has one in CR3 high. Kept as before:
+  flags other than 0 reset everything, and flags 0 clear the named partition.
+- **60h sector length.** Seen only as `6000 FF00` (get 2048, put no change). ST-38 7.1 names
+  2336, 2340 and 2352, but not their codes.
+- **CDC_SPOS_END / CDC_SNUM_END** (ST-38 2.0): no title sends either. Their codes are not in
+  ST-38.
+- **10h play mode bit 7** ("doesn't move the pickup", 3.5(1)): never set. Modes seen: 00h, 0Fh.
+- **The seek's "home" position** (3.4, CDC_PTYPE_DEF): its code is not in ST-38. An unknown
+  position is logged ("seek to an unknown position").
+- **The INIT flag's other bits** (RW subcode, mode 2 subheader, form 2 retry, the change
+  request): their places are illegible. What Daytona's FFh means beyond bit 0 is open, and bit 0
+  is still read as a soft reset.
+- **The periodic report while CD-DA plays.** TB#8 gives 6.7 ms for double-speed play and
+  13.3 ms for standard-speed play. It does not say which a CD-DA play is, and our 75 sectors a
+  second for CD-DA is a choice. Every play stays at 6.7 ms, as data reads are 2x. Tried
+  2026-10-20: 13.3 ms during CD-DA moves Guardian Heroes' stage 1 golden (frame 14500, the
+  title's music being CD-DA). It was not kept, because it rested on our choice and not on a
+  document.
+- **ECC and retry counts** (1.6(3)(4)): an image reads without errors, so they change nothing.
+- **75h**: not in ST-38's list (as before).
+- **50h buffer size** (6.1): the total of 200 sectors is still a model.
 
 ## Tests
 

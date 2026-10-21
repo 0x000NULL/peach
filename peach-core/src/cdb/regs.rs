@@ -112,6 +112,19 @@ pub mod hirq {
     pub const SCDQ: u16 = 0x0400;
 }
 
+/// The filter mode's bits (ST-38 5.5(1)). ST-38's list gives them in order (FN, CN, SM, CI,
+/// reverse, sector range, initialise) but its bit diagram is illegible; bit 7, initialise, is in
+/// its text (5.5(2)).
+pub mod filter_mode {
+    /// "Valid sector range". Observed at run time, 2026-10-20,
+    /// not from disassembly: a title sets filter 0's range (4000h 09D5h 0000h 0008h) and then
+    /// its mode as 41h (4441h), where every exit title sets 01h and no range; matched by use
+    /// with the list's sixth item (bits 0-4 the first five).
+    pub const RANGE: u8 = 0x40;
+    /// "Initialize filter conditions" (ST-38 5.5(2), in its text).
+    pub const INIT: u8 = 0x80;
+}
+
 /// Issuing a command.
 ///
 /// Observed at run time, not from disassembly: the library writes
