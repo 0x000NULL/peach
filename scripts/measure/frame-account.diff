@@ -1,0 +1,697 @@
+diff --git a/peach-core/src/bus.rs b/peach-core/src/bus.rs
+index e055e8a..1bcb74a 100644
+--- a/peach-core/src/bus.rs
++++ b/peach-core/src/bus.rs
+@@ -188,7 +188,9 @@ impl Bus {
+ 
+     /// Starts a VDP1 drawing at `now`: drawn at once, its end is an event.
+     pub fn vdp1_start_draw(&mut self, now: u64) {
++        let tv = crate::bd::start();
+         let cycles = self.vdp1.start_draw();
++        crate::bd::stop2(crate::bd::VDP1, crate::bd::VDP1_STEP, tv);
+         self.vdp1.draw_ends = Some(now + cycles);
+     }
+ 
+diff --git a/peach-core/src/lib.rs b/peach-core/src/lib.rs
+index b690b6b..b6fc53c 100644
+--- a/peach-core/src/lib.rs
++++ b/peach-core/src/lib.rs
+@@ -24,6 +24,158 @@ pub mod vdp2;
+ use bus::Bus;
+ use sh2::{Sh2, Step};
+ 
++/// MEASUREMENT ONLY (the accounting, on the other phase of the instruction count, where the
++/// step meter does nothing): a whole step_cpu with no device work in it, and an events() call
++/// that took the fast path.
++fn acct_after(c: usize, ta: u64, tb: u64, k: u64) {
++    let tc = sh2::meter::tsc();
++    let full = bd::FULL.with(|f| f.get());
++    let clean = bd::dev_calls() == k;
++    sh2::meter::M.with(|m| {
++        let mut m = m.borrow_mut();
++        if clean {
++            m.cpu_sum += tb - ta;
++            m.cpu_n += 1;
++            m.cpu_c[c].0 += tb - ta;
++            m.cpu_c[c].1 += 1;
++        }
++        if !full {
++            m.ev_sum += tc - tb;
++            m.ev_n += 1;
++            m.ev_c[c].0 += tc - tb;
++            m.ev_c[c].1 += 1;
++        }
++    });
++}
++
++/// MEASUREMENT ONLY: books a sampled step's time in step_cpu (less the step) and in events().
++fn meter_after(ta: u64, tb: u64) {
++    let tc = sh2::meter::tsc();
++    sh2::meter::M.with(|m| {
++        let mut m = m.borrow_mut();
++        if let Some(st) = m.last.take() {
++            m.step += st;
++            m.step_cpu += (tb - ta).saturating_sub(st);
++            m.events += tc - tb;
++        }
++    });
++}
++
++/// MEASUREMENT ONLY (scripts/measure/frame-breakdown.diff): where a frame's time goes, by
++/// device, timed with the TSC around each handler while `ON` (PEACH_BREAKDOWN_FROM in
++/// peach-test); off, each timer is one relaxed load.
++pub mod bd {
++    use std::cell::Cell;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    pub static ON: AtomicBool = AtomicBool::new(false);
++    pub const N: usize = 24;
++    /// slave catch-ups caused by a master yield (nested in the master's inner loops)
++    pub const CATCH_UP_YIELD: usize = 20;
++    /// full event passes by where they ran: the master's inner loop, a catch-up, the slice level
++    pub const PASS_MASTER: usize = 21;
++    pub const PASS_CATCH_UP: usize = 22;
++    pub const PASS_SLICE: usize = 23;
++    thread_local! {
++        /// where the code runs: 0 the master's inner loop, 1 a catch-up, 2 the slice level
++        pub static CTX: Cell<u8> = const { Cell::new(2) };
++    }
++    /// The master's inner loops, whole (its steps, events, yields and the catch-ups they cause)
++    pub const INNER: usize = 19;
++    /// The slice scheduler's per-slice work (the next event, the target)
++    pub const SLICE: usize = 18;
++    /// VDP1 draws and SCU DMA transfers started by a CPU write (not inside an event pass)
++    pub const VDP1_STEP: usize = 16;
++    pub const DMA_STEP: usize = 17;
++    pub const FRAME: usize = 0;
++    pub const PASS: usize = 1;
++    pub const VIDEO: usize = 2;
++    pub const DRAW_LINE: usize = 3;
++    pub const END_FIELD: usize = 4;
++    pub const CD: usize = 5;
++    pub const SOUND: usize = 6;
++    pub const M68K: usize = 7;
++    pub const SCSP: usize = 8;
++    pub const SCU: usize = 9;
++    pub const DMA: usize = 10;
++    pub const VDP1: usize = 11;
++    pub const SMPC: usize = 12;
++    pub const SLEEP: usize = 13;
++    pub const HLE: usize = 14;
++    pub const CATCH_UP: usize = 15;
++    pub const NAMES: [&str; N] = [
++        "run_frame", "full event passes", "  video events", "    VDP2 line dispatch", "    field end (worker hand-off)", "    CD block", "  sound events", "    68000", "    SCSP sample", "  SCU events (DMA ends, DSP)", "SCU DMA transfers (any caller)", "VDP1 draws (any caller)", "  SMPC completions", "sleeping steps", "HLE services", "slave catch-ups (nested CPU work)", "VDP1 draws from CPU writes", "SCU DMA from CPU writes", "slice targets (next_event)", "master inner loops (whole)", "slave catch-ups from yields", "  passes in the master's loop", "  passes in catch-ups", "  passes at slice level",
++    ];
++    thread_local! {
++        /// Inside a full event pass (so device work there is the pass's).
++        pub static IN_PASS: Cell<bool> = const { Cell::new(false) };
++        /// The last events() call was a full pass.
++        pub static FULL: Cell<bool> = const { Cell::new(false) };
++    }
++    /// Device calls so far (VDP1 draws + DMA transfers), to drop CPU samples that held one.
++    pub fn dev_calls() -> u64 {
++        C.with(|c| {
++            let a = c.get();
++            a[VDP1] + a[DMA] + a[HLE] + a[SLEEP]
++        })
++    }
++    /// Books device work at `i`, and also at `step_i` when outside a pass.
++    #[inline(always)]
++    pub fn stop2(i: usize, step_i: usize, t: u64) {
++        if t != 0 {
++            let d = tsc() - t;
++            let outside = !IN_PASS.with(|p| p.get());
++            T.with(|c| {
++                let mut a = c.get();
++                a[i] += d;
++                if outside {
++                    a[step_i] += d;
++                }
++                c.set(a)
++            });
++            C.with(|c| {
++                let mut a = c.get();
++                a[i] += 1;
++                if outside {
++                    a[step_i] += 1;
++                }
++                c.set(a)
++            });
++        }
++    }
++    thread_local! {
++        pub static T: Cell<[u64; N]> = const { Cell::new([0; N]) };
++        pub static C: Cell<[u64; N]> = const { Cell::new([0; N]) };
++    }
++    #[inline(always)]
++    pub fn tsc() -> u64 {
++        unsafe { core::arch::x86_64::_rdtsc() }
++    }
++    #[inline(always)]
++    pub fn start() -> u64 {
++        if ON.load(Ordering::Relaxed) { tsc() } else { 0 }
++    }
++    #[inline(always)]
++    pub fn stop(i: usize, t: u64) {
++        if t != 0 {
++            let d = tsc() - t;
++            T.with(|c| {
++                let mut a = c.get();
++                a[i] += d;
++                c.set(a)
++            });
++            C.with(|c| {
++                let mut a = c.get();
++                a[i] += 1;
++                c.set(a)
++            });
++        }
++    }
++    pub fn reset() {
++        T.with(|c| c.set([0; N]));
++        C.with(|c| c.set([0; N]));
++    }
++}
++
+ /// The picture the machine shows: width, height and RGBA8 rows, VDP2's last completed field
+ /// (black 320 x 224 until the first V-blank-in).
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -672,6 +824,7 @@ impl Saturn {
+         match r {
+             Step::Ran | Step::Yield => {}
+             Step::Sleeping => {
++                bd::stop(bd::SLEEP, bd::start());
+                 let cpu = &mut self.cpu[c];
+                 let wake = limit.min(cpu.next_onchip_event()).max(cpu.cycles + 1);
+                 cpu.cycles = cpu.cycles.max(wake);
+@@ -679,7 +832,9 @@ impl Saturn {
+             Step::Hle(n) => {
+                 // services reach devices directly, not through the bus
+                 self.bus.sched_dirty = true;
++                let th = bd::start();
+                 self.hle(c, n);
++                bd::stop(bd::HLE, th);
+                 // these set the PC themselves (an entry, a call, an RTE); the rest return to PR
+                 if !matches!(n, bios::trap::BOOT | bios::trap::DISPATCH | bios::trap::DISPATCH_RETURN | bios::trap::IGNORED) && !self.halted[c] {
+                     self.cpu[c].hle_return();
+@@ -756,7 +911,9 @@ impl Saturn {
+             if !self.hblank_done {
+                 self.hblank_done = true;
+                 let lc = self.bus.vdp2.line_cycles;
++                let td = bd::start();
+                 self.draw_line();
++                bd::stop(bd::DRAW_LINE, td);
+                 let timer0 = self.bus.scu.hblank_in(t, lc);
+                 self.scu_signal(scu::irq::HBLANK_IN, scu::factor::HBLANK_IN, t);
+                 if timer0 {
+@@ -767,7 +924,9 @@ impl Saturn {
+             self.hblank_done = false;
+             self.line += 1;
+             // the CD block keeps time by lines (its sectors and reports are ms apart)
++            let tc = bd::start();
+             self.bus.cd.advance(t);
++            bd::stop(bd::CD, tc);
+             if !self.bus.cd.notes.is_empty() {
+                 self.log.append(&mut self.bus.cd.notes);
+             }
+@@ -783,6 +942,7 @@ impl Saturn {
+                 // in double-density interlace the picture is woven: the next field draws its
+                 // lines over this one's, so the shown frame is the last two fields
+                 let weave = self.drawing.height > self.bus.vdp2.vres();
++                let te = bd::start();
+                 match &self.worker {
+                     Some(w) => self.shown = w.end_field(weave),
+                     None if weave => self.shown = self.drawing.clone(),
+@@ -793,6 +953,7 @@ impl Saturn {
+                         self.shown = std::mem::replace(&mut self.drawing, next);
+                     }
+                 }
++                bd::stop(bd::END_FIELD, te);
+                 self.start_field_picture();
+                 self.bus.smpc.vblank_in();
+                 self.scu_signal(scu::irq::VBLANK_IN, scu::factor::VBLANK_IN, t);
+@@ -860,9 +1021,13 @@ impl Saturn {
+         let now = self.now();
+         if now < self.next_due && !self.bus.sched_dirty && !self.events_every {
+             self.cpu[0].irl = self.bus.scu.irl;
++            bd::FULL.with(|f| f.set(false));
+             return;
+         }
++        bd::FULL.with(|f| f.set(true));
++        bd::IN_PASS.with(|f| f.set(true));
+         self.bus.sched_dirty = false;
++        let tp = bd::start();
+         if let Some((c, t)) = self.bus.smpc.pending {
+             let due = t + smpc::duration_us(c) * self.clock / 1_000_000;
+             if now >= due {
+@@ -870,14 +1035,26 @@ impl Saturn {
+                     log.push((0x300 | c as u32, due));
+                 }
+                 let secs = due / self.clock;
++                let ts = bd::start();
+                 self.bus.smpc.complete(secs);
+                 self.smpc_effect(c, due);
++                bd::stop(bd::SMPC, ts);
+             }
+         }
++        let tv = bd::start();
+         self.video_events(now);
++        bd::stop(bd::VIDEO, tv);
++        let ts = bd::start();
+         self.sound_events(now);
++        bd::stop(bd::SOUND, ts);
++        let tu = bd::start();
+         self.bus.scu_events(now);
++        bd::stop(bd::SCU, tu);
+         self.cpu[0].irl = self.bus.scu.irl;
++        let ctx = bd::CTX.with(|c| c.get());
++        bd::stop([bd::PASS_MASTER, bd::PASS_CATCH_UP, bd::PASS_SLICE][ctx as usize], tp);
++        bd::stop(bd::PASS, tp);
++        bd::IN_PASS.with(|f| f.set(false));
+         // the SCU DSP runs to `now` at every pass while it is on (scu/dma.rs run_dsp), so it
+         // keeps the pass every instruction
+         self.next_due = if self.bus.scu.dsp.active() { 0 } else { self.next_event() };
+@@ -925,19 +1102,45 @@ impl Saturn {
+     /// Runs CPU `c` until its time reaches `t` (the other CPU is at or after `t`, so it never
+     /// yields).
+     fn catch_up(&mut self, c: usize, t: u64) {
++        let outer = bd::CTX.with(|x| x.replace(1));
++        self.catch_up_inner(c, t);
++        bd::CTX.with(|x| x.set(outer));
++    }
++
++    fn catch_up_inner(&mut self, c: usize, t: u64) {
+         while self.cpu[c].cycles < t {
+             self.cpu[c].yield_shared = false;
++            let kind = sh2::meter::pick(c);
++            let (s, a) = (kind == 1, kind == 2);
++            let k = if a { bd::dev_calls() } else { 0 };
++            let ta = if s || a { sh2::meter::tsc() } else { 0 };
+             self.step_cpu(c, t);
++            let tb = if s || a { sh2::meter::tsc() } else { 0 };
+             self.events();
++            if s {
++                meter_after(ta, tb);
++            }
++            if a {
++                acct_after(c, ta, tb, k);
++            }
+         }
+     }
+ 
++    /// MEASUREMENT ONLY: run_frame, its time booked.
++    pub fn run_frame_metered(&mut self) {
++        let t = sh2::meter::tsc();
++        self.run_frame();
++        let d = sh2::meter::tsc() - t;
++        sh2::meter::M.with(|m| m.borrow_mut().outer += d);
++    }
++
+     /// Runs one frame: one field of the screen timing (263 lines).
+     ///
+     /// Both schedules order every cache-through access (shared memory, MINIT/SINIT, the SMPC,
+     /// the SCU) after everything the other CPU did before it, and fire every device event when
+     /// both CPUs have reached it; so they give the same results (`docs/M1-SYNC.md`).
+     pub fn run_frame(&mut self) {
++        let tf = bd::start();
+         // whatever was done between frames (a load, a boot, the pads) may have moved what is due
+         self.bus.sched_dirty = true;
+         let end = self.frame_end;
+@@ -953,19 +1156,50 @@ impl Saturn {
+             }
+             Sync::Slices(s) => {
+                 while self.cpu[0].cycles < end {
++                    let tsl = bd::start();
+                     let target = (self.cpu[0].cycles + s as u64).min(end).min(self.next_event().max(self.cpu[0].cycles + 1));
++                    bd::stop(bd::SLICE, tsl);
++                    let tin = bd::start();
++                    bd::CTX.with(|x| x.set(0));
+                     while self.cpu[0].cycles < target {
++                        let kind = sh2::meter::pick(0);
++                        let (s, a) = (kind == 1, kind == 2);
++                        let k = if a { bd::dev_calls() } else { 0 };
++                        let ta = if s || a { sh2::meter::tsc() } else { 0 };
+                         self.cpu[0].yield_shared = self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles;
+                         if self.step_cpu(0, target) == Step::Yield {
++                            // the yielded attempt: sampled on the accounting phase, all counted
++                            let ty = if a { sh2::meter::tsc() } else { 0 };
++                            sh2::meter::M.with(|m| {
++                                let mut m = m.borrow_mut();
++                                m.yields += 1;
++                                if a {
++                                    m.yield_sum += ty - ta;
++                                    m.yield_n += 1;
++                                }
++                            });
+                             let t = self.cpu[0].cycles;
+-                            self.catch_up(1, t);
++                            let tc = bd::start();
++                        self.catch_up(1, t);
++                        bd::stop(bd::CATCH_UP_YIELD, tc);
+                             continue;
+                         }
++                        let tb = if s || a { sh2::meter::tsc() } else { 0 };
+                         self.events();
++                        if s {
++                            meter_after(ta, tb);
++                        }
++                        if a {
++                            acct_after(0, ta, tb, k);
++                        }
+                     }
++                    bd::stop(bd::INNER, tin);
++                    bd::CTX.with(|x| x.set(2));
+                     if self.slave_on {
+                         let t = self.cpu[0].cycles;
++                        let tc = bd::start();
+                         self.catch_up(1, t);
++                        bd::stop(bd::CATCH_UP, tc);
+                     }
+                     self.events();
+                 }
+@@ -976,6 +1210,7 @@ impl Saturn {
+         // as with the pass after every instruction
+         self.bus.sched_dirty = true;
+         self.events();
++        bd::stop(bd::FRAME, tf);
+         self.frame += 1;
+         self.frame_end += self.bus.vdp2.field_cycles();
+     }
+diff --git a/peach-core/src/scu/dma.rs b/peach-core/src/scu/dma.rs
+index ad6e4ec..f85df5a 100644
+--- a/peach-core/src/scu/dma.rs
++++ b/peach-core/src/scu/dma.rs
+@@ -47,6 +47,7 @@ impl Bus {
+             self.scu.dma[l].held = true;
+             return;
+         }
++        let td = crate::bd::start();
+         let d = self.scu.dma[l];
+         if let Some(log) = self.dma_log.as_mut() {
+             let kind = if d.indirect() { "indirect, table" } else { "direct" };
+@@ -95,6 +96,7 @@ impl Bus {
+             n
+         };
+         self.cdb_dma_done();
++        crate::bd::stop2(crate::bd::DMA, crate::bd::DMA_STEP, td);
+         self.scu.dma[l].ends = Some(now + cycles.max(1));
+     }
+ 
+diff --git a/peach-core/src/sh2/mod.rs b/peach-core/src/sh2/mod.rs
+index 8c2f87a..64ab8dd 100644
+--- a/peach-core/src/sh2/mod.rs
++++ b/peach-core/src/sh2/mod.rs
+@@ -7,6 +7,88 @@
+ //! CLEAN-ROOM's "Choices on ambiguities".
+ 
+ pub mod cache;
++
++/// MEASUREMENT ONLY (scripts/measure/sh2-step-time.diff): one instruction in 256 per CPU timed
++/// in segments with the TSC.
++pub mod meter {
++    use std::cell::RefCell;
++    #[derive(Default)]
++    pub struct Meter {
++        pub n: u64,
++        pub pre: u64,
++        pub fetch: u64,
++        pub exec: u64,
++        pub step: u64,
++        pub step_cpu: u64,
++        pub events: u64,
++        pub outer: u64,
++        pub last: Option<u64>,
++        pub ops: Vec<u16>,
++        pub cpu_sum: u64,
++        pub cpu_n: u64,
++        pub ev_sum: u64,
++        pub ev_n: u64,
++        pub yields: u64,
++        pub cpu_c: [(u64, u64); 2],
++        pub ev_c: [(u64, u64); 2],
++        pub yield_sum: u64,
++        pub yield_n: u64,
++    }
++    thread_local! { pub static M: RefCell<Meter> = RefCell::new(Meter::default()); }
++    #[inline(always)]
++    pub fn tsc() -> u64 {
++        unsafe { core::arch::x86_64::_rdtsc() }
++    }
++    pub fn is_illegal(op: u16) -> bool {
++        super::exec::is_illegal(op)
++    }
++    use std::cell::Cell;
++    thread_local! {
++        static LEFT: Cell<u32> = const { Cell::new(1) };
++        static RNG: Cell<u32> = const { Cell::new(0x9E37_79B9) };
++        static TURN: Cell<bool> = const { Cell::new(false) };
++        /// The next step is the step meter's sample (set by the scheduler's loops).
++        pub static STEP_SAMPLE: Cell<bool> = const { Cell::new(false) };
++        /// step_cpu calls per CPU while the meter runs.
++        pub static STEPS: Cell<[u64; 2]> = const { Cell::new([0; 2]) };
++    }
++    /// For each step_cpu call of CPU `c`: 0 = not sampled, 1 = the step meter's sample, 2 = the
++    /// accounting's. Samples come a pseudo-random 64-319 steps apart (mean 192), taken in turn
++    /// by the two meters: a fixed period aliases with polling loops whose length divides it, and
++    /// samples the same instruction of the loop every time.
++    #[inline(always)]
++    pub fn pick(c: usize) -> u8 {
++        STEPS.with(|s| {
++            let mut a = s.get();
++            a[c] += 1;
++            s.set(a)
++        });
++        LEFT.with(|l| {
++            let v = l.get() - 1;
++            if v != 0 {
++                l.set(v);
++                return 0;
++            }
++            let mut x = RNG.with(|r| r.get());
++            x ^= x << 13;
++            x ^= x >> 17;
++            x ^= x << 5;
++            RNG.with(|r| r.set(x));
++            l.set(64 + (x & 255));
++            let t = TURN.with(|t| {
++                let v = !t.get();
++                t.set(v);
++                v
++            });
++            if t {
++                STEP_SAMPLE.with(|f| f.set(true));
++                1
++            } else {
++                2
++            }
++        })
++    }
++}
+ mod exec;
+ pub mod onchip;
+ // save states (crate::state): `id` is fixed by construction
+@@ -630,6 +712,8 @@ impl Sh2 {
+ 
+     /// Runs one instruction (with its delay slot, if a branch) or takes one exception.
+     pub fn step<B: Sh2Bus>(&mut self, bus: &mut B) -> Step {
++        let sampled = meter::STEP_SAMPLE.with(|f| f.replace(false));
++        let t0 = if sampled { meter::tsc() } else { 0 };
+         // An input-capture interrupt the other CPU may still raise must not be missed: with ICIE
+         // on, a CPU ahead of the other waits for it before every instruction.
+         if self.yield_shared && self.onchip.frt.tier & 0x80 != 0 {
+@@ -662,10 +746,12 @@ impl Sh2 {
+         {
+             return Step::Yield;
+         }
++        let t1 = if sampled { meter::tsc() } else { 0 };
+         let op = self.fetch(bus, pc);
+         if op & 0xFF00 == HLE_TRAP && pc < 0x0008_0000 {
+             return Step::Hle(op as u8);
+         }
++        let t2 = if sampled { meter::tsc() } else { 0 };
+         self.instructions += 1;
+         self.cycles += 1;
+         self.pc = pc.wrapping_add(2);
+@@ -675,6 +761,20 @@ impl Sh2 {
+             let ret = self.pc;
+             self.exception(bus, vector::CPU_ADDRESS_ERROR, ret);
+         }
++        if sampled {
++            let t3 = meter::tsc();
++            meter::M.with(|m| {
++                let mut m = m.borrow_mut();
++                m.n += 1;
++                m.pre += t1 - t0;
++                m.fetch += t2 - t1;
++                m.exec += t3 - t2;
++                m.last = Some(t3 - t0);
++                if m.ops.len() < 1 << 20 {
++                    m.ops.push(op);
++                }
++            });
++        }
+         Step::Ran
+     }
+ 
+diff --git a/peach-core/src/sound.rs b/peach-core/src/sound.rs
+index 277aeaf..5779cce 100644
+--- a/peach-core/src/sound.rs
++++ b/peach-core/src/sound.rs
+@@ -97,6 +97,7 @@ impl Sound {
+     /// One sample: the 68000's 256 clocks, then the SCSP's output.
+     pub fn run_sample(&mut self) {
+         self.target += CLOCKS_PER_SAMPLE;
++        let tm = crate::bd::start();
+         if self.on {
+             while self.side.clock < self.target {
+                 self.cpu.ipl = self.side.scsp.ipl;
+@@ -105,7 +106,10 @@ impl Sound {
+         } else {
+             self.side.clock = self.side.clock.max(self.target);
+         }
++        crate::bd::stop(crate::bd::M68K, tm);
++        let ts = crate::bd::start();
+         let s = self.side.scsp.sample();
++        crate::bd::stop(crate::bd::SCSP, ts);
+         if self.out.len() >= OUT_LIMIT {
+             self.out.drain(..OUT_LIMIT / 2);
+         }
+diff --git a/peach-test/src/main.rs b/peach-test/src/main.rs
+index 7bd5249..67faa00 100644
+--- a/peach-test/src/main.rs
++++ b/peach-test/src/main.rs
+@@ -123,6 +123,96 @@ fn events_check(args: &Args, from: u32) -> anyhow::Result<bool> {
+     }
+ }
+ 
++/// MEASUREMENT ONLY (scripts/measure/sh2-step-time.diff): the meter's segments as ms a frame.
++fn meter_report(t: std::time::Instant, i0: [u64; 2], f0: u32, saturn: &peach_core::Saturn) {
++    use peach_core::sh2::meter::{M, is_illegal, tsc};
++    use std::hint::black_box;
++    let wall = t.elapsed().as_secs_f64();
++    let frames = (saturn.frame() as u32 + 1 - f0) as f64;
++    let insns = [saturn.cpu[0].instructions - i0[0], saturn.cpu[1].instructions - i0[1]];
++    let steps = peach_core::sh2::meter::STEPS.with(|s| s.get());
++    // per-step samples are extrapolated over the steps (a delayed branch's step runs two
++    // instructions)
++    let total = (steps[0] + steps[1]) as f64;
++    // the TSC's cost per read, best of 5
++    let o = (0..5)
++        .map(|_| {
++            let a = tsc();
++            for _ in 0..1_000_000 {
++                black_box(tsc());
++            }
++            (tsc() - a) as f64 / 1e6
++        })
++        .fold(f64::MAX, f64::min);
++    M.with(|m| {
++        let m = m.borrow();
++        let tsc_per_s = m.outer as f64 / wall;
++        // decode proxy: is_illegal's two-level match over the sampled opcodes, less the loop
++        let ops = &m.ops;
++        let reps = (4_000_000 / ops.len().max(1)).max(1);
++        let a = tsc();
++        for _ in 0..reps {
++            for &op in ops {
++                black_box(black_box(op));
++            }
++        }
++        let b = tsc();
++        for _ in 0..reps {
++            for &op in ops {
++                black_box(is_illegal(black_box(op)));
++            }
++        }
++        let c = tsc();
++        let dec = ((c - b) as f64 - (b - a) as f64) / (reps * ops.len()).max(1) as f64;
++        let n = m.n.max(1) as f64;
++        let ms = |ticks_per_insn: f64| ticks_per_insn.max(0.0) * total / tsc_per_s * 1000.0 / frames;
++        let per = |sum: u64, reads: f64| sum as f64 / n - reads * o;
++        println!("meter: frames {frames} from {f0}, wall {:.2} ms/frame, insns {} + {}, steps {:.0}/frame, sampled {}, tsc {:.2} GHz, read {o:.1} ticks", wall * 1000.0 / frames, insns[0], insns[1], total / frames, m.n, tsc_per_s / 1e9);
++        println!("meter: run_frame {:.2} ms/frame", m.outer as f64 / tsc_per_s * 1000.0 / frames);
++        println!("meter: step pre-fetch checks {:.2} ms/frame ({:.1} ticks/insn)", ms(per(m.pre, 1.0)), per(m.pre, 1.0));
++        println!("meter: step fetch {:.2} ms/frame ({:.1})", ms(per(m.fetch, 1.0)), per(m.fetch, 1.0));
++        println!("meter: step execute {:.2} ms/frame ({:.1})", ms(per(m.exec, 1.0)), per(m.exec, 1.0));
++        println!("meter:   of which decode (proxy) {:.2} ms/frame ({dec:.1})", ms(dec));
++        println!("meter: step_cpu less step {:.2} ms/frame ({:.1})", ms(per(m.step_cpu, 3.0)), per(m.step_cpu, 3.0));
++        println!("meter: events() per insn {:.2} ms/frame ({:.1})", ms(per(m.events, 1.0)), per(m.events, 1.0));
++        // the accounting (ms a frame): CPU work = (a clean step_cpu + a fast events()) x the
++        // instructions; device work timed whole; the rest unaccounted
++        use peach_core::bd;
++        let (t, c) = (bd::T.with(|x| x.get()), bd::C.with(|x| x.get()));
++        let dev = |i: usize| t[i] as f64 / tsc_per_s * 1000.0 / frames;
++        let cpu = ms(m.cpu_sum as f64 / m.cpu_n.max(1) as f64 - o) + ms(m.ev_sum as f64 / m.ev_n.max(1) as f64 - o);
++        let frame = m.outer as f64 / tsc_per_s * 1000.0 / frames;
++        let yields = (m.yield_sum as f64 / m.yield_n.max(1) as f64 - o).max(0.0) * m.yields as f64 / tsc_per_s * 1000.0 / frames;
++        println!("account: master yields {:.0}/frame, {:.1} ticks each ({} sampled): {yields:.3} ms/frame", m.yields as f64 / frames, m.yield_sum as f64 / m.yield_n.max(1) as f64 - o, m.yield_n);
++        let known = cpu + yields + dev(bd::PASS) + dev(bd::VDP1_STEP) + dev(bd::DMA_STEP) + dev(bd::HLE) + dev(bd::SLEEP) + dev(bd::SLICE);
++        println!("account: frame {frame:.3} ms; CPU steps + fast event checks {cpu:.3} ({} + {} samples)", m.cpu_n, m.ev_n);
++        for i in 1..bd::N {
++            if i != bd::FRAME && i != bd::CATCH_UP {
++                println!("account: {:<36} {:>7.3} ms/frame {:>9.1} calls/frame", bd::NAMES[i], dev(i), c[i] as f64 / frames);
++            }
++        }
++        println!("account: still unaccounted {:.3} ms/frame", frame - known);
++        // the exact accounting, from whole intervals (thousands a frame, no per-step sampling)
++        let master = dev(bd::INNER) - dev(bd::PASS_MASTER) - dev(bd::CATCH_UP_YIELD);
++        let slave = dev(bd::CATCH_UP) + dev(bd::CATCH_UP_YIELD) - dev(bd::PASS_CATCH_UP);
++        let outside = dev(bd::VDP1_STEP) + dev(bd::DMA_STEP) + dev(bd::HLE);
++        let rest = frame - master - slave - dev(bd::PASS) - dev(bd::SLICE);
++        println!("exact: frame {frame:.3}");
++        println!("exact: master CPU work {:.3} (of which VDP1/DMA from its writes and HLE are in the device rows)", master);
++        println!("exact: slave CPU work {slave:.3}");
++        println!("exact: CPU work less device work in it {:.3}", master + slave - outside);
++        println!("exact: device work: event passes {:.3} + VDP1/DMA from CPU writes {:.3} + HLE {:.3}", dev(bd::PASS), dev(bd::VDP1_STEP) + dev(bd::DMA_STEP), dev(bd::HLE));
++        println!("exact: slice targets {:.3}", dev(bd::SLICE));
++        println!("exact: still unaccounted {rest:.3} ms/frame");
++        for c in 0..2 {
++            let step = m.cpu_c[c].0 as f64 / m.cpu_c[c].1.max(1) as f64 - o;
++            let ev = m.ev_c[c].0 as f64 / m.ev_c[c].1.max(1) as f64 - o;
++            let est = (step + ev) * steps[c] as f64 / tsc_per_s * 1000.0 / frames;
++            println!("account: cpu {c}: step_cpu {step:.1} + events {ev:.1} ticks a step ({} / {} samples) x {} steps ({} insns) = {est:.3} ms/frame", m.cpu_c[c].1, m.ev_c[c].1, steps[c], insns[c]);
++        }
++    });
++}
++
+ fn run(args: &Args) -> anyhow::Result<bool> {
+     if let Some(from) = args.events_check {
+         return events_check(args, from);
+@@ -166,8 +256,19 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+     let mut pcm = Vec::new();
+     let mut last: Option<(u64, u32)> = None;
+     let end = saturn.frame() as u32 + args.frames;
++    // MEASUREMENT ONLY: PEACH_METER_FROM=<frame> starts the meter's window at that frame
++    let meter_from: u32 = std::env::var("PEACH_METER_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
++    let mut meter_start: Option<(std::time::Instant, [u64; 2], u32)> = None;
+     for _ in 0..args.frames {
+         let next = saturn.frame() as u32 + 1;
++        if next >= meter_from && meter_start.is_none() {
++            use peach_core::sh2::meter::M;
++            M.with(|m| *m.borrow_mut() = Default::default());
++            peach_core::sh2::meter::STEPS.with(|s| s.set([0; 2]));
++            peach_core::bd::reset();
++            peach_core::bd::ON.store(true, std::sync::atomic::Ordering::Relaxed);
++            meter_start = Some((std::time::Instant::now(), [saturn.cpu[0].instructions, saturn.cpu[1].instructions], next));
++        }
+         if let Some((s, l, _)) = watch.filter(|w| w.2 <= next) {
+             for c in saturn.cpu.iter_mut().filter(|c| c.watch.is_none()) {
+                 c.watch = Some((s, l, Vec::new()));
+@@ -177,7 +278,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+             let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |a, p| a | p.2);
+             saturn.bus.smpc.pads[0] = Some(held);
+         }
+-        saturn.run_frame();
++        if meter_start.is_some() { saturn.run_frame_metered() } else { saturn.run_frame() }
+         pcm.extend(saturn.drain_audio());
+         let f = saturn.frame() as u32;
+         if let (true, Some(dir)) = (args.png_at.contains(&f), &args.png_at_dir) {
+@@ -318,6 +419,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
+             None => println!("tty: none"),
+         }
+     }
++    if let Some((t, i0, f0)) = meter_start {
++        meter_report(t, i0, f0, &saturn);
++    }
+     let pic = saturn.picture();
+     let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+     println!("frame {} {}x{} xxh3 {hash:016x}", saturn.frame(), pic.width, pic.height);
