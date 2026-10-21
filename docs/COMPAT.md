@@ -55,6 +55,16 @@ Documented per title as found, never worked around with a dump: titles that read
 BIOS ROM or call it at undocumented addresses, the MPEG/Video CD card, the BIOS's own CD player
 and memory manager screens, exact BIOS boot timing.
 
+## Known limits of the system clock (open question)
+
+- **The 352- and 704-dot titles may run on 320-mode timing, about 6% slow.** Daytona, PDZ2,
+  XvSF, PDS, RS and VF2 run 352 or 704 dots. None of them sends the SMPC's clock change (0Eh/0Fh),
+  and no BIOS service they call has been seen doing it. So Peach keeps the power-on 320 clock
+  (26.8 MHz, 1708 clocks a line) where the 352 clock would be 28.6 MHz and 1820 clocks a line.
+  The one candidate observed, 06000320h, did not hold up when tested: with it treated as the
+  clock change, nothing unblocks and Daytona regresses. Unresolved. Evidence in PROGRESS (the
+  0600026Ch write-up, option (b)). On the M8 accuracy list.
+
 ## Known limits of the dual-CPU schedule
 
 - Writes to work RAM through the **cached** area (0000000h-1FFFFFFh) are not ordered between the
