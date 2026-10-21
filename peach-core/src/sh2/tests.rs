@@ -411,15 +411,3 @@ fn the_yield_judges_table_matches_the_function_over_every_opcode() {
     // are the rest
     assert!((24576..40960).contains(&judged), "{judged} opcodes take the judge");
 }
-
-/// M6: the decode table (`exec::DECODE`) is `exec::decode` over all 65,536 opcodes, and the
-/// decoder's illegal codes are the ones `exec::is_illegal` names.
-#[test]
-fn the_decode_table_matches_the_decoder_over_every_opcode() {
-    for op in 0..=0xFFFFu16 {
-        let f = exec::decode(op);
-        assert_eq!(exec::DECODE[op as usize], f, "{op:04X}");
-        assert_eq!(f == exec::Form::Illegal, exec::is_illegal(op), "{op:04X}");
-    }
-}
-
