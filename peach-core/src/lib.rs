@@ -217,7 +217,7 @@ impl Saturn {
             bus.vdp2.log = Some(Vec::new());
         }
         let clock = CLOCK_320_NTSC;
-        Saturn {
+        let mut s = Saturn {
             cpu: [Sh2::new(0), Sh2::new(1)],
             bus,
             slave_on: false,
@@ -247,16 +247,24 @@ impl Saturn {
             sound_irq: false,
             next_due: 0,
             events_every: std::env::var("PEACH_EVENTS_EVERY").as_deref() == Ok("1"),
-            engine_step: std::env::var("PEACH_SH2_ENGINE").as_deref() == Ok("step"),
+            engine_step: false,
             steps: [0; 2],
             engine_log: None,
+        };
+        // PEACH_SH2_ENGINE=step: the reference engine, every fast-path shortcut off
+        if std::env::var("PEACH_SH2_ENGINE").as_deref() == Ok("step") {
+            s.engine_check(true, false);
         }
+        s
     }
 
     /// The engine check: `step` runs the reference (one instruction per scheduler turn); `log`
     /// keeps the record (`EngineLog`).
     pub fn engine_check(&mut self, step: bool, log: bool) {
         self.engine_step = step;
+        for c in &mut self.cpu {
+            c.reference = step;
+        }
         self.engine_log = log.then(EngineLog::default);
     }
 
@@ -1005,6 +1013,7 @@ impl Saturn {
         match c {
             cmd::SSHON => {
                 let mut s = Sh2::new(1);
+                s.reference = self.engine_step;
                 s.cycles = at;
                 s.power_on(&mut self.bus);
                 self.cpu[1] = s;

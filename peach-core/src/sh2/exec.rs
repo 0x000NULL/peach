@@ -97,6 +97,34 @@ pub fn is_illegal(op: u16) -> bool {
     }
 }
 
+/// Whether the yield judge (`Sh2::touches_shared`) can ever find `op` touching shared memory, by
+/// opcode (M6): `op_touches_shared` itself, run once per opcode with every register (R0 too), GBR
+/// and the PC at `SHARED_PROBE`, where every address an instruction can form from them is shared:
+/// an opcode with a memory access is judged true there, one without is false whatever the
+/// registers. A delayed branch is
+/// judged by its slot, so it always takes the judge. Built once, a bit per opcode.
+pub fn may_touch_shared(op: u16) -> bool {
+    static TABLE: std::sync::OnceLock<Box<[u64; 1024]>> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| {
+        let mut probe = Sh2::new(0);
+        probe.r = [SHARED_PROBE; 16];
+        probe.gbr = SHARED_PROBE;
+        let mut t = Box::new([0u64; 1024]);
+        for op in 0..=u16::MAX {
+            if is_delayed(op) || probe.op_touches_shared(op, SHARED_PROBE) {
+                t[op as usize >> 6] |= 1 << (op & 63);
+            }
+        }
+        t
+    });
+    t[op as usize >> 6] & 1 << (op & 63) != 0
+}
+
+/// The probe's address for `may_touch_shared`: the A-bus cart area (shared: not the BIOS ROM or a
+/// work RAM), where the base itself, the base less 4 (a pre-decrement), the base plus a
+/// displacement and twice the base (Rn + R0 with both at the base, 05000000h) are all shared.
+const SHARED_PROBE: u32 = 0x0280_0000;
+
 impl Sh2 {
     /// True when `op` (at `addr`) reads or writes something the other CPU can change or see
     /// (`shared`). TAS.B always reads cache-through (p237). A delayed branch is judged with its
@@ -109,7 +137,7 @@ impl Sh2 {
         self.op_touches_shared(op, addr)
     }
 
-    fn op_touches_shared(&self, op: u16, addr: u32) -> bool {
+    pub(super) fn op_touches_shared(&self, op: u16, addr: u32) -> bool {
         let r = &self.r;
         let (rn, rm) = (r[n(op)], r[m(op)]);
         let through = shared;

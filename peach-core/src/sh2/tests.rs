@@ -357,3 +357,55 @@ fn the_illegal_table_matches_the_decoder() {
         assert_eq!(c.pc == 0x8000 + 4 * 4, exec::is_illegal(op), "{op:04X}");
     }
 }
+
+/// M6: the yield judge's per-opcode table (`exec::may_touch_shared`) against `op_touches_shared`
+/// over all 65,536 opcodes. Where the table says an opcode never touches shared memory, the
+/// function must say so for any registers (here: shared bases at both ends of the cache-through
+/// area and in the cached device area, and pseudo-random register files); where the table says it
+/// can, the probe's own registers must make the function say so.
+#[test]
+fn the_yield_judges_table_matches_the_function_over_every_opcode() {
+    use super::exec::{is_delayed, may_touch_shared};
+    let mut files: Vec<([u32; 16], u32, u32)> = Vec::new();
+    for base in [0x2000_1000u32, 0x3FFF_F000, 0x25F8_0000, 0x05F8_0000, 0xFFFF_FE10, 0x0280_0000] {
+        for r0 in [0, base] {
+            let mut r = [base; 16];
+            r[0] = r0;
+            files.push((r, base, base));
+        }
+    }
+    let mut x = 0x1234_5678u32;
+    for _ in 0..64 {
+        let mut r = [0u32; 16];
+        for v in r.iter_mut() {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            *v = x;
+        }
+        files.push((r, x.rotate_left(7), x.rotate_left(19) & !1));
+    }
+    let mut probe = Sh2::new(0);
+    let mut judged = 0;
+    for op in 0..=u16::MAX {
+        if may_touch_shared(op) {
+            judged += 1;
+            if !is_delayed(op) {
+                probe.r = [0x0280_0000; 16];
+                probe.gbr = 0x0280_0000;
+                assert!(probe.op_touches_shared(op, 0x0280_0000), "{op:04X}: the table says yes, the probe no");
+            }
+            continue;
+        }
+        assert!(!is_delayed(op), "{op:04X}: a delayed branch must take the judge");
+        for (r, gbr, addr) in &files {
+            probe.r = *r;
+            probe.gbr = *gbr;
+            assert!(!probe.op_touches_shared(op, *addr), "{op:04X}: ruled out by the table, but it touches shared memory");
+        }
+    }
+    // a sanity bound: the memory-accessing forms fill whole groups (1xxx, 5xxx, 9xxx, Dxxx and
+    // most of 2xxx, 6xxx, Cxxx), about half the opcode space; the ALU, branch and system forms
+    // are the rest
+    assert!((24576..40960).contains(&judged), "{judged} opcodes take the judge");
+}

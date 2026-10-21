@@ -140,6 +140,9 @@ pub struct Sh2 {
     /// Set by the scheduler while the other CPU is behind this one in time: an access to the
     /// cache-through area (shared memory, MINIT/SINIT, the SMPC and SCU registers) yields first.
     pub yield_shared: bool,
+    /// The engine check's reference (M6): every shortcut of the fast path off (the yield judge on
+    /// every instruction). Not saved.
+    pub reference: bool,
 }
 
 impl Sh2 {
@@ -167,6 +170,7 @@ impl Sh2 {
             address_error: false,
             instructions: 0,
             yield_shared: false,
+            reference: false,
         }
     }
 
@@ -658,6 +662,7 @@ impl Sh2 {
         // no effect at all
         if self.yield_shared
             && let Some(op) = self.peek(bus, pc)
+            && (self.reference || exec::may_touch_shared(op))
             && self.touches_shared(op, pc, || self.peek(bus, pc.wrapping_add(2)).unwrap_or(0x0009))
         {
             return Step::Yield;
