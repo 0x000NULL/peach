@@ -4,7 +4,8 @@
 iOS reviewed it (2026-10-21) and agreed apart from six amendments and three smaller points, applied
 here (the trigger threshold, a short `set_axes`, the multi-disc rule (g), `disc_id`'s alphabet,
 short reads, the worker's QoS; `title`'s UTF-8, `sram_write`'s two statuses, the unrestored backup
-RAM: as at power-on, not formatted, see `sram_*`). Android's nod on the threshold, the short `set_axes`, `disc_id` and short reads is pending.**
+RAM: as at power-on, not formatted, see `sram_*`). Android agreed to the threshold, the short `set_axes`, `disc_id` and short reads (2026-10-21); the
+unrestored-backup-RAM wording (as at power-on, never formatted) goes to iOS.**
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
 
@@ -167,8 +168,12 @@ read at EOF accepted and one inside the file `FB_ERR_IO`, `set_axes` with count 
 `game_id`, `title`, `disc_id` and `probe` on our discs. `aarch64-apple-ios(-sim)` builds and the
 `aarch64-linux-android` check, as CI already runs.
 
-The golden: **`hello.cue` (Peach's MIT `tests/roms/bin`) through `create_disc`, after 60 frames
-with no input: 320 x 224, FNV-1a 64 pinned at implementation**, with its `game_id` and `disc_id`.
+The golden: **`spritetest.cue` (Peach's MIT `tests/roms/bin`; the release's `peach-spritetest.cue`
+/ `.bin` assets) through `create_disc`, after 60 frames with no input: 320 x 224, VDP1's sprites
+composited by VDP2, the picture of the desktop golden `b9e9957e0375b84a` (xxh3, approved
+2026-10-18; the release step reproduces it on every row). The apps' FNV-1a 64 of it is pinned at
+implementation**, with its `game_id` and `disc_id`. (Not hello: its picture is the blank one many
+programs share, which proves too little; 2026-10-21.)
 When Peach is pinned, fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in
 `CoreTests.swift`.
 
