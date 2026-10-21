@@ -624,6 +624,17 @@ impl Saturn {
         result
     }
 
+    /// A synthetic call of the backup table's entry `offset` (`bup::READ`, `bup::WRITE`,
+    /// `bup::SPACE`) on the master with R4-R6 as given, as a title's call reaches it: for tests of
+    /// the backup RAM's round trip (docs/ffi-v1.8.md), never used by the machine itself.
+    #[doc(hidden)]
+    pub fn bup_call(&mut self, offset: u32, r4: u32, r5: u32, r6: u32) -> u32 {
+        self.cpu[0].r[4] = r4;
+        self.cpu[0].r[5] = r5;
+        self.cpu[0].r[6] = r6;
+        self.bup_file(0, offset)
+    }
+
     /// A BIOS service call (`bios::service`), with the arguments in R4-R7 and the result in R0.
     fn service(&mut self, c: usize) {
         let slot = bios::service_slot(self.cpu[c].pc);
@@ -1316,6 +1327,27 @@ impl Saturn {
     /// The displayed picture: VDP2's screens over its sprite layer, the displayed VDP1 framebuffer.
     pub fn picture(&self) -> Picture {
         self.shown.clone()
+    }
+
+    /// The picture `picture` returns, borrowed (no copy).
+    pub fn shown(&self) -> &Picture {
+        &self.shown
+    }
+
+    /// Sets the SMPC's clock to local time (`local_unix_secs`: seconds since 1970-01-01 00:00:00
+    /// local time); it reads that now and runs on in emulated time. A time before the SMPC's
+    /// cold-reset time (1993-12-31 23:59:59, SMPC p49) reads as it. Save states carry the clock,
+    /// so a host sets it again after loading one.
+    pub fn set_rtc(&mut self, local_unix_secs: i64) {
+        const COLD_RESET: i64 = 757_382_399;
+        let since = local_unix_secs.saturating_sub(COLD_RESET).max(0) as u64;
+        self.bus.smpc.rtc_base = since.saturating_sub(self.now() / self.clock);
+    }
+
+    /// The SMPC's clock now: seconds since its cold-reset time. A power cycle keeps it
+    /// (`smpc.rtc_base` of the fresh machine), as the battery-backed RTC runs on.
+    pub fn rtc_seconds(&self) -> u64 {
+        self.bus.smpc.rtc_base + self.now() / self.clock
     }
 
     /// Draws VDP2's lines on this thread from now on instead of the worker (the reference path;

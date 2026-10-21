@@ -5,10 +5,14 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
-description = "Peach's C ABI for the Fruit Basket iOS and Android apps (CORE-ABI v1.6, prefix fb_peach_; its next revision drafted at M7). An rlib: each app's one native library links it."
+description = "Peach's C ABI for the Fruit Basket iOS and Android apps (CORE-ABI v1.8, docs/ffi-v1.8.md, prefix fb_peach_). An rlib: each app's one native library links it."
 
 [lib]
 crate-type = ["rlib"]
 
 [dependencies]
-peach-core = { path = "../peach-core" }
+peach-core = { path = "../peach-core", features = ["savestate"] }
+peach-chd = { path = "../peach-chd" }
+
+[dev-dependencies]
+peach-test = { path = "../peach-test" }

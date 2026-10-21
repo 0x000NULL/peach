@@ -42,6 +42,22 @@ pub struct Worker {
     handle: Option<JoinHandle<()>>,
 }
 
+/// Apple platforms: the worker asks for QoS user-interactive itself (docs/ffi-v1.8.md rule (b);
+/// Pear's `performance_cores`, house code), since each field waits for it, and on an efficiency
+/// core or preempted it would stall the emulation thread. Elsewhere, nothing.
+fn performance_cores() {
+    #[cfg(target_vendor = "apple")]
+    {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+        // SAFETY: plain FFI call on the current thread with constant arguments; a failure only
+        // leaves the default QoS.
+        let _ = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+    }
+}
+
 impl Worker {
     pub fn new() -> Worker {
         let (tx, jobs) = channel::<Msg>();
@@ -49,6 +65,7 @@ impl Worker {
         let handle = std::thread::Builder::new()
             .name("peach-vdp2".into())
             .spawn(move || {
+                performance_cores();
                 let mut mirror = Vdp2::default();
                 let mut sprite: Box<[u8]> = vec![0; crate::vdp1::FB_SIZE].into_boxed_slice();
                 let mut field = Picture::black(320, 224);

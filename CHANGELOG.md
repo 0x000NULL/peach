@@ -4,6 +4,12 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- peach-ffi implements CORE-ABI v1.8 (docs/ffi-v1.8.md) for the Fruit Basket apps: discs
+  through the apps' file callbacks (CUE, CHD or ISO), a disc swap within one set, the six-button
+  pad and the analog device, the backup RAM, the clock, the region, the identity calls and the
+  core-less probe, with `FB_ERR_IO` for a disc that cannot be read. A CHD past DISC-PROBE's caps
+  is refused before it is decoded, on the desktop too.
+
 - The default controls follow Plum's layout, so the two Sega fruits and the Fruit Basket apps
   agree: on a gamepad A B C are West, South, East and X Y Z the left bumper, North and the right
   bumper, L and R the triggers; on the keyboard Z X C are A B C and A S D are X Y Z. In the menus

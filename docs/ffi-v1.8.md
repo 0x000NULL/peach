@@ -183,8 +183,9 @@ each with a `.sha256`. Through `create_disc` with `files` = [the cue, the bin], 
 **Two hashes, not to be mixed:** `b9e9957e0375b84a` is the **desktop's** screen golden
 (`peach_test::frame_hash`, xxh3 over the picture's RGBA; approved 2026-10-18; release.yml
 reproduces it on every row) and is **not** the apps' value. **The apps' golden is the FNV-1a 64
-of `fb_peach_framebuffer`'s 320 x 224 x 4 bytes, pinned here at implementation** (with its
-`game_id` and `disc_id`), and this doc is its one source for fbcore's `golden.rs` and
+of `fb_peach_framebuffer`'s 320 x 224 x 4 bytes: `92ee146e7650e925`**, pinned at implementation
+(2026-10-21, `peach-ffi/tests/abi.rs` `APPS_GOLDEN`, the same picture the desktop's xxh3 checks),
+with `game_id` `peach-test` and `disc_id` `peach-test-1-v1000`, and this doc is its one source for fbcore's `golden.rs` and
 `CoreTests.swift`. (Not hello: its picture is the blank one many programs share, which proves too
 little; 2026-10-21.)
 When Peach is pinned, fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in

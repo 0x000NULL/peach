@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["peach-core", "peach-test", "peach-frontend", "peach-ffi"]
+members = ["peach-core", "peach-chd", "peach-test", "peach-frontend", "peach-ffi"]
 exclude = ["tools"]
 
 [workspace.package]

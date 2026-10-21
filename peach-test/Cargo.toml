@@ -25,7 +25,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 png = "0.18"
-chd = "0.3.4"
+peach-chd = { path = "../peach-chd" }
 
 [dev-dependencies]
 sha1_smol = "1"

@@ -12,10 +12,17 @@
 //!
 //! [`chd_from_disc`] writes an uncompressed CHD of any disc, for tests: the same frame layout and
 //! track metadata, no codec.
+//!
+//! basket's DISC-PROBE.md caps are checked from the header before the decoder is called
+//! ([`within_caps`]): the crate allocates the expanded hunk map from the header's counts before it
+//! reads a byte, so a damaged or hostile header could otherwise ask for gigabytes. Past a cap the
+//! image is a read error. The numbers and the header reading are the launcher's `probe.rs`, by
+//! way of Orange's `orange-core/src/disc/chd.rs` (house code, MIT; CLEAN-ROOM).
+//!
+//! Its own crate (moved from peach-test, M7) so peach-test and peach-ffi share one reader.
 
 use peach_core::disc::{DATA, Disc, DiscError, LEAD_IN, SECTOR, SectorSource, Track, TrackKind};
-use std::io::{Read, Seek};
-use std::path::Path;
+use std::io::{self, Read, Seek, SeekFrom};
 
 /// Bytes in a CHD CD frame: the sector, then its subcode.
 pub const FRAME: usize = SECTOR + 96;
@@ -25,14 +32,68 @@ const TRACK_PADDING: u32 = 4;
 const CHT2: u32 = u32::from_be_bytes(*b"CHT2");
 const CHTR: u32 = u32::from_be_bytes(*b"CHTR");
 
-/// Opens a `.chd` as a disc.
-pub fn open_chd(path: &Path) -> anyhow::Result<Disc> {
-    let f = std::io::BufReader::new(std::fs::File::open(path)?);
-    open_chd_reader(f).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+/// The magic a CHD starts with.
+pub const MAGIC: &[u8; 8] = b"MComprHD";
+/// DISC-PROBE.md's caps: the hunk map, the hunk count, one hunk.
+pub const MAP_LIMIT: u64 = 16 << 20;
+pub const HUNK_COUNT_LIMIT: u64 = 4_500_000;
+pub const HUNK_LIMIT: u32 = 1 << 20;
+
+/// Whether `r` (positioned anywhere) is a CHD within the caps, from its header (versions 3-5)
+/// and, for a compressed v5 map, the map's own length word. Leaves `r` at 0.
+pub fn within_caps<R: Read + Seek>(r: &mut R) -> io::Result<bool> {
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+    let be64 = |b: &[u8], at: usize| u64::from_be_bytes(b[at..at + 8].try_into().unwrap());
+    r.seek(SeekFrom::Start(0))?;
+    let mut head = [0u8; 124];
+    let mut n = 0;
+    while n < head.len() {
+        match r.read(&mut head[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    let head = &head[..n];
+    if head.len() < 64 || &head[..8] != MAGIC {
+        return Ok(false);
+    }
+    let sizes = match be32(head, 12) {
+        5 if head.len() >= 124 => {
+            let hunk = be32(head, 56);
+            let hunks = be64(head, 32).div_ceil(hunk.max(1) as u64);
+            // no compressors: 4 bytes a hunk; otherwise the compressed map's own header says
+            let map = if be32(head, 16) == 0 {
+                hunks * 4
+            } else {
+                let mut len = [0u8; 4];
+                r.seek(SeekFrom::Start(be64(head, 40)))?;
+                match r.read_exact(&mut len) {
+                    Ok(()) => 16 + u32::from_be_bytes(len) as u64,
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+                    Err(e) => return Err(e),
+                }
+            };
+            Some((map, hunks, hunk))
+        }
+        3 | 4 => {
+            let hunks = be32(head, 24) as u64;
+            let hunk = be32(head, if be32(head, 12) == 3 { 76 } else { 44 });
+            Some((hunks * 16, hunks, hunk))
+        }
+        _ => None,
+    };
+    r.seek(SeekFrom::Start(0))?;
+    Ok(sizes.is_some_and(|(map, hunks, hunk)| map <= MAP_LIMIT && hunks <= HUNK_COUNT_LIMIT && hunk != 0 && hunk <= HUNK_LIMIT))
 }
 
-/// Opens a CHD from any reader (a file, or bytes in memory).
-pub fn open_chd_reader<F: Read + Seek + Send + 'static>(f: F) -> Result<Disc, DiscError> {
+/// Opens a CHD from any reader (a file, the apps' callbacks, or bytes in memory), its caps
+/// checked first ([`within_caps`]).
+pub fn open_chd_reader<F: Read + Seek + Send + 'static>(mut f: F) -> Result<Disc, DiscError> {
+    match within_caps(&mut f) {
+        Ok(true) => {}
+        Ok(false) => return Err(DiscError::Io("CHD: not a CHD, or past DISC-PROBE's caps".into())),
+        Err(e) => return Err(DiscError::Io(format!("CHD: {e}"))),
+    }
     let err = |e: chd::Error| DiscError::Io(format!("CHD: {e}"));
     let mut chd = chd::Chd::open(f, None).map_err(err)?;
     let unit = chd.header().unit_bytes() as usize;

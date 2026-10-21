@@ -1186,6 +1186,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "peach-chd"
+version = "0.1.0"
+dependencies = [
+ "chd",
+ "peach-core",
+]
+
+[[package]]
 name = "peach-core"
 version = "0.1.0"
 
@@ -1193,7 +1201,9 @@ version = "0.1.0"
 name = "peach-ffi"
 version = "0.1.0"
 dependencies = [
+ "peach-chd",
  "peach-core",
+ "peach-test",
 ]
 
 [[package]]
@@ -1225,8 +1235,8 @@ name = "peach-test"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "chd",
  "clap",
+ "peach-chd",
  "peach-core",
  "png",
  "sha1_smol",

@@ -1,0 +1,13 @@
+[package]
+name = "peach-chd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Peach's CHD disc reader (the chd crate behind peach-core's SectorSource, DISC-PROBE's caps checked first), shared by peach-test and peach-ffi."
+
+[dependencies]
+peach-core = { path = "../peach-core" }
+# MAME's CHD format, pure Rust, BSD-3-Clause (CLEAN-ROOM "Crates")
+chd = "0.3.4"

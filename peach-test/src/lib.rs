@@ -2,7 +2,8 @@
 //! the headless runner, the `peach-test` CLI and the integration tests. The disc opening is
 //! Fig's (CLEAN-ROOM "House code copied").
 
-pub mod chd;
+/// The CHD reader (its own crate, shared with peach-ffi).
+pub use peach_chd as chd;
 
 use peach_core::Saturn;
 use peach_core::disc::{Disc, DiscError, FileSource, cue};
@@ -112,7 +113,10 @@ pub fn open_disc(path: &Path) -> anyhow::Result<Disc> {
             let len = std::fs::metadata(path)?.len();
             Ok(Disc::from_iso(len, Box::new(FileSource(vec![std::fs::File::open(path)?]))))
         }
-        "chd" => chd::open_chd(path),
+        "chd" => {
+            let f = std::io::BufReader::new(std::fs::File::open(path)?);
+            chd::open_chd_reader(f).map_err(ctx)
+        }
         "m3u" => {
             let first = playlist(path)?.remove(0);
             if first.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u")) {
