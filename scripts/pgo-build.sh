@@ -4,8 +4,12 @@
 # included, regenerates the same profile: no disc, no title, nothing committed. The profile lives
 # in target/pgo/ (never committed); the optimised binaries land in target/pgo-use/dist/.
 #
-#   scripts/pgo-build.sh [STEP...]      steps: instrument train merge use (default: all four)
+#   scripts/pgo-build.sh [--target TRIPLE] [STEP...]   steps: instrument train merge use (default: all four)
 #
+# --target (or CARGO_BUILD_TARGET): instrument and build for that target, the binaries under
+#             target/pgo-train/<triple>/dist/ and target/pgo-use/<triple>/dist/; training an
+#             x86_64-apple-darwin build on an arm64 Mac runs through Rosetta (`arch -x86_64`).
+#             Without it, the host, and the paths below.
 # instrument: `--profile dist` with -Cprofile-generate into target/pgo-train (the build scripts'
 #             own counters are dropped);
 # train:      every program in tests/roms/bin headless for PGO_FRAMES frames (default 600),
@@ -20,7 +24,15 @@
 # the profile (the core is deterministic): a stale one only loses gain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-steps=("$@")
+target=${CARGO_BUILD_TARGET:-}
+steps=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) target=$2; shift 2 ;;
+    --target=*) target=${1#--target=}; shift ;;
+    *) steps+=("$1"); shift ;;
+  esac
+done
 [ ${#steps[@]} -eq 0 ] && steps=(instrument train merge use)
 frames=${PGO_FRAMES:-600}
 mix_frames=${PGO_MIX_FRAMES:-3600}
@@ -34,7 +46,18 @@ profdata="$(rustc --print sysroot | tr -d '\r')/lib/rustlib/$host/bin/llvm-profd
 win() { if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 raw=$(win "$PWD/target/pgo-train/raw")
 prof=$(win "$PWD/target/pgo/peach.profdata")
-bin=target/pgo-train/dist/peach-test
+# cargo's flag and output directories for the target (with --target, cargo adds <triple>/)
+tflag=()
+sub=""
+if [ -n "$target" ]; then
+  tflag=(--target "$target")
+  sub="$target/"
+fi
+run=()
+if [ "$target" = x86_64-apple-darwin ] && [ "$host" = aarch64-apple-darwin ]; then
+  run=(arch -x86_64)
+fi
+bin=target/pgo-train/${sub}dist/peach-test
 [ -x "$bin" ] || bin="$bin.exe"
 
 for step in "${steps[@]}"; do
@@ -43,18 +66,30 @@ for step in "${steps[@]}"; do
       rm -rf target/pgo-train/raw
       mkdir -p target/pgo-train/raw
       RUSTFLAGS="-Cprofile-generate=$raw" cargo build -j "$jobs" --profile dist -p peach-test \
-        --bin peach-test --target-dir target/pgo-train
-      # the build scripts ran instrumented too: only the training runs count
+        --bin peach-test --target-dir target/pgo-train ${tflag[@]+"${tflag[@]}"}
+      # the build scripts ran instrumented too (without --target): only the training runs count
       rm -f target/pgo-train/raw/*.profraw
-      bin=target/pgo-train/dist/peach-test
+      bin=target/pgo-train/${sub}dist/peach-test
       [ -x "$bin" ] || bin="$bin.exe"
       ;;
     train)
+      # (the ${a[@]+...} form: macOS's bash 3.2 calls an empty array unbound under set -u)
       for cue in tests/roms/bin/*.cue; do
         n=$frames
         [ "$(basename "$cue" .cue)" = pgomix ] && n=$mix_frames
-        echo "train: $(basename "$cue" .cue): $("$bin" "$cue" --frames "$n" 2>&1 | tail -1)"
+        out=$(${run[@]+"${run[@]}"} "$bin" "$cue" --frames "$n" 2>&1) || {
+          echo "train: $(basename "$cue" .cue) failed: $(echo "$out" | tail -3)" >&2
+          exit 2
+        }
+        echo "train: $(basename "$cue" .cue): $(echo "$out" | tail -1)"
       done
+      # the instrumented binary really ran: its counters are there and not empty
+      count=$(find target/pgo-train/raw -name '*.profraw' -size +0 | wc -l | tr -d ' ')
+      if [ "$count" -eq 0 ]; then
+        echo "train: no non-empty .profraw in target/pgo-train/raw (did the instrumented binary run?)" >&2
+        exit 2
+      fi
+      echo "train: $count non-empty profile file(s)"
       ;;
     merge)
       if [ ! -x "$profdata" ]; then
@@ -72,8 +107,8 @@ for step in "${steps[@]}"; do
       ;;
     use)
       RUSTFLAGS="-Cprofile-use=$prof" cargo build -j "$jobs" --profile dist -p peach-test \
-        -p peach-frontend --target-dir target/pgo-use
-      echo "use: target/pgo-use/dist/"
+        -p peach-frontend --target-dir target/pgo-use ${tflag[@]+"${tflag[@]}"}
+      echo "use: target/pgo-use/${sub}dist/"
       ;;
     *)
       echo "unknown step $step (instrument train merge use)" >&2
