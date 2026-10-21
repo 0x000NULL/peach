@@ -189,7 +189,9 @@ silent sides, FM adding partials, and the silence at the end.
 
 **Audio golden.** The xxh3 of the PCM (`peach_test::pcm_hash`, every sample from power-on until
 12 frames after PASS) is pinned in `sound.rs` only after the FLAC has been heard. Pinned:
-`0a2ec8d0349aaa03`, approved 2026-10-18 ("Sound is good"). FLACs follow
+sndtest `5bd768b54d1c9f85` and sndtest2 `1298511ca9407b21`, approved 2026-10-21 ("the
+sound is fine", with GH's and Daytona's CD-DA). sndtest's first golden, `0a2ec8d0349aaa03`
+(2026-10-18, "Sound is good"), moved with the timer fix (p.94) and the 16-bit download (p.19). FLACs follow
 Mango's form: `peach-test --wav` at 640 frames, encoded with ffmpeg (`-c:a flac`) into
 `fruit-basket\_listen\peach\` with a README. They are never committed.
 

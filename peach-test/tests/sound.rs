@@ -5,11 +5,11 @@
 
 use peach_core::{Saturn, Sync};
 
-/// The audio golden, pinned after the listening pass on the FLAC (approved 2026-10-18;
-/// docs/SCSP.md).
-// Branch m5-sound: the timer fix (p.94) and sndtest's 16-bit download (p.19) move it; the new
-// hash is pinned only after the FLAC has been heard (main keeps 0a2ec8d0349aaa03 until then).
-const SNDTEST_PCM: Option<u64> = None;
+/// The audio goldens, pinned after the listening passes on the FLACs (docs/SCSP.md): sndtest
+/// approved 2026-10-18 and again 2026-10-21 after the timer fix (p.94) and the 16-bit download
+/// (p.19) moved it from 0a2ec8d0349aaa03; sndtest2 approved 2026-10-21.
+const SNDTEST_PCM: Option<u64> = Some(0x5bd768b54d1c9f85);
+const SNDTEST2_PCM: Option<u64> = Some(0x1298511ca9407b21);
 
 /// Sound RAM's mailbox word `i` (tests/roms/sndtest/snd.h).
 fn mbox(s: &Saturn, i: u32) -> u16 {
@@ -110,7 +110,7 @@ fn sndtest_passes_and_both_schedules_agree() {
 /// and C on SCILV's shared column), both schedules give the same text and audio, and its five
 /// sections measure as they should: MVOL in steps of 3 (9 dB each, our curve), EGHOLD's note
 /// louder at its start than the plain attack's, a square tremolo of 24 dB, a square vibrato of
-/// ±494 cents. No audio golden until the listening pass.
+/// ±494 cents. Audio golden SNDTEST2_PCM.
 #[test]
 fn sndtest2_passes_and_measures() {
     let run2 = |sync: Sync| {
@@ -168,5 +168,9 @@ fn sndtest2_passes_and_measures() {
     // 5: silence
     assert!(tail(5)[4410..].iter().all(|s| s[0].abs() < 4 && s[1].abs() < 4), "silence at the end");
     let starts: Vec<String> = (1..=5).map(|n| format!("{n}@{:.2}s", r.marks.iter().find(|m| m.0 == n).unwrap().1 as f64 / 44_100.0)).collect();
-    eprintln!("sndtest2: {} samples, xxh3 {:016x}, sections {}", r.pcm.len(), peach_test::pcm_hash(&r.pcm), starts.join(" "));
+    let hash = peach_test::pcm_hash(&r.pcm);
+    eprintln!("sndtest2: {} samples, xxh3 {hash:016x}, sections {}", r.pcm.len(), starts.join(" "));
+    if let Some(want) = SNDTEST2_PCM {
+        assert_eq!(hash, want, "the sndtest2 audio golden");
+    }
 }
