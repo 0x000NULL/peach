@@ -1,11 +1,13 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21) and to FB_ERR_IO (confirmed at 255c003; its glue already reads statuses as u32);
-iOS reviewed it (2026-10-21) and agreed apart from six amendments and three smaller points, applied
-here (the trigger threshold, a short `set_axes`, the multi-disc rule (g), `disc_id`'s alphabet,
-short reads, the worker's QoS; `title`'s UTF-8, `sram_write`'s two statuses, the unrestored backup
-RAM: as at power-on, not formatted, see `sram_*`). Android agreed to the threshold, the short `set_axes`, `disc_id` and short reads (2026-10-21); the
-unrestored-backup-RAM wording (as at power-on, never formatted) goes to iOS.**
+**Status: AGREED by both apps 2026-10-21, awaiting the freeze.**
+Android agreed to the five open questions, to FB_ERR_IO (its glue reads
+statuses as u32) and to iOS's amendments (a), (b), (d), (e). iOS agreed after six amendments (the
+trigger threshold, a short `set_axes`, the multi-disc rule (g), `disc_id`'s alphabet, short reads,
+the worker's QoS), three smaller points (`title`'s UTF-8, `sram_write`'s two statuses, the
+unrestored backup RAM: an empty store, no console format invented) and three conditions (the
+PEACHBUP layout's compatibility, the backup round-trip test, the golden's two hashes), all applied
+here.
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
 
@@ -55,7 +57,7 @@ the call is not exported) and not `card_*` (no backup cartridge in v1.8).
 | `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 5 (v1.7's numbering: the right trigger) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 4 are ignored. On a standard pad: ignored. **The right trigger feeds both** (v1.7 rule (d)'s shape): its travel is Z, and bit 13 is the device's R TRG. **Both apps derive bit 13 from axis 5 at one threshold: set when axis 5 >= 29491** (0.9 of 32767), so R TRG fires at the same point of travel on both. A set bit 13 with axis 5 at 0 (a trigger with no analog, a keyboard) reads Z fully down. **`set_axes` with `count` < 6** (an app that passes only the sticks) leaves Z released (0); it is never an error. **The left trigger is a plain L** (bit 12 = L TRG). This is Peach's desktop's mapping (2026-10-21, superseding the left-trigger draft; Android agreed). Which analog device: the SMPC User's Manual (ST-169-R1) documents one analog format, peripheral type 1, ID 15h, 5 bytes, X, Y, Z (Tables 3.11 and 3.19: "the analog joystick, analog steering wheel, and tablet"). The 3D Control Pad's format is in no allowed document, so Peach does not model it; it is a later revision if an allowed source (a bulletin, or a title's runtime trace) gives it |
 | `pad_analog` | true for a port with the analog device plugged in |
 | `audio_read` | 48 kHz stereo, resampled from the SCSP's 44.1 kHz mix (CD-DA included), paced by emulated time |
-| `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game: the apps store it per core, not per game**, one Peach backup file restored before every first frame. This is the same app behaviour as Mango's `sram_*` (v1.7 part 1: "One per console, not per game: the apps keep a single Mango SRAM file ... and restore it before every first frame"). `sram_write` takes exactly 32768 bytes before the first frame: **a wrong length is `FB_ERR_ARG`** (as for every fixed-size buffer call: Pear's precedent, and the line for consistency with v1.7), and **the right length at the wrong time, after the first frame, is `FB_ERR_SAVE`**; either changes nothing. With nothing restored, the backup RAM is **as the machine powers on**, the desktop's behaviour for a missing `internal.bup`: the core never formats it (its format is in no allowed document), and the game's own backup calls, which the HLE BIOS answers (`bup.rs`), make of it what they make of a new console's. `sram_dirty` after the game writes it |
+| `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game: the apps store it per core, not per game**, one Peach backup file restored before every first frame. This is the same app behaviour as Mango's `sram_*` (v1.7 part 1: "One per console, not per game: the apps keep a single Mango SRAM file ... and restore it before every first frame"). `sram_write` takes exactly 32768 bytes before the first frame: **a wrong length is `FB_ERR_ARG`** (as for every fixed-size buffer call: Pear's precedent, and the line for consistency with v1.7), and **the right length at the wrong time, after the first frame, is `FB_ERR_SAVE`**; either changes nothing. **The 32768 bytes are Peach's own `PEACHBUP` layout** (`peach-core/src/bup.rs`; the HLE BIOS's backup calls keep the files there, because no allowed document gives the console's own format): the magic `PEACHBUP`, 8 header bytes that are 0 in this first layout (layout 0), then entries of a 12-byte name, a big-endian 32-bit size and the data, until a name starting with 0. **Every later peach-ffi keeps reading every earlier layout:** a layout change is versioned in those header bytes, and the core migrates old bytes on `sram_write`, so a re-pin never loses a phone's saves. With nothing restored, the backup RAM is as the machine powers on, the desktop's behaviour for a missing `internal.bup`: bytes without the magic hold no files, so the game's backup calls find an empty store, and the first file a game writes lays it out (the core invents no console format). `sram_dirty` after the game writes it |
 | `state_*` | Peach's own format (the `save_state` sections, its version, the disc's identity, the machine), a few MB (measured at implementation), plus the cartridge's RAM when the game uses the Extended RAM cart (+1 or 4 MB). **No disc and no backup RAM**: a load keeps the live ones and never rolls a save back. Another identity or version, or garbage, is `FB_ERR_STATE` and changes nothing |
 | `reset` | a power-on with the same disc; the backup RAM, the region and the host inputs stay |
 
@@ -135,8 +137,10 @@ peach-ffi), and code that receives a status as another crate's Rust `FbStatus` m
   `state_load`, as v1.2 rule (d). A loaded state runs in the region it was made in until the next
   reset.
 - **(e) The backup RAM** takes exactly 32768 bytes (another length is `FB_ERR_ARG`), before the
-  first frame only (after it, `FB_ERR_SAVE`: it is the console's, no mid-game swap). Unrestored,
-  it is as the machine powers on (never formatted by the core). A state never carries it.
+  first frame only (after it, `FB_ERR_SAVE`: it is the console's, no mid-game swap). Its bytes
+  are Peach's `PEACHBUP` layout, versioned in its header; every later core reads every earlier
+  layout and migrates it on `sram_write`. Unrestored, it is an empty store. A state never carries
+  it.
 - **(f) The Extended RAM cartridge** is chosen by the disc (IP.BIN's "W"), as on the desktop; the
   apps see nothing of it except a larger state.
 - **(g) A set, for `set_disc`.** The new disc must be a readable Saturn disc (`FB_ERR_ROM`,
@@ -163,17 +167,27 @@ CUE file and basket's read-error fixtures `testdata/disc-probe/error-truncated.c
 `error-hunk-cap.chd` (the hunk cap checked before any allocation); `create` -> `FB_ERR_ROM`), plus `set_disc` with two of our discs (rule (g): another maker ID or set size refused), a short
 read at EOF accepted and one inside the file `FB_ERR_IO`, `set_axes` with count 4 (Z at 0),
 `sram_write`'s two refusals (`FB_ERR_ARG`, `FB_ERR_SAVE`), the unrestored backup RAM as at power-on,
+**the backup RAM's round trip** (on a fresh core with one of our discs, a file written through the
+backup table's +10h entry by a synthetic call, `sram_read`, a second fresh core given those bytes
+by `sram_write`, and the same file read back through +14h; plus a layout-0 image committed as a
+fixture, so a later layout's migration is tested against real old bytes),
 `disc_id`'s alphabet and length, a `title` with a non-ASCII byte,
 `set_region`, `set_rtc` read back through SMPC's RTC, the analog device's report (Table 3.11) through the SMPC, and
 `game_id`, `title`, `disc_id` and `probe` on our discs. `aarch64-apple-ios(-sim)` builds and the
 `aarch64-linux-android` check, as CI already runs.
 
-The golden: **`spritetest.cue` (Peach's MIT `tests/roms/bin`; the release's `peach-spritetest.cue`
-/ `.bin` assets) through `create_disc`, after 60 frames with no input: 320 x 224, VDP1's sprites
-composited by VDP2, the picture of the desktop golden `b9e9957e0375b84a` (xxh3, approved
-2026-10-18; the release step reproduces it on every row). The apps' FNV-1a 64 of it is pinned at
-implementation**, with its `game_id` and `disc_id`. (Not hello: its picture is the blank one many
-programs share, which proves too little; 2026-10-21.)
+The golden: **spritetest**, Peach's MIT `tests/roms/bin/spritetest.cue` (76 bytes) and
+`spritetest.bin` (47040 bytes), shipped with every release as `peach-spritetest.cue` (82 bytes: its
+FILE line names `peach-spritetest.bin`) and `peach-spritetest.bin` (47040 bytes, the same bytes),
+each with a `.sha256`. Through `create_disc` with `files` = [the cue, the bin], then **60
+`run_frame` calls with no input: 320 x 224**, VDP1's sprites composited by VDP2.
+**Two hashes, not to be mixed:** `b9e9957e0375b84a` is the **desktop's** screen golden
+(`peach_test::frame_hash`, xxh3 over the picture's RGBA; approved 2026-10-18; release.yml
+reproduces it on every row) and is **not** the apps' value. **The apps' golden is the FNV-1a 64
+of `fb_peach_framebuffer`'s 320 x 224 x 4 bytes, pinned here at implementation** (with its
+`game_id` and `disc_id`), and this doc is its one source for fbcore's `golden.rs` and
+`CoreTests.swift`. (Not hello: its picture is the blank one many programs share, which proves too
+little; 2026-10-21.)
 When Peach is pinned, fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in
 `CoreTests.swift`.
 
