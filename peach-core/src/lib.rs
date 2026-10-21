@@ -506,6 +506,15 @@ impl Saturn {
                         self.log.push(format!("cpu {c}:   r{i} @{a:08X}: {}", words.join(" ")));
                     }
                 }
+                // EXPERIMENT (diagnostics only, off by default): PEACH_SERVICE_CLOCK_<slot>=1 runs
+                // the SMPC's clock change as an unknown service is called (R4 bit 0 set: the 352
+                // clock, CKCHG352; clear: CKCHG320), to test whether a title expects that service
+                // to be ST-079B's "system clock change"
+                if std::env::var_os(format!("PEACH_SERVICE_CLOCK_{slot:08X}")).is_some() {
+                    let at = self.cpu[c].cycles;
+                    self.smpc_effect(if r4 & 1 != 0 { smpc::cmd::CKCHG352 } else { smpc::cmd::CKCHG320 }, at);
+                    self.log.push(format!("cpu {c}:   EXPERIMENT: clock change to {}", if r4 & 1 != 0 { 352 } else { 320 }));
+                }
                 // EXPERIMENT (diagnostics only, off by default): PEACH_SERVICE_SR_<slot>=<level>
                 // (hex) sets the caller's interrupt mask (SR I3-I0) as an unknown service returns,
                 // to see whether a title expects that service to leave it changed
@@ -851,6 +860,8 @@ impl Saturn {
                 self.sound_base += self.sound_n * self.clock / scsp::SAMPLE_RATE;
                 self.sound_n = 0;
                 self.clock = if wide { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
+                // the CD block keeps its time in SH-2 cycles too
+                self.bus.cd.clock = self.clock;
                 // a clock change resets the slave (ST-202 p7); the field restarts in the new
                 // line length (the VDPs' and SCU's own resets follow with their state, M2)
                 self.slave_on = false;
