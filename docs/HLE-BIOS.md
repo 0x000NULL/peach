@@ -103,7 +103,8 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   on all six exit discs). Every long in 580h-7FCh points at its own `F006` trap (ROM 3000h on),
   which logs the call and returns 0, so the licence screen is not drawn and the IP goes on. No
   permitted document describes these routines; nothing is copied from a ROM.
-- **The dispatcher.** SYS_SETSINT's functions return with RTS, so the vector points at Peach's
+- **The dispatcher.** SYS_SETSINT's functions return to PR, as functions do (the PC stream,
+  rechecked 2026-10-21: CLEAN-ROOM), so the vector points at Peach's
   dispatcher (`F004` at ROM 2000h + 2 x index; masters 0-7Fh, slaves 80h-FFh).
   - It saves R0-R7, PR, MACH and MACL on the interrupted CPU's stack and calls the function,
     with PR set to the `F005` return trap at 2400h.
@@ -124,8 +125,11 @@ Manual, a Program Library guide (off-limits). What is observed so far at run tim
 (2026-10-18), not from disassembly:
 - Its main program (loaded at 06060000h) calls through 06000358h with R4 = 060D8000h, R5 =
   060D0000h, R6 = 06001FA4h, then walks a table of longs at R6.
-- It then reads the long at 06000354h as a pointer, not a function: with our trampoline there,
-  its load from offset 1Ch takes an address error. Pointed at zeros (the experiment hook
+- It then reads the long at 06000354h as a pointer, not a function: with our trampoline there
+  (10AAh), the CPU takes an address error at 060600DEh, with that slot's value in R2 and the
+  saved PC 060600E0h (the next instruction: an address error's, not an illegal instruction's);
+  10AAh + 1Ch is not long-aligned (rechecked 2026-10-21 with `PEACH_BIOS_SLOT_06000354=10AA`,
+  PC and register values). Pointed at zeros (the experiment hook
   `PEACH_BIOS_SLOT_06000354`, off by default), it calls the long at offset 1Ch: a function
   table.
 - Its arguments to that entry (R4-R7 at the call) are to be recorded when it is answered.
@@ -211,9 +215,11 @@ reads as the write that +14h's read pairs with.
 
 **+0Ch, first title** (2026-10-20, runtime trace; it calls the table only
 when the start call's device halfword is non-zero, so learned with `PEACH_SERVICE_FILL_06000358`):
-it adds 32 to its file's size (99Fh, so 9BFh) and compares the long at R6 + 0Ch with that,
-unsigned, needing at least as much. Byte-exact: 9BEh gives its warning,
-9BFh lets it write its file. So R6 + 0Ch is the device's free space in bytes, and the "+ 32" is
+its registers hold its file's size (99Fh, read from 0604A5C0h) and then that plus 32 (9BFh),
+and the long at R6 + 0Ch must be at least that, unsigned. By value variation: 9BEh gives its
+warning, 9BFh lets it write its file, and 80000000h and FFFFFFFFh also let it write (a signed
+bound would refuse them; rechecked 2026-10-21 on the Linux box with two uncommitted hooks:
+device 0 marked present, the free value forced). So R6 + 0Ch is the device's free space in bytes, and the "+ 32" is
 Technical Bulletin #9's (a file's size in blocks is (bytes + 32) / 64, rounded up).
 
 **+0Ch, as built** (`bup.rs`, 2026-10-20): for device 0 (the internal RAM) Peach

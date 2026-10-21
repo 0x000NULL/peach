@@ -9,15 +9,17 @@
 /// The interrupt cause register (ST-38's HIRQREQ), 16 bits.
 ///
 /// Observed at run time, not from disassembly: every V-blank its
-/// handler reads this word (a 16-bit read of 25890008h) and acts on bit 5, ST-38's
-/// "disc changed" cause; its CD library polls the same word while it waits on the block.
+/// handler reads this word (a 16-bit read of 25890008h, the bus trace) and bit 5 is the one it
+/// acts on (the live operand 20h beside the read), ST-38's "disc changed" cause; its CD library
+/// polls the same word while it waits on the block.
 pub const HIRQ: u32 = 0x0589_0008;
 
 /// The four 16-bit response registers (ST-38: a response is 8 bytes), in order.
 ///
 /// Observed at run time, not from disassembly: the library reads
-/// 25890018h, 2589001Ch, 25890020h, 25890024h as 16-bit reads, twice, and compares the two reads
-/// before using them (ST-38/TB#8's periodic report, read without a command).
+/// 25890018h, 2589001Ch, 25890020h, 25890024h as 16-bit reads, twice over, in that order (the
+/// bus trace), and uses them only when the two reads agree (ST-38/TB#8's periodic report, read
+/// without a command).
 pub const CR: [u32; 4] = [0x0589_0018, 0x0589_001C, 0x0589_0020, 0x0589_0024];
 
 /// The data port (ST-38's DATATRNS).
@@ -30,7 +32,8 @@ pub const DATA: u32 = 0x0589_8000;
 /// The sector data port, read in longs (TB#8: the data ports are read as long words).
 ///
 /// Observed at run time, not from disassembly: after command 61h
-/// with CR4 = 1 the library reads 512 longs (one 2048-byte sector) from 25818000h as 32-bit reads.
+/// with CR4 = 1 the library reads 512 longs (one 2048-byte sector) from 25818000h, as 32-bit
+/// reads (the bus trace).
 pub const SECTOR_DATA: u32 = 0x0581_8000;
 
 /// The report's layout in CR1-CR4 (ST-38's CD status information: status, CD flag and repeat
@@ -128,8 +131,8 @@ pub mod filter_mode {
 /// Issuing a command.
 ///
 /// Observed at run time, not from disassembly: the library writes
-/// CR1, CR2, CR3 and CR4 in that order (16-bit writes), and the command's code is
-/// CR1's high byte. The block answers after the CR4 write.
+/// CR1, CR2, CR3 and CR4 in that order, as 16-bit writes (the bus trace, PCs 06014170h to
+/// 06014188h), and the command's code is CR1's high byte. The block answers after the CR4 write.
 pub const ISSUE_ON: u32 = CR[3];
 
 /// Command codes, each matched to an ST-38 function by the shape of its arguments.

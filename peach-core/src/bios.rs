@@ -61,8 +61,9 @@ pub const ROM_ENTRY_TRAPS: u32 = 0x0000_3000;
 /// addresses in the IP).
 pub const ROM_ENTRY_FIRST: u32 = 0x0000_0580;
 pub const ROM_ENTRY_END: u32 = 0x0000_0800;
-/// SYS_SETSINT's handlers are plain functions (they return as functions; observed at run time
-/// with an SMPC handler), so the vector reaches them through Peach's
+/// SYS_SETSINT's handlers are plain functions (they return to PR; observed at run time
+/// from the trace: the PC after each handler is the PR it was called with, CLEAN-ROOM),
+/// so the vector reaches them through Peach's
 /// dispatcher, which saves what a called function may change (R0-R7, PR, MACH, MACL), calls,
 /// restores, and returns from the interrupt.
 pub const DISPATCH_SAVED: usize = 11;
@@ -100,8 +101,8 @@ pub mod service {
     /// (titles): one function for vectors 4, 6, 9, 0Ah and 0Ch (SH7604 §4: the
     /// illegal-instruction, slot-illegal and address-error vectors, a crash handler); other
     /// titles: 20h, 30h and 94h (TRAPA vectors). Written straight into
-    /// the vector table: whether such a handler returns with RTS (and so needs the dispatcher)
-    /// is not observed yet.
+    /// the vector table: whether such a handler returns to PR as a function (and so needs the
+    /// dispatcher) is not observed yet.
     pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
 }
 
