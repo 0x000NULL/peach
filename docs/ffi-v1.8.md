@@ -1,0 +1,142 @@
+# peach-ffi: CORE-ABI mapping and v1.8
+
+**Status: DRAFT 2026-10-21, for review by the iOS and Android apps.**
+Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
+CORE-ABI revision.
+
+Peach (Sega Saturn, No. 13, `fb_peach_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6) and
+Mango's v1.7 draft (`..\mangosteen\docs\ffi-v1.7.md`; still in review, so v1.8 is numbered after
+it and borrows none of its types). Part 1 is what the existing calls mean on the Saturn. Part 2 is
+v1.8: the few additive calls nothing earlier covers. Peach needs no new shared type.
+
+What the Saturn brings, and where it lands:
+
+| Saturn need | Where |
+|---|---|
+| a disc game (`.cue`/`.bin`, `.chd`, `.iso`), multi-disc games (Panzer Dragoon Saga: 4) | v1.3 `FbFile`, `create_disc`, `set_disc`, `disc_id` |
+| a six-button pad (A B C, X Y Z) plus L and R | the v1.0/v1.1 mask by position, Plum's six-face layout, L and R on bits 12/13 |
+| the analog device (SMPC Table 3.11: X, Y, Z) | v1.3 `set_pad` kind 2, `set_axes` |
+| the internal backup RAM, one per console | `sram_*` (Mango's "one per console" precedent) |
+| the SMPC's RTC | v1.8 `set_rtc` (the GBA/Durian contract) |
+| the region (area codes in IP.BIN; an override) | v1.8 `set_region`, `region` (Durian's power-on setting) |
+| the Extended RAM cartridge (X-Men vs. Street Fighter) | nothing: chosen by IP.BIN's "W" peripheral code, as on the desktop |
+| a picture of 320/352/640/704 x 224/240, doubled interlaced | v1.1 variable size with v1.3's 4:3 flag |
+| identity for saves, states and the library | v1.8 `game_id`, `title`, core-less `probe` (Kumquat/Mango shapes) |
+
+## 1. Mapping onto v1.0, v1.1 and v1.3
+
+`abi_minor()` returns **8**. Peach implements all of v1.0 and v1.1, **none of v1.2** (one screen,
+no touch, no lid), **none of v1.4** (a game is one disc's files), **none of v1.5** (no C buttons,
+paks or expansion), **none of v1.6** (no memory stick), **none of v1.7** (one renderer, the CPU's;
+no JIT), and of v1.3: `FbFile`, `create_disc`, `set_disc`, `disc_id`, `FB_DISPLAY_ASPECT_4_3`,
+input bits 12-13, `set_pad`, `set_axes` and `pad_analog`. Not `rumble` (no Saturn pad has a motor;
+the call is not exported) and not `card_*` (no backup cartridge in v1.8).
+
+| Call | Peach |
+|---|---|
+| `create` | **`FB_ERR_ROM` always**: the Saturn has no executable format to direct-boot; every game, ours included, is a disc. `bios` is never read (HLE BIOS only; the ABI never takes a BIOS, Durian's rule (d)). Discs use `create_disc` |
+| `create_disc` | `files[0]` is a **CUE** (its FILE lines name the other files, matched against `files[1..]` by name, ASCII case-insensitive, no directories), a **CHD** or a **2048-byte ISO**, told by content, never by extension. **v1.3's disc rules**: the array and names live only for the call; `ctx` and `read` stay valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_peach_` calls on their thread; the disc is streamed, never loaded whole; a read error is a disc error to the game. NULL and `FB_ERR_ROM` for anything whose sector 0 does not start `SEGA SEGASATURN ` (the launcher's probe), a CUE naming a file not given, or a damaged CHD |
+| `set_disc` | v1.3's swap (the lid held open 60 fields, then closed on the new disc). `count` 0 opens the lid. A disc of another game (`game_id`) is `FB_ERR_ROM` and changes nothing |
+| `disc_id` | `<game_id>-<disc number>-<version>` from IP.BIN, e.g. "<product>-1-v1000" for a first disc at version 1.000 (exact spelling pinned at implementation). Apps keep states per `disc_id` |
+| `FbInfo` | **320 x 224**, NTSC; `fps_num`/`fps_den` from one 263-line field at the CPU clock (about 59.83 Hz; the exact pair pinned at implementation); 48000 Hz; **2 ports**. PAL timing is not modelled (COMPAT records it): a disc runs NTSC whatever its area |
+| `FbDisplay` | base 320 x 224, max **704 x 480**, `tv_par` 1/1, flags `FB_DISPLAY_VARIABLE_SIZE \| FB_DISPLAY_ASPECT_4_3`: every frame fills 4:3 |
+| `frame_size` | VDP2's picture as the game programs it: 320, 352, 640 or 704 wide; 224 or 240 high, doubled to 448/480 interlaced |
+| `framebuffer` | RGBA8888 of `frame_size`, A = 255, the field just run (Peach's VDP2 worker is drained inside `run_frame`). The pointer never moves (allocated at max) |
+| input mask | ports 0 and 1, **by position on a six-face pad, Plum's layout** (UI-SPEC §19) so the two Sega fruits agree: the bottom row **A B C** = the ABI's west, south, east (**Y bit 11, B bit 1, A bit 0**); the top row **X Y Z** = left bumper, north, right bumper (**L bit 9, X bit 10, R bit 8**); **Saturn L, R = L2, R2 (bits 12, 13)**, the triggers; Start; the D-pad. Select and bits 14-20 are ignored (the Saturn pad has no Select) |
+| `set_pad` | `FB_PAD_NONE` unplugs; `FB_PAD_DIGITAL` the standard pad; `FB_PAD_DUALSHOCK` (2, "the system's analog pad") the **analog device** as the SMPC manual's Table 3.11 reports it (ID 15h), which Peach's SMPC already models. Default: port 0 standard pad, port 1 none. A host input |
+| `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 4 (v1.7's left-trigger slot) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 5 are ignored. On a standard pad: ignored |
+| `pad_analog` | true for a port with the analog device plugged in |
+| `audio_read` | 48 kHz stereo, resampled from the SCSP's 44.1 kHz mix (CD-DA included), paced by emulated time |
+| `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game** (Mango's SRAM precedent): the apps keep one Peach backup file and restore it before every first frame. `sram_write` takes exactly 32768 bytes before the first frame (`FB_ERR_SAVE` otherwise). `sram_dirty` after the game writes it |
+| `state_*` | Peach's own format (the `save_state` sections, its version, the disc's identity, the machine), a few MB (measured at implementation), plus the cartridge's RAM when the game uses the Extended RAM cart (+1 or 4 MB). **No disc and no backup RAM**: a load keeps the live ones and never rolls a save back. Another identity or version, or garbage, is `FB_ERR_STATE` and changes nothing |
+| `reset` | a power-on with the same disc; the backup RAM, the region and the host inputs stay |
+
+## 2. v1.8
+
+### Additions
+
+```c
+// The SMPC's clock, set to local time: the contract of fb_gba_set_rtc and fb_durian_set_rtc (the
+// app calls it after create and after every state_load; the clock runs on in emulated time).
+void     fb_peach_set_rtc(FbCore* core, int64_t local_unix_secs);
+
+// The region: 0 = from the disc (IP.BIN's area codes: U before J before T before E, as the
+// desktop), 1 = North America (U), 2 = Japan (J), 3 = Asia NTSC (T), 4 = Europe (E). Default 0.
+// A Durian-style power-on setting: before the first run_frame it applies at once, after that at
+// the next reset; it survives reset and state_load. Unknown values: FB_ERR_ARG, nothing changes.
+FbStatus fb_peach_set_region(FbCore* core, uint32_t region);
+uint32_t fb_peach_region(const FbCore* core);   // the area in effect, 1-4 as above
+
+// Identity. snprintf style, as Durian's game_id (full length returned, out may be NULL when cap
+// is 0, NULL core 0).
+size_t   fb_peach_game_id(const FbCore* core, char* out, size_t cap); // rule (a)
+size_t   fb_peach_title(const FbCore* core, char* out, size_t cap);   // IP.BIN's game name, trimmed
+
+// Core-less, for the library: reads only IP.BIN (sector 0 of the first data track; through a
+// CUE that is the first FILE, so files[0..count] as create_disc takes them) and writes game_id,
+// title and the disc's areas (a bit set: 1 U, 2 J, 4 T, 8 E). FB_OK; FB_ERR_ROM for anything
+// create_disc would refuse; FB_ERR_ARG for NULL files. id and title may be NULL when their cap is
+// 0; areas may be NULL. Every read happens inside the call and nothing is retained (v1.4's
+// stricter FbFile rule).
+FbStatus fb_peach_probe(const FbFile* files, size_t count, char* id, size_t id_cap,
+                        char* title, size_t title_cap, uint32_t* areas);
+```
+
+No new shared types: v1.8 uses v1.3's `FbFile` and `FbPadKind`.
+
+### Rules
+
+- **(a) `game_id`** is ASCII `[a-z0-9_-]`, at most 32 bytes, stable across runs and devices: IP.BIN's
+  product number, lower case, every other character as `-`, runs folded, ends trimmed
+  (a product number "AB-12345" -> "ab-12345"). **One id for every disc of a game** where
+  IP.BIN gives them one product number, so saves and settings follow it; states are kept per
+  `disc_id`. An empty or unusable product number: `ss-<FNV-1a 64 of IP.BIN's 256-byte header, 16
+  hex>` (19 bytes). Our test discs carry our own product numbers.
+- **(b) One renderer, on the CPU** (2026-10-18): VDP1 and VDP2 in software on every platform.
+  **Threads:** Peach's VDP2 worker is a thread the core owns (as v1.7 rule (b) allows a renderer's);
+  it never calls into the app and never touches the core's state outside the core's own calls;
+  the core stays single-threaded to the app, and may move between threads between calls, never
+  used from two at once. `destroy` joins it.
+- **(c) No JIT on mobile**, v1.5/v1.6 rule (e): the interpreter and the cached interpreter (which
+  predecodes into data) are the engines on both apps. Phone rows that miss full speed are
+  documented "runs slow" (2026-10-18).
+- **(d) Host inputs** (the masks, the axes, pad kinds) and the region survive `reset` and
+  `state_load`, as v1.2 rule (d). A loaded state runs in the region it was made in until the next
+  reset.
+- **(e) The backup RAM** takes exactly 32768 bytes, before the first frame only (it is the
+  console's: no mid-game swap). A state never carries it.
+- **(f) The Extended RAM cartridge** is chosen by the disc (IP.BIN's "W"), as on the desktop; the
+  apps see nothing of it except a larger state.
+- **Not in v1.8:** the multitap (6Player; Guardian Heroes' 6 players), the light gun, the mouse,
+  the keyboard, the Mission Stick's second stick, a backup RAM cartridge (`card_*`), the BIOS's CD
+  player and memory manager (no dump, HLE-BIOS.md), PAL timing, the MPEG card, rumble, rewind
+  beyond the apps' own ring.
+
+### Tests
+
+`peach-ffi/tests/abi.rs` on Windows and Linux (CI), our MIT discs only (`tests/roms/bin`): the v1.0
+list through `create_disc` and a read callback (NULL safety; 120 frames; the audio pace; the state
+round trip; the backup RAM's size, refusals and dirty flag; garbage disc -> `FB_ERR_ROM`, garbage
+state -> `FB_ERR_STATE`; `create` -> `FB_ERR_ROM`), plus `set_disc` with two of our discs,
+`set_region`, `set_rtc` read back through SMPC's RTC, the analog device's report (Table 3.11) through the SMPC, and
+`game_id`, `title`, `disc_id` and `probe` on our discs. `aarch64-apple-ios(-sim)` builds and the
+`aarch64-linux-android` check, as CI already runs.
+
+The golden: **`hello.cue` (Peach's MIT `tests/roms/bin`) through `create_disc`, after 60 frames
+with no input: 320 x 224, FNV-1a 64 pinned at implementation**, with its `game_id` and `disc_id`.
+When Peach is pinned, fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in
+`CoreTests.swift`.
+
+### Open questions for the review
+
+1. **`create` refuses everything.** Fig and Kumquat take a bare executable; the Saturn has none.
+   The apps' v1.0 test 2 goes through `create_disc` instead.
+2. **The face buttons follow Plum's six-face layout** (Z on the right bumper, X on the left, L/R on
+   the triggers). The alternative, L/R on the bumpers and X/Z on the triggers, matches the Saturn
+   pad's shoulder buttons but splits the top row.
+3. **The analog device's Z on axis 4** (v1.7's left-trigger slot), not a new axis. The apps say if
+   one trigger driving Z reads wrong on their pads.
+4. **The multitap waits** (2 ports in v1.8). Guardian Heroes' versus mode takes 6; adding it later is
+   `FbInfo.ports` 12 and a `set_multitap` call, a new revision.
+5. **The backup RAM is one per console**, as Mango's SRAM. The apps say if a second "one per
+   console" file costs more than a per-game one.
