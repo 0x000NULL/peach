@@ -34,5 +34,5 @@ fn the_pgo_workload_passes_and_keeps_running() {
     }
 }
 
-/// None until the contact sheet is reviewed.
-const GOLDEN: Option<&str> = None;
+/// Pinned after the contact-sheet review (approved 2026-10-21).
+const GOLDEN: Option<&str> = Some("fe26865ca53df1af");
