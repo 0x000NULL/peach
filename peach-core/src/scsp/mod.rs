@@ -31,7 +31,8 @@ pub mod irq {
 /// The DSP's register words, 100700h-100EE3h.
 const DSP_BASE: usize = 0x700;
 const DSP_WORDS: usize = (0xEE4 - DSP_BASE) / 2;
-const MIXS_BASE: usize = 0xE00;
+/// MIXS after TEMP (C00h) and MEMS (E00h-E7Fh): Figure 4.7, p.33.
+const MIXS_BASE: usize = 0xE80;
 const EFREG_BASE: usize = 0xEC0;
 
 pub struct Scsp {
@@ -135,15 +136,19 @@ impl Scsp {
                 }
                 let s = &mut self.slots[o >> 5];
                 s.regs[w] = (s.regs[w] & !mask | v) & if w == 0 { !0x1000 } else { 0xFFFF };
-                // KYONEX: KEY_ON/OFF for every slot by its KYONB (Fig 4.8)
+                // KYONEX: KEY_ON/OFF for every slot by its KYONB (Fig 4.8). The KEYON TRIGGER
+                // is a latch: KYONB 1 keys a slot on only when its trigger is off (a second
+                // write is "Ignore", even after a one-shot ended by itself), KYONB 0 keys it
+                // off only when its trigger is on (otherwise "No Meaning")
                 if w == 0 && v & 0x1000 != 0 {
                     for s in self.slots.iter_mut() {
-                        if s.kyonb() {
-                            if !s.active() || s.eg == slot::Eg::Release {
+                        if s.kyonb() != s.keyed {
+                            s.keyed = s.kyonb();
+                            if s.keyed {
                                 s.key_on();
+                            } else {
+                                s.key_off();
                             }
-                        } else {
-                            s.key_off();
                         }
                     }
                 }
@@ -275,7 +280,7 @@ impl Scsp {
             }
         }
         // the DSP's outputs (EFREG 0-15) at the levels and pans in slots 0-15 (Table 4.31);
-        // EXTS (slots 16, 17) have no input on the Saturn
+        // EXTS0/1 (slots 16, 17: the external digital input, Fig 4.56) are not modelled yet
         for i in 0..16 {
             let s = &self.slots[i];
             if s.efsdl() != 0 {
@@ -414,6 +419,50 @@ mod tests {
         s.write(0x020, 0x0000, 0xFFFF);
         s.write(0x000, 0x1000, 0xFFFF);
         assert_eq!(s.slots[1].eg, slot::Eg::Release);
+    }
+
+    /// Fig 4.8's KEYON TRIGGER is a latch: a KYONEX with KYONB still 1 is "Ignore", also for a
+    /// loop-off one-shot that ended by itself; KYONB 0 then 1 keys it on again.
+    #[test]
+    fn key_on_is_a_latch() {
+        let mut s = Scsp::default();
+        s.write(0x006, 4, 0xFFFF); // LEA 4, loop off: the slot ends after 4 samples
+        s.write(0x000, 0x1800, 0xFFFF); // KYONB + KYONEX
+        assert!(s.slots[0].active());
+        for _ in 0..8 {
+            s.sample();
+        }
+        assert!(!s.slots[0].active(), "the one-shot ended");
+        // another voice's KEY_ON (slot 1) executes for every slot: slot 0's trigger is still on
+        s.write(0x020, 0x0800, 0xFFFF);
+        s.write(0x020, 0x1800, 0xFFFF);
+        assert!(!s.slots[0].active(), "a second ON is ignored");
+        assert!(s.slots[1].active());
+        // OFF, then ON again
+        s.write(0x000, 0x1000, 0xFFFF);
+        s.write(0x000, 0x1800, 0xFFFF);
+        assert!(s.slots[0].active(), "keyed on again after an OFF");
+    }
+
+    /// The input mixer's sums land in the MIXS words at 100E80h, after MEMS (Figure 4.7):
+    /// MEMS at 100E00h is the DSP's, untouched by the mixer.
+    #[test]
+    fn mixs_is_at_e80h() {
+        let mut s = Scsp::default();
+        for i in 0..4 {
+            s.ram[2 * i] = 0x10; // four samples of 1000h
+        }
+        s.write(0x006, 4, 0xFFFF); // LEA 4
+        s.write(0x00C, 0x100, 0xFFFF); // SDIR: the output is the data, 1000h
+        s.write(0x014, 0x3 << 3 | 7, 0xFFFF); // ISEL 3, IMXL 7
+        s.write(0x000, 0x1820, 0xFFFF); // KYONB + KYONEX, normal loop
+        s.write(0xE00, 0x1234, 0xFFFF); // a MEMS word
+        for _ in 0..8 {
+            s.sample();
+        }
+        assert_eq!(s.read(0xE00), 0x1234, "MEMS 0 untouched");
+        // MIXS 3: bits 3-0 at E80h + 4*3, bits 19-4 at +2; 1000h << 4 at IMXL 7 = 10000h
+        assert_eq!((s.read(0xE8C), s.read(0xE8E)), (0, 0x1000));
     }
 
     /// The manual's FM example (Fig 4.33): slot 2 reads slot 1's latest output with MDXSL 1Fh

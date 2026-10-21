@@ -40,6 +40,8 @@ pub struct Slot {
     pub lfo_count: u32,
     /// The last noise value (SSCTL 1 and the noise LFO).
     pub noise: u8,
+    /// The KEYON TRIGGER latch of Fig 4.8: set by a KEY_ON executed, cleared by a KEY_OFF.
+    pub keyed: bool,
 }
 
 const MAX: u32 = 0x3FF << 16;
@@ -405,7 +407,7 @@ impl crate::state::Field for Eg {
     }
 }
 
-crate::fields!(Slot { regs, pos, back, looped, eg, level, hold, lfo_phase, lfo_count, noise });
+crate::fields!(Slot { regs, pos, back, looped, eg, level, hold, lfo_phase, lfo_count, noise, keyed });
 
 #[cfg(test)]
 mod tests {

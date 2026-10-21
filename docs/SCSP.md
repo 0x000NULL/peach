@@ -95,9 +95,11 @@ The level is 10 bits plus 16 fraction bits, from 0 (loudest) to 3FFh (silent).
   already past DL stays in decay 1, as Figure 4.17 shows.
 - **Release** from the level reached. At 3FFh the slot is off: it no longer reads memory (p.21)
   and outputs 0.
-- **KEY_ON** (Figure 4.8): KYONEX = 1 applies every slot's KYONB. A slot with KYONB set is keyed
-  on only if it is off or releasing; a slot without it is released. KEY_ON starts at SA, with the
-  EG at 3FFh in attack.
+- **KEY_ON** (Figure 4.8): KYONEX = 1 applies every slot's KYONB through the slot's KEYON
+  TRIGGER, a latch. KYONB 1 keys the slot on only when its trigger is off. A second write with
+  KYONB still 1 is "Ignore", even after a loop-off one-shot ended by itself. KYONB 0 keys it off
+  only when its trigger is on (otherwise "No Meaning"). KEY_ON starts at SA, with the EG at 3FFh
+  in attack.
 
 ## The sound stack (pp.46, 56-65)
 
@@ -120,10 +122,13 @@ The accumulators are 32-bit; the final output clips to 16 bits. In order:
   sent), then panned by DIPAN (Table 4.28): 3 dB (32 units) a step on one side. 0Fh and 1Fh
   silence that side. Bit 4 = 0 attenuates the left, moving the sound right.
 - **To the DSP.** `MIXS[ISEL] += (out << 4) >> (7 - IMXL)` (Table 4.26), 20 bits with no
-  overflow protection (p.85). The sums are stored in the MIXS words (100E00h, two words an
+  overflow protection (p.85). The sums are stored in the MIXS words (100E80h after MEMS at
+  100E00h, Figure 4.7; two words an
   entry: bits 3-0, then 19-4).
 - **Effects.** EFREG 0-15 at EFSDL/EFPAN from slots 0-15's last word (Table 4.31), shifted and
-  panned like the direct path. EXTS (slots 16-17) has no input on the Saturn.
+  panned like the direct path. EXTS0/1 (slots 16-17's EFSDL/EFPAN, Table 4.31) are the external
+  digital audio input (Table 2.3, Fig 4.56). It is not modelled yet. ST-077 does not say what
+  drives it on the Saturn; CD-DA is the M5 candidate.
 - **MVOL (ours).** ST-077 gives no curve. We use 3 dB a step down from 15 (0 dB), and 0 mutes.
   It is applied to the sum, which is then clipped to 16 bits.
 
@@ -163,7 +168,8 @@ The accumulators are 32-bit; the final output clips to 16 bits. In order:
 image's m68k cross gcc (`scripts/rom-compile.sh`). The SH-2 clears sound RAM, copies in the
 68000 image, writes a 1024-sample sine (an integer "magic circle"), a 256-sample 8-bit triangle
 and a 64-sample ramp, then turns the sound CPU on with SNDON. The 68000 checks the DMA both ways
-(with the gate), its interrupt, the per-sample interrupt and timer A (level 5, one tick every
+(without the gate; DGATE is covered by the unit test `dma_both_ways_and_gate`), its interrupt,
+the per-sample interrupt and timer A (level 5, one tick every
 0.1 s). It then plays nine sections, each announced to the SH-2 by a sound request:
 1. a 440 Hz sine, centred;
 2. the same sine left only, then right only;
@@ -184,3 +190,36 @@ silent sides, FM adding partials, and the silence at the end.
 `0a2ec8d0349aaa03`, approved 2026-10-18 ("Sound is good"). FLACs follow
 Mango's form: `peach-test --wav` at 640 frames, encoded with ffmpeg (`-c:a flac`) into
 `fruit-basket\_listen\peach\` with a README. They are never committed.
+
+## The ST-077 audit (M5, 2026-10-20)
+
+Every register field and behaviour in ST-077 was checked against the model, from the manual
+alone (garbled tables read from the PDF's rendered pages). Fields not listed here match the
+manual, or are "ours" where the manual gives no number (above).
+- **Fixed:**
+  - MIXS was written into the MEMS words (100E00h). It is at 100E80h (Figure 4.7). Test:
+    `mixs_is_at_e80h`.
+  - KYONEX re-keyed a slot whose trigger was still on: a one-shot that ended by itself restarted
+    at any other voice's KEY_ON. It is now Fig 4.8's latch. Test: `key_on_is_a_latch`.
+- **Open, waiting on the next sndtest FLAC (they move its timing, so its audio golden):**
+  - **Timers.** p.94 says "Counting begins immediately after the settings are set" and makes
+    FEh's shortest interrupt one full count. The shared prescaler can fire one sample after the
+    write. Each timer's prescaler will start at its TIMx write.
+  - **sndtest's SH-2 side.** It copies the 68000 image in bytes, where p.19 says the main CPU
+    "cannot access in units of 8 bits". It never sets MEM4MB before downloading (p.5). Both will
+    be fixed in the program. Peach accepts both today.
+- **Ambiguous in the manual, our reading kept:**
+  - p.58's condition 2 vs p.46 and Table 4.16 on the stack's generations: Table 4.16 is followed.
+  - Table 4.37's 00h time (256 counts) vs the equation's 255: the equation is followed.
+  - MCIEB "(R)" vs Fig 4.63's "W": it reads back.
+  - The FM shift clip.
+  - KRS's scale.
+  - The PLFO sign.
+  - The memory mirrors.
+- **Not modelled:** MEM4MB's 1 Mbit map, VER (reads 0), the DMA's duration, the memory-cycle
+  waits, EXTS, and the DSP.
+- **Untested, for the second program (`sndtest2`):** KYONEX across slots; timers B and C and the
+  shared SCILV column; CA/MSLC; MIXS read-back and EFREG through EFSDL/EFPAN; MVOL below 15; KRS,
+  EGHOLD, LPSLNK and a measured EG timeline; every LFO wave, LFORE and depth; FM with MDXSL ≠
+  MDYSL, self-feedback, STWINH and the clip; SBCTL and SSCTL 2; SOUS from the CPUs; DMA into slot
+  registers; DGATE from the 68000; write-only registers reading 0; MOBUF's interrupt.
