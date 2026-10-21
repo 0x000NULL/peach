@@ -121,11 +121,17 @@ pub struct TitleInfo<'a> {
     pub fps: f64,
     pub paused: bool,
     pub fast_forward: bool,
+    /// PEACH_SH2_ENGINE=step: the reference CPU engine runs (the engine check's; slow).
+    pub reference_engine: bool,
 }
 
-/// `Peach · <game>` with the state while it is not plain play.
+/// `Peach · <game>` with the state while it is not plain play, and the reference engine whenever
+/// it runs.
 pub fn format_title(t: &TitleInfo) -> String {
     let mut s = format!("{} · {}", crate::config::APP_NAME, t.game);
+    if t.reference_engine {
+        s.push_str(" · reference CPU engine (slow)");
+    }
     if t.paused {
         s.push_str(" · paused");
     } else if t.fast_forward {
@@ -146,11 +152,13 @@ mod tests {
 
     #[test]
     fn title_text() {
-        let t = TitleInfo { game: "Hello", fps: 59.8, paused: false, fast_forward: false };
+        let t = TitleInfo { game: "Hello", fps: 59.8, paused: false, fast_forward: false, reference_engine: false };
         assert_eq!(format_title(&t), "Peach · Hello");
-        let t = TitleInfo { game: "X", fps: 119.6, paused: false, fast_forward: true };
+        let t = TitleInfo { game: "Hello", fps: 59.8, paused: false, fast_forward: false, reference_engine: true };
+        assert_eq!(format_title(&t), "Peach · Hello · reference CPU engine (slow)");
+        let t = TitleInfo { game: "X", fps: 119.6, paused: false, fast_forward: true, reference_engine: false };
         assert_eq!(format_title(&t), "Peach · X · fast forward 120 fps");
-        let t = TitleInfo { game: "X", fps: 0.0, paused: true, fast_forward: true };
+        let t = TitleInfo { game: "X", fps: 0.0, paused: true, fast_forward: true, reference_engine: false };
         assert_eq!(format_title(&t), "Peach · X · paused");
     }
 

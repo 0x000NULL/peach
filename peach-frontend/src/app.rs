@@ -100,6 +100,10 @@ pub struct Session {
     pub field: Field,
     last_present: Instant,
     last_title: Instant,
+    /// PEACH_SH2_ENGINE=step (peach-core reads it at power-on): the reference CPU engine, for
+    /// checks only. The frontend offers no way to pick it; when the variable selects it, the
+    /// title bar says so for the whole run and a notice says so at the start.
+    reference_engine: bool,
     pub started: Instant,
     /// The toast, when it went up and how long it stays.
     pub toast: Option<(String, Instant, Duration)>,
@@ -182,6 +186,7 @@ impl Session {
             field,
             last_present: now,
             last_title: now,
+            reference_engine: std::env::var("PEACH_SH2_ENGINE").as_deref() == Ok("step"),
             started: now,
             toast: None,
             paced_ms: 0.0,
@@ -191,6 +196,9 @@ impl Session {
             save_written,
             options: opts,
         };
+        if s.reference_engine {
+            s.show_notice("PEACH_SH2_ENGINE=step: the reference CPU engine (for checks, slow)");
+        }
         if let Some(n) = loaded.notice {
             s.show_notice(n);
         }
@@ -486,7 +494,7 @@ impl Session {
     }
 
     pub fn title(&self) -> String {
-        debug_ui::format_title(&TitleInfo { game: &self.game, fps: self.fps.fps, paused: self.paused, fast_forward: self.fast })
+        debug_ui::format_title(&TitleInfo { game: &self.game, fps: self.fps.fps, paused: self.paused, fast_forward: self.fast, reference_engine: self.reference_engine })
     }
 }
 
