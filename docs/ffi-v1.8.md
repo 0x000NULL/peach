@@ -1,7 +1,7 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: DRAFT 2026-10-21; reviewed (2026-10-21), sent to Android
-(android-a6); queued for iOS, offline until the Mac is back.**
+**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21);
+queued for iOS, offline until the Mac is back.**
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
 
@@ -48,7 +48,7 @@ the call is not exported) and not `card_*` (no backup cartridge in v1.8).
 | `framebuffer` | RGBA8888 of `frame_size`, A = 255, the field just run (Peach's VDP2 worker is drained inside `run_frame`). The pointer never moves (allocated at max) |
 | input mask | ports 0 and 1, **by position on a six-face pad, Plum's layout** (UI-SPEC §19) so the two Sega fruits agree: the bottom row **A B C** = the ABI's west, south, east (**Y bit 11, B bit 1, A bit 0**); the top row **X Y Z** = left bumper, north, right bumper (**L bit 9, X bit 10, R bit 8**); **Saturn L, R = L2, R2 (bits 12, 13)**, the triggers; Start; the D-pad. Select and bits 14-20 are ignored (the Saturn pad has no Select) |
 | `set_pad` | `FB_PAD_NONE` unplugs; `FB_PAD_DIGITAL` the standard pad; `FB_PAD_DUALSHOCK` (2, "the system's analog pad") the **analog device** as the SMPC manual's Table 3.11 reports it (ID 15h), which Peach's SMPC already models. Default: port 0 standard pad, port 1 none. A host input |
-| `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 4 (v1.7's numbering: the left trigger) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 5 are ignored. On a standard pad: ignored |
+| `set_axes` | on an analog device: LX, LY = its **X, Y** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone, the app's), and axis 4 (v1.7's numbering: the left trigger) = its **Z** (0 released .. 32767 fully down, mapped to 0..255; Table 3.11's Z, 0 at the bottom). RX, RY and axis 5 are ignored. On a standard pad: ignored. **The left trigger feeds both** (v1.7 rule (d)'s shape): its travel is Z, and the app's bit 12 past its threshold near the end of travel is the device's L TRG, so L stays reachable (the device has L, R and Z as buttons too, Table 3.11, and the bumpers are X and Z). Which analog device: the SMPC User's Manual (ST-169-R1) documents one analog format, peripheral type 1, ID 15h, 5 bytes, X, Y, Z (Tables 3.11 and 3.19: "the analog joystick, analog steering wheel, and tablet"). The 3D Control Pad's format is in no allowed document, so Peach does not model it; it is a later revision if an allowed source (a bulletin, or a title's runtime trace) gives it |
 | `pad_analog` | true for a port with the analog device plugged in |
 | `audio_read` | 48 kHz stereo, resampled from the SCSP's 44.1 kHz mix (CD-DA included), paced by emulated time |
 | `sram_*` | the console's **internal backup RAM**: exactly **32768 bytes** (the window's odd bytes, the desktop's `internal.bup`). **One per console, not per game: the apps store it per core, not per game**, one Peach backup file restored before every first frame. This is the same app behaviour as Mango's `sram_*` (v1.7 part 1: "One per console, not per game: the apps keep a single Mango SRAM file ... and restore it before every first frame"). `sram_write` takes exactly 32768 bytes before the first frame (`FB_ERR_SAVE` otherwise). `sram_dirty` after the game writes it |
