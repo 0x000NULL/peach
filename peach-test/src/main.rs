@@ -93,6 +93,12 @@ struct Args {
     /// difference.
     #[arg(long)]
     events_check: Option<u32>,
+    /// The SH-2 engine check (SH2_CHECK): the reference (one instruction per scheduler turn) and
+    /// the fast engine side by side, compared every frame from FRAME (decimal; 0 = from the
+    /// start): registers and cycles at every run exit, the events, the picture and the whole
+    /// save state. Exit 1 at the first difference.
+    #[arg(long)]
+    engine_check: Option<u32>,
 }
 
 fn main() -> ExitCode {
@@ -123,9 +129,28 @@ fn events_check(args: &Args, from: u32) -> anyhow::Result<bool> {
     }
 }
 
+/// `--engine-check`: see its argument.
+fn engine_check(args: &Args, from: u32) -> anyhow::Result<bool> {
+    let presses = args.press.iter().map(|p| parse_press(p)).collect::<anyhow::Result<Vec<_>>>()?;
+    match peach_test::engine_check(&args.disc, args.frames, from, &presses)? {
+        Ok(r) => {
+            println!("engine-check: ok, {} frames from {}, {} run exits with the same registers and cycles, {} events the same; states and pictures equal every frame", r.frames, from.max(1), r.points, r.events);
+            println!("frame {} xxh3 {:016x}", r.last_frame, r.last_picture);
+            Ok(true)
+        }
+        Err(why) => {
+            println!("engine-check: {why}");
+            Ok(false)
+        }
+    }
+}
+
 fn run(args: &Args) -> anyhow::Result<bool> {
     if let Some(from) = args.events_check {
         return events_check(args, from);
+    }
+    if let Some(from) = args.engine_check {
+        return engine_check(args, from);
     }
     if args.info {
         let mut disc = peach_test::open_disc(&args.disc)?;

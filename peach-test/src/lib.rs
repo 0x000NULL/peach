@@ -273,3 +273,86 @@ pub fn events_check(disc: &Path, frames: u32, from: u32, presses: &[(u32, u32, u
     let pic = b.picture();
     Ok(Ok(EventsChecked { frames: checked, events, last_frame: b.frame(), last_picture: frame_hash(pic.width, pic.height, &pic.rgba) }))
 }
+
+/// What `engine_check` compared.
+pub struct EngineChecked {
+    pub frames: u32,
+    pub points: u64,
+    pub events: u64,
+    pub last_frame: u64,
+    pub last_picture: u64,
+}
+
+/// The SH-2 engine check (M6, SH2_CHECK): two machines on `disc`, the reference stepping one
+/// instruction per scheduler turn (PEACH_SH2_ENGINE=step) and the fast engine (`run_cpu`),
+/// compared every frame from `from`: each CPU's registers and cycles at every one of the fast
+/// engine's run exits (the reference notes its own at the same steps), the events (what, when,
+/// in order), the picture and the whole save state. `presses` are pad 1's (first frame, frames,
+/// buttons). Ok(Err(why)) at the first difference.
+pub fn engine_check(disc: &Path, frames: u32, from: u32, presses: &[(u32, u32, u16)]) -> anyhow::Result<Result<EngineChecked, String>> {
+    let from = from.max(1);
+    let mut reference = open(disc)?;
+    let mut fast = open(disc)?;
+    reference.engine_check(true, false);
+    fast.engine_check(true, false);
+    let state_hash = |s: &mut peach_core::Saturn| {
+        let st = s.save_state();
+        frame_hash(st.len() as u32, 0, &st)
+    };
+    let (mut points, mut events, mut checked) = (0u64, 0u64, 0u32);
+    for _ in 0..frames {
+        let next = fast.frame() as u32 + 1;
+        if next == from {
+            // from here the second machine runs the fast engine; both keep their records
+            reference.engine_check(true, true);
+            fast.engine_check(false, true);
+            reference.events_check(false, true);
+            fast.events_check(false, true);
+        }
+        for s in [&mut fast, &mut reference] {
+            if s.bus.smpc.pads[0].is_some() {
+                let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |x, p| x | p.2);
+                s.bus.smpc.pads[0] = Some(held);
+            }
+        }
+        fast.run_frame();
+        if next >= from {
+            // the reference notes its points at the fast engine's exits
+            let mut want: [std::collections::VecDeque<u64>; 2] = Default::default();
+            for p in &fast.engine_log.as_ref().unwrap().points {
+                want[p.cpu as usize].push_back(p.step);
+            }
+            reference.engine_log.as_mut().unwrap().want = want;
+        }
+        reference.run_frame();
+        if next < from {
+            continue;
+        }
+        let mut pf = std::mem::take(&mut fast.engine_log.as_mut().unwrap().points);
+        let mut pr = std::mem::take(&mut reference.engine_log.as_mut().unwrap().points);
+        pf.sort_by_key(|p| (p.cpu, p.step));
+        pr.sort_by_key(|p| (p.cpu, p.step));
+        if pf != pr {
+            let i = pf.iter().zip(&pr).position(|(a, b)| a != b).unwrap_or(pf.len().min(pr.len()));
+            return Ok(Err(format!("frame {next}: run exit {i} differs: fast {:X?}, reference {:X?} ({} / {} exits this frame)", pf.get(i), pr.get(i), pf.len(), pr.len())));
+        }
+        points += pf.len() as u64;
+        let lf = fast.bus.event_log.replace(Vec::new()).unwrap_or_default();
+        let lr = reference.bus.event_log.replace(Vec::new()).unwrap_or_default();
+        if lf != lr {
+            let i = lf.iter().zip(&lr).position(|(a, b)| a != b).unwrap_or(lf.len().min(lr.len()));
+            return Ok(Err(format!("frame {next}: event {i} differs: fast {:X?}, reference {:X?}", lf.get(i), lr.get(i))));
+        }
+        events += lf.len() as u64;
+        if fast.picture() != reference.picture() {
+            return Ok(Err(format!("frame {next}: the pictures differ")));
+        }
+        let (hf, hr) = (state_hash(&mut fast), state_hash(&mut reference));
+        if hf != hr {
+            return Ok(Err(format!("frame {next}: the save states differ ({hf:016x} / {hr:016x})")));
+        }
+        checked += 1;
+    }
+    let pic = fast.picture();
+    Ok(Ok(EngineChecked { frames: checked, points, events, last_frame: fast.frame(), last_picture: frame_hash(pic.width, pic.height, &pic.rgba) }))
+}

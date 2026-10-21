@@ -160,6 +160,51 @@ pub struct Saturn {
     /// PEACH_EVENTS_EVERY=1: the full `events` after every instruction, as before the gate (the
     /// A/B check's reference, `events_check`).
     events_every: bool,
+    /// PEACH_SH2_ENGINE=step: the scheduler steps one instruction at a time, as before `run_cpu`
+    /// (the engine check's reference, `engine_check`).
+    engine_step: bool,
+    /// Steps per CPU (every `Sh2::step`, whatever it returned): the engine check's clock. Not
+    /// saved.
+    steps: [u64; 2],
+    /// The engine check's record (`engine_check`); None when off.
+    pub engine_log: Option<EngineLog>,
+}
+
+/// One CPU's registers and time, as the engine check compares them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuPoint {
+    pub cpu: u8,
+    pub step: u64,
+    pub pc: u32,
+    pub sr: u32,
+    pub r: [u32; 16],
+    /// GBR, VBR, MACH, MACL, PR
+    pub regs: [u32; 5],
+    pub cycles: u64,
+}
+
+impl CpuPoint {
+    fn of(c: usize, step: u64, s: &Sh2) -> CpuPoint {
+        CpuPoint { cpu: c as u8, step, pc: s.pc, sr: s.sr, r: s.r, regs: [s.gbr, s.vbr, s.mach, s.macl, s.pr], cycles: s.cycles }
+    }
+}
+
+/// The engine check's record (`Saturn::engine_check`): the fast engine notes a CPU's point at the
+/// end of every run; the reference notes its own at the same steps (`want`, per CPU, in order).
+#[derive(Default)]
+pub struct EngineLog {
+    pub points: Vec<CpuPoint>,
+    pub want: [std::collections::VecDeque<u64>; 2],
+}
+
+impl EngineLog {
+    #[inline]
+    fn after_step(&mut self, c: usize, step: u64, s: &Sh2) {
+        if self.want[c].front() == Some(&step) {
+            self.want[c].pop_front();
+            self.points.push(CpuPoint::of(c, step, s));
+        }
+    }
 }
 
 impl Saturn {
@@ -202,6 +247,65 @@ impl Saturn {
             sound_irq: false,
             next_due: 0,
             events_every: std::env::var("PEACH_EVENTS_EVERY").as_deref() == Ok("1"),
+            engine_step: std::env::var("PEACH_SH2_ENGINE").as_deref() == Ok("step"),
+            steps: [0; 2],
+            engine_log: None,
+        }
+    }
+
+    /// The engine check: `step` runs the reference (one instruction per scheduler turn); `log`
+    /// keeps the record (`EngineLog`).
+    pub fn engine_check(&mut self, step: bool, log: bool) {
+        self.engine_step = step;
+        self.engine_log = log.then(EngineLog::default);
+    }
+
+    /// Whether the fast engine (`run_cpu`) runs: not with a per-step diagnostic on or the
+    /// reference engine chosen.
+    fn fast_engine(&self) -> bool {
+        !self.engine_step
+            && self.trace.is_none()
+            && self.bus.cdb_trace.is_none()
+            && self.trace_stop_in.is_none()
+            && !(self.insns.is_some() && self.insn_limit > 0)
+            && self.cpu.iter().all(|c| c.watch.is_none())
+    }
+
+    /// The fast engine (M6): CPU `c` runs until its time reaches `target` or a step yields,
+    /// exactly as the scheduler's loop would run it a step at a time (`step_cpu`, then
+    /// `events`), less the per-step work that provably does nothing: the diagnostics (off, by
+    /// `fast_engine`), and the call to `events` when its gate would return at once (the same test:
+    /// the earlier CPU's time short of `next_due`, nothing dirty, no capture). A step that writes a device or
+    /// queues an FRT capture (`Bus::sched_dirty`, `Bus::captures`) gets its full pass after it and
+    /// before the next instruction, as before. The SCU's level is copied to the master after every
+    /// step either way, as `events` does.
+    fn run_cpu(&mut self, c: usize, target: u64) -> Step {
+        loop {
+            self.cpu[c].yield_shared = c == 0 && self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles;
+            let r = if self.halted[c] {
+                self.step_cpu(c, target)
+            } else {
+                let r = self.cpu[c].step(&mut self.bus);
+                self.after_step(c, r, target)
+            };
+            if r == Step::Yield {
+                return r;
+            }
+            if self.cpu[c].cycles >= target
+                && let Some(log) = self.engine_log.as_mut()
+            {
+                // the engine check: a run exit (before the pass, as the reference notes it)
+                log.points.push(CpuPoint::of(c, self.steps[c], &self.cpu[c]));
+            }
+            // the gate in `events`, with its other conditions inline
+            if self.now() >= self.next_due || self.bus.sched_dirty || !self.bus.captures.is_empty() || self.events_every {
+                self.events();
+            } else {
+                self.cpu[0].irl = self.bus.scu.irl;
+            }
+            if self.cpu[c].cycles >= target {
+                return r;
+            }
         }
     }
 
@@ -663,6 +767,14 @@ impl Saturn {
             v.push_back(Insn { cpu: c as u8, time: cpu.cycles, pc: cpu.pc, op, r: cpu.r, pr: cpu.pr, sr: cpu.sr });
         }
         let r = self.cpu[c].step(&mut self.bus);
+        self.after_step(c, r, limit)
+    }
+
+    /// What the scheduler does after every step of CPU `c` (both engines): the IRL acknowledge,
+    /// a sleeping CPU's time, an HLE service; and the engine check's points.
+    #[inline]
+    fn after_step(&mut self, c: usize, r: Step, limit: u64) -> Step {
+        self.steps[c] += 1;
         if self.cpu[c].irl_taken {
             self.cpu[c].irl_taken = false;
             let vector = self.cpu[c].irl.1;
@@ -685,6 +797,11 @@ impl Saturn {
                     self.cpu[c].hle_return();
                 }
             }
+        }
+        // the engine check: the reference's points, where the fast engine took its own (here,
+        // before the pass that follows the step)
+        if let Some(chk) = self.engine_log.as_mut() {
+            chk.after_step(c, self.steps[c], &self.cpu[c]);
         }
         r
     }
@@ -925,6 +1042,12 @@ impl Saturn {
     /// Runs CPU `c` until its time reaches `t` (the other CPU is at or after `t`, so it never
     /// yields).
     fn catch_up(&mut self, c: usize, t: u64) {
+        if self.fast_engine() {
+            if self.cpu[c].cycles < t {
+                self.run_cpu(c, t);
+            }
+            return;
+        }
         while self.cpu[c].cycles < t {
             self.cpu[c].yield_shared = false;
             self.step_cpu(c, t);
@@ -954,6 +1077,13 @@ impl Saturn {
             Sync::Slices(s) => {
                 while self.cpu[0].cycles < end {
                     let target = (self.cpu[0].cycles + s as u64).min(end).min(self.next_event().max(self.cpu[0].cycles + 1));
+                    let fast = self.fast_engine();
+                    while fast && self.cpu[0].cycles < target {
+                        if self.run_cpu(0, target) == Step::Yield {
+                            let t = self.cpu[0].cycles;
+                            self.catch_up(1, t);
+                        }
+                    }
                     while self.cpu[0].cycles < target {
                         self.cpu[0].yield_shared = self.slave_on && self.cpu[1].cycles < self.cpu[0].cycles;
                         if self.step_cpu(0, target) == Step::Yield {
