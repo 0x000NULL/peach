@@ -91,6 +91,11 @@ struct Args {
     /// (diagnostics; a title's data: never committed or copied off the machine that ran it).
     #[arg(long)]
     dump_vdp2: Option<PathBuf>,
+    /// Write the SCSP DSP's COEF, MADRS and MPRO (100700h-100BFFh: 640 words, big-endian, 1280
+    /// bytes) to this file at the end: route B's runtime dump, that range only (CLEAN-ROOM "The
+    /// SCSP DSP's microword layout"; a title's data: temp only, never committed or kept).
+    #[arg(long)]
+    dump_dsp: Option<PathBuf>,
     /// The event schedule's A/B check: two machines, one running the full event pass after every
     /// instruction (the reference) and one gated (`Saturn::events`), compared every frame: the
     /// events (what, when, in order), the picture and the whole save state. From FRAME on
@@ -293,6 +298,10 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     if let Some(p) = &args.dump_vdp2 {
         let v2 = &saturn.bus.vdp2;
         std::fs::write(p, [&v2.vram[..], &v2.cram[..]].concat())?;
+    }
+    if let Some(p) = &args.dump_dsp {
+        let words = saturn.bus.sound.side.scsp.dsp_program_words();
+        std::fs::write(p, words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>())?;
     }
     if args.vdp {
         let v1 = &saturn.bus.vdp1;

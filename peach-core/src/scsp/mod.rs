@@ -230,6 +230,13 @@ impl Scsp {
         )
     }
 
+    /// The DSP's COEF, MADRS and MPRO words (100700h-100BFFh, 640 words, as stored), for route B's
+    /// runtime dump (CLEAN-ROOM "The SCSP DSP's microword layout"): this range only, never sound
+    /// RAM or the 68000's program.
+    pub fn dsp_program_words(&self) -> &[u16] {
+        &self.dsp[..(0xC00 - DSP_BASE) / 2]
+    }
+
     /// Raises interrupt source `bit` towards both CPUs.
     fn raise(&mut self, bit: u32) {
         self.scipd |= 1 << bit;
@@ -530,6 +537,18 @@ mod tests {
             s.write(o, 0xFFFF, 0xFFFF);
             assert_eq!(s.read(o), want, "{o:03X}h");
         }
+    }
+
+    /// Route B's dump is exactly COEF, MADRS and MPRO: 100700h-100BFFh, and nothing past it.
+    #[test]
+    fn the_dsp_dump_is_coef_madrs_and_mpro_only() {
+        let mut s = Scsp::default();
+        for (o, v) in [(0x700, 0x1238), (0x780, 0x4567), (0xBFE, 0x89AB), (0xC00, 0x00CD)] {
+            s.write(o, v, 0xFFFF);
+        }
+        let w = s.dsp_program_words();
+        assert_eq!(w.len(), 640);
+        assert_eq!((w[0], w[0x40], w[639]), (0x1238, 0x4567, 0x89AB));
     }
 
     /// The external input (EXTS0/1, the CD's audio) reaches the output through slots 16 and
