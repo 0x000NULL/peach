@@ -940,8 +940,10 @@ impl SettingsScreen {
         }
 
         // foot
-        let kn = |name: &str| key_name(ctx.keymap.key_for(bit(name)));
-        let (up, down, a, lk, rk, b) = (kn("UP"), kn("DOWN"), kn("A"), kn("L"), kn("R"), kn("B"));
+        let kb = |b: u16| key_name(ctx.keymap.key_for(b));
+        let roles = &crate::input::SATURN_BUTTONS.roles;
+        let (up, down, a, lk, rk, b) =
+            (kb(roles.up), kb(roles.down), kb(roles.confirm), kb(roles.prev_page), kb(roles.next_page), kb(roles.back));
         if self.waiting.is_some() || self.text.is_some() {
             widgets::foot(cv, &[], None, pal);
             let msg = match self.waiting {
@@ -1126,7 +1128,7 @@ impl SettingsScreen {
             x0,
             y,
             cw.min(440.0),
-            "Click a keycap, then press the new key or pad button. A pad's left stick works the D-pad, or a 3D pad's analog stick (on the keyboard: the arrows, Left Shift for half way). The keyboard is player 1; player 2 is the second gamepad.",
+            "Click a keycap, then press the new key or pad button. A pad's left stick works the D-pad, or the analog device's stick (on the keyboard: the arrows, Left Shift for half way). The keyboard is player 1; player 2 is the second gamepad.",
             &reading,
             f::READING_LINE_HEIGHT,
             5,
@@ -1241,7 +1243,7 @@ impl SettingsScreen {
             Item::PadType(0),
             1,
             "Port 1",
-            "The Saturn pad, the 3D pad (an analog stick and trigger), or nothing.",
+            "The Saturn pad, the analog device (an analog stick and trigger), or nothing.",
             r,
             y,
             1,
@@ -1762,14 +1764,14 @@ mod tests {
         scr.update(&act(Action::Confirm), &mut ctx);
         assert_eq!(scr.update(&press(Key::Escape), &mut ctx), SettingsOutcome::None, "Escape cancels and is not Back");
         assert!(!ctx.rebinding);
-        // A: Z is B's key, so they swap and both keycaps flash
+        // A: X is B's key, so they swap and both keycaps flash
         let i = scr.items(&ctx).iter().position(|x| *x == Item::Key(Target::Button(bit("A")))).unwrap();
         scr.focus[0] = i;
         scr.update(&act(Action::Confirm), &mut ctx);
-        assert_eq!(scr.update(&press(Key::Z), &mut ctx), SettingsOutcome::Changed);
-        assert_eq!(ctx.keymap.key_for(bit("A")), Key::Z);
-        assert_eq!(ctx.keymap.key_for(bit("B")), Key::X);
-        assert_eq!((ctx.settings.keymap.0["A"].as_str(), ctx.settings.keymap.0["B"].as_str()), ("Z", "X"));
+        assert_eq!(scr.update(&press(Key::X), &mut ctx), SettingsOutcome::Changed);
+        assert_eq!(ctx.keymap.key_for(bit("A")), Key::X);
+        assert_eq!(ctx.keymap.key_for(bit("B")), Key::Z);
+        assert_eq!((ctx.settings.keymap.0["A"].as_str(), ctx.settings.keymap.0["B"].as_str()), ("X", "Z"));
         let flashed: Vec<Target> = scr.flash.iter().map(|(t, _)| *t).collect();
         assert!(flashed.contains(&Target::Button(bit("A"))) && flashed.contains(&Target::Button(bit("B"))));
     }
@@ -1788,7 +1790,7 @@ mod tests {
         scr.update(&act(Action::Confirm), &mut ctx);
         assert_eq!(scr.update(&pad(Button::West), &mut ctx), SettingsOutcome::Changed);
         assert_eq!(ctx.padmap.button_for(bit("Y")), Button::West);
-        assert_eq!(ctx.padmap.button_for(bit("X")), Button::C, "swapped with X, West's old owner");
+        assert_eq!(ctx.padmap.button_for(bit("A")), Button::C, "swapped with A, West's old owner");
     }
 
     #[test]
@@ -1896,7 +1898,7 @@ mod tests {
         let mut fx = Fix::new();
         let mut scr = SettingsScreen::new();
         let ctx = fx.ctx();
-        assert_eq!(option_labels(Item::PadType(0), &ctx), vec!["Saturn pad", "3D pad", "None"]);
+        assert_eq!(option_labels(Item::PadType(0), &ctx), vec!["Saturn pad", "Analog device", "None"]);
         assert_eq!(option_labels(Item::Region, &ctx), vec!["Auto (disc)", "Japan", "North America", "Europe"]);
         assert_eq!(option_labels(Item::Slice, &ctx), vec!["Default", "16", "64", "256", "1024"]);
         assert_eq!((option_selected(Item::PadType(1), &ctx), option_selected(Item::Region, &ctx)), (Some(0), Some(0)));

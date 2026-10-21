@@ -711,7 +711,7 @@ impl LibraryScreen {
             }
             None => widgets::foot(
                 cv,
-                &[(&["↑", "↓", "←", "→"], "Choose"), (&["X"], "Play"), (&["Z"], "Eject"), (&["F3"], "Resume"), (&["F2"], "States")],
+                &[(&["↑", "↓", "←", "→"], "Choose"), (&["X"], "Play"), (&["C"], "Eject"), (&["F3"], "Resume"), (&["F2"], "States")],
                 Some(back),
                 pal,
             ),
@@ -1017,12 +1017,12 @@ fn empty_hint(empty: Empty, folder: &str) -> String {
     }
 }
 
-/// The keycaps on the television: X (active) beside the ringed upper knob, Z beside the lower
-/// one (the default keys: X, the A button, plays; Z, the B button, ejects).
+/// The keycaps on the television: X (active) beside the ringed upper knob, C beside the lower
+/// one (the default keys: X, the B button, plays; C, the C button, ejects).
 fn draw_tv_keys(cv: &mut Canvas, sx: f32, sy: f32, pal: &Palette) {
     let [(ax, ay), (bx, by)] = brand::TV_KEYS;
     widgets::keycap(cv, sx + ax, sy + ay, "X", pal, true);
-    widgets::keycap(cv, sx + bx, sy + by, "Z", pal, false);
+    widgets::keycap(cv, sx + bx, sy + by, "C", pal, false);
 }
 
 /// The television's screen with no discs: ink, the night mark at 3x (its stone the only red), the

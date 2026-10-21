@@ -1733,12 +1733,12 @@ mod tests {
         app.pad_masks = [0, crate::input::B];
         app.pad_axes[1] = [32767, 0, 0, 0];
         app.pad_watch = PadReport { connected: 0b10, triggers: [0.0, 0.5] };
-        let held = UiInput { down: vec![minifb::Key::X], ..UiInput::default() };
+        let held = UiInput { down: vec![minifb::Key::Z], ..UiInput::default() };
         app.update_game(&held, false).unwrap();
         let smpc = |app: &mut App| app.session.as_mut().unwrap().runner.with(|c| (c.saturn.bus.smpc.pads, c.saturn.bus.smpc.analog));
         let (pads, analog) = smpc(&mut app);
         assert_eq!(pads, [Some(crate::input::A), Some(crate::input::B)], "the keyboard is player 1");
-        assert_eq!(analog, [None, Some([255, 128, 128])], "player 2's 3D pad: the stick right, half a trigger");
+        assert_eq!(analog, [None, Some([255, 128, 128])], "player 2's analog device: the stick right, half a trigger");
         // paused: nothing held, nothing unplugged
         app.handle_outcome(Outcome::Pause, Instant::now());
         app.update_game(&held, false).unwrap();
@@ -1826,11 +1826,11 @@ mod tests {
         settings.frame_queue = false;
         let mut app = App::with_settings(&cli(&[&rom_s, "--no-audio", "--no-resume"]), settings, None).unwrap();
         app.render_game(1280, 800, false);
-        let held = UiInput { down: vec![minifb::Key::X, minifb::Key::Left, minifb::Key::Q, minifb::Key::D], ..UiInput::default() };
+        let held = UiInput { down: vec![minifb::Key::Z, minifb::Key::Left, minifb::Key::Q, minifb::Key::D], ..UiInput::default() };
         app.update_game(&held, false).unwrap();
         let pad = |app: &mut App| app.session.as_mut().unwrap().runner.with(|c| c.saturn.bus.smpc.pads[0]);
         use crate::input::{A, L, LEFT, Z};
-        assert_eq!(pad(&mut app), Some(A | LEFT | L | Z), "X is A, the left arrow the D-pad, Q is L, D is Z");
+        assert_eq!(pad(&mut app), Some(A | LEFT | L | Z), "Z is A, the left arrow the D-pad, Q is L, D is Z");
         app.handle_outcome(Outcome::Pause, Instant::now());
         app.update_game(&held, false).unwrap();
         app.handle_outcome(Outcome::Resume, Instant::now());

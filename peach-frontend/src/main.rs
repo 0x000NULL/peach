@@ -7,7 +7,7 @@
 //! Layout: `app` (screens and the game session), `runner` (the frame queue: emulation on its own
 //! thread up to 2 fields ahead of the display), `ui` (basket-ui: window-resolution rendering),
 //! `window` (minifb, input snapshot, full screen), `input` (the two control ports: the Saturn pad
-//! or the 3D pad, which ports are plugged in), `glue` (peach-core behind the generic traits: the
+//! or the analog device, which ports are plugged in), `glue` (peach-core behind the generic traits: the
 //! 4:3 picture, compressed save states, the region), `bup` (the backup RAM's file), `sound` (the
 //! SCSP's 44.1 kHz to the output's rate), `pixels` (BGR555 and the brand marks), `debug_ui`
 //! (hotkeys, register dump, screenshots, title bar), `config` (CLI + constants).
@@ -16,12 +16,13 @@
 //! `<title>: <N> frames in <secs> s, <w>x<h> hash <hash>` (peach-test's run, frame_hash and
 //! write_png). Exit status: 0 ok, 2 error.
 //!
-//! Default keys (port 1): X=A Z=B C=C A=X S=Y D=Z Q=L W=R Enter=START, the arrows the D-pad (on a
-//! 3D pad they push the stick; Left Shift: half way). Esc pause; F5 save state; F7 load state; Tab
+//! Default keys (port 1, Plum's layout): Z=A X=B C=C A=X S=Y D=Z Q=L W=R Enter=START, the arrows the
+//! D-pad (on the analog device they push the stick; Left Shift: half way). Esc pause; F5 save state; F7 load state; Tab
 //! fast forward; F11 full screen; F2 save states; F4 reset; F6 write the backup RAM now; N field
-//! step (paused); F10 dump registers; F12 screenshot. Gamepad by position: South=A East=B right
-//! bumper=C, West=X North=Y left bumper=Z, the triggers L and R (the right one analog on a 3D
-//! pad), the left stick the D-pad (the analog stick on a 3D pad), D-pad, Start. Keys and pad
+//! step (paused); F10 dump registers; F12 screenshot. Gamepad by position (Plum's and CORE-ABI
+//! v1.8's): West=A South=B East=C, left bumper=X North=Y right bumper=Z, the triggers L and R (the
+//! right one analog on the analog device), the left stick the D-pad (the analog stick on the
+//! analog device), D-pad, Start. Keys and pad
 //! buttons are rebindable in Settings.
 //!
 //! Two players: the keyboard and the first gamepad are player 1, the second gamepad player 2

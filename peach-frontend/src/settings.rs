@@ -277,7 +277,7 @@ pub struct Settings {
     /// gilrs UUIDs of the pads that drive players 1-2, in that order; pads not listed fill the
     /// free players in connection order. Empty = connection order only.
     pub gamepad_ports: Vec<String>,
-    /// What each control port holds: the Saturn pad, the 3D pad, or nothing.
+    /// What each control port holds: the Saturn pad, the analog device, or nothing.
     pub pad_types: [PadType; crate::input::PORTS],
     /// The console's region at boot: auto (the disc's IP.BIN), j, u or e.
     pub region: Region,
@@ -530,17 +530,18 @@ mod tests {
         assert_eq!(s.pacing, Pacing::AudioClocked);
         assert_eq!(s.autosave_frames, 60);
         assert_eq!(s.window, None);
-        assert_eq!(s.keymap.0["A"], "X");
-        assert_eq!(s.keymap.0["B"], "Z");
+        assert_eq!(s.keymap.0["A"], "Z");
+        assert_eq!(s.keymap.0["B"], "X");
         assert_eq!(s.keymap.0["C"], "C");
         assert_eq!(s.keymap.0["X"], "A");
         assert_eq!(s.keymap.0["Y"], "S");
         assert_eq!(s.keymap.0["Z"], "D");
         assert_eq!(s.keymap.0["START"], "Enter");
-        assert_eq!(s.gamepad.0["A"], "South");
-        assert_eq!(s.gamepad.0["B"], "East");
-        assert_eq!(s.gamepad.0["C"], "RB");
-        assert_eq!(s.gamepad.0["Z"], "LB");
+        assert_eq!(s.gamepad.0["A"], "West");
+        assert_eq!(s.gamepad.0["B"], "South");
+        assert_eq!(s.gamepad.0["C"], "East");
+        assert_eq!(s.gamepad.0["X"], "LB");
+        assert_eq!(s.gamepad.0["Z"], "RB");
         assert_eq!(s.hotkeys.fast_forward, "Tab");
         assert_eq!(s.hotkeys.keys["save_state"], "F5");
         assert_eq!(s.hotkeys.keys["load_state"], "F7");
@@ -670,7 +671,7 @@ mod tests {
         assert_eq!(s.autosave_frames, 60, "wrong type");
         let km = s.to_keymap();
         assert_eq!(km.key_for(bit("A")), Key::V);
-        assert_eq!(km.key_for(bit("B")), Key::Z, "unnamed buttons keep their default");
+        assert_eq!(km.key_for(bit("B")), Key::X, "unnamed buttons keep their default");
         assert_eq!(s.keymap.0.len(), 13, "gaps are filled");
         let pm = s.to_padmap();
         assert_eq!(pm.button_for(bit("B")), Button::North);

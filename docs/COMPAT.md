@@ -100,8 +100,9 @@ and memory manager screens, exact BIOS boot timing.
 
 ## Known limits of the peripherals
 
-- **The 3D pad** answers as ST-169's analog device (Table 3.11, ID 15h: X, Y, Z = the right
-  trigger). The 3D pad's own two-trigger layout is later than ST-169 and in no document we may
+- **The analog device** (Settings' "Analog device", called "3D pad" until 2026-10-21: the name
+  is ST-169's) answers as ST-169's analog device (Table 3.11, ID 15h: X, Y, Z = the
+  right trigger). The 3D Control Pad's own two-trigger layout is later than ST-169 and in no document we may
   use. A title that needs it is listed here with what it reads (docs/M4-DESIGN.md).
   If one does, runtime observation of what the title sends and expects is allowed
   (2026-10-18, on the Orange chip-ID precedent): values from the trace only, one

@@ -4,7 +4,7 @@
 //! player 2 is gamepad 2.
 //!
 //! Each port holds what Settings › Controls names for it ([`PadType`]): the Saturn control pad,
-//! the 3D control pad (the SMPC's analog device: a stick and the right analog trigger), or
+//! the analog device (the SMPC's, ST-169 Table 3.11: a stick and the right analog trigger), or
 //! nothing. Port 1 is plugged in whenever its type is not None (the keyboard drives it); port 2
 //! while its type is not None and a pad is assigned to it ([`PadWatch`]).
 //!
@@ -13,10 +13,10 @@
 //! are `ui::input::KeyMap` and `ui::input::PadMap`; the tables here are their defaults.
 //!
 //! The Saturn pad: a gamepad's left stick folds into the D-pad (basket-app's fold), the keyboard's
-//! arrows are the D-pad. The 3D pad: a gamepad's left stick is the analog stick (the fold is taken
+//! arrows are the D-pad. The analog device: a gamepad's left stick is the analog stick (the fold is taken
 //! out again: the stick is its own input) and its D-pad the D-pad; on the keyboard the arrows push
 //! the stick instead (all the way; half way while Left Shift is held). The right analog trigger is
-//! the 3D pad's Z axis; it comes from [`PadWatch`]'s own gilrs handle (basket v0.6.0's
+//! the analog device's Z axis; it comes from [`PadWatch`]'s own gilrs handle (basket v0.6.0's
 //! `Gamepads::axes` has the two sticks only), never from basket's buttons, so nothing counts
 //! twice. The digital L and R are basket's buttons (by default the triggers past gilrs's press
 //! point, their click); a digital R from any source reads the Z axis fully down.
@@ -49,12 +49,12 @@ pub const DPAD: u16 = UP | DOWN | LEFT | RIGHT;
 /// The names the settings file uses.
 pub const NAMES: [&str; 13] = ["A", "B", "C", "X", "Y", "Z", "L", "R", "START", "UP", "DOWN", "LEFT", "RIGHT"];
 
-/// The console's buttons and the ones the menus use: A confirms, B backs out, L and R turn
-/// pages, START starts.
+/// The console's buttons and the ones the menus use: B confirms, C backs out (Plum's: South and
+/// the X key confirm, as on the other fruits), L and R turn pages, START starts.
 pub const SATURN_BUTTONS: ButtonSet = ButtonSet {
     names: &NAMES,
     bits: &[A, B, C, X, Y, Z, L, R, START, UP, DOWN, LEFT, RIGHT],
-    roles: MenuRoles { up: UP, down: DOWN, left: LEFT, right: RIGHT, confirm: A, back: B, prev_page: L, next_page: R, start: START },
+    roles: MenuRoles { up: UP, down: DOWN, left: LEFT, right: RIGHT, confirm: B, back: C, prev_page: L, next_page: R, start: START },
 };
 
 /// The button bit of a button name, as the generic code wants it.
@@ -75,12 +75,13 @@ pub fn default_padmap() -> PadMap {
     PadMap::new(SATURN_BUTTONS, GAMEPAD_MAP)
 }
 
-/// Default keyboard layout, confirm and back where the other fruits have them (X = A, Z = B), the
-/// pad's two rows on two rows of keys: the lower row A B C on X Z C, the upper row X Y Z on
-/// A S D; Q / W = L / R; Enter = START; the arrows the D-pad.
+/// Default keyboard layout, Plum's (the two Sega fruits agree; 2026-10-21): the pad's
+/// rows as they sit, the lower row A B C on Z X C, the upper row X Y Z on A S D; confirm and back
+/// are B and C, so X confirms as on the other fruits; Q / W = L / R; Enter = START; the arrows
+/// the D-pad.
 pub const KEYBOARD_MAP: &[(Key, u16)] = &[
-    (Key::X, A),
-    (Key::Z, B),
+    (Key::Z, A),
+    (Key::X, B),
     (Key::C, C),
     (Key::A, X),
     (Key::S, Y),
@@ -94,15 +95,16 @@ pub const KEYBOARD_MAP: &[(Key, u16)] = &[
     (Key::Right, RIGHT),
 ];
 
-/// Default gamepad layout by position: the lower row A B C on South, East and the right bumper,
-/// the upper row X Y Z on West, North and the left bumper, L and R on the triggers.
+/// Default gamepad layout by position, Plum's and CORE-ABI v1.8's (docs/ffi-v1.8.md): the lower
+/// row A B C on West, South and East, the upper row X Y Z on the left bumper, North and the right
+/// bumper, L and R on the triggers.
 pub const GAMEPAD_MAP: &[(Button, u16)] = &[
-    (Button::South, A),
-    (Button::East, B),
-    (Button::RightTrigger, C),
-    (Button::West, X),
+    (Button::West, A),
+    (Button::South, B),
+    (Button::East, C),
+    (Button::LeftTrigger, X),
     (Button::North, Y),
-    (Button::LeftTrigger, Z),
+    (Button::RightTrigger, Z),
     (Button::LeftTrigger2, L),
     (Button::RightTrigger2, R),
     (Button::Start, START),
@@ -120,8 +122,9 @@ pub enum PadType {
     /// The Saturn control pad: digital only.
     #[default]
     Saturn,
-    /// The 3D control pad as the SMPC's analog device: the buttons, a stick and the right
-    /// analog trigger.
+    /// The SMPC's analog device (ST-169 Table 3.11, ID 15h; shown as "Analog device"): the
+    /// buttons, a stick and the right analog trigger.
+    // the settings files' name since M4, kept so saved settings still load
     #[serde(rename = "3d")]
     ThreeD,
     /// Nothing in the port.
@@ -135,7 +138,7 @@ impl PadType {
     pub fn label(self) -> &'static str {
         match self {
             PadType::Saturn => "Saturn pad",
-            PadType::ThreeD => "3D pad",
+            PadType::ThreeD => "Analog device",
             PadType::None => "None",
         }
     }
@@ -184,7 +187,7 @@ pub const TRIGGER_MAX: u8 = 255;
 pub const TRIGGER_REST: f32 = 0.05;
 
 /// One gamepad stick (`Gamepads::axes` order and range: -32768..32767, Y positive down) as the
-/// 3D pad's push from the centre (x right, y down, +-127): a round dead zone, the rest scaled to
+/// analog device's push from the centre (x right, y down, +-127): a round dead zone, the rest scaled to
 /// the full reach.
 pub fn stick(x: i16, y: i16) -> (i8, i8) {
     let (x, y) = (x as f32 / 32767.0, y as f32 / 32767.0);
@@ -214,7 +217,7 @@ fn keys_stick(k: u16, reach: i8) -> (i8, i8) {
     (axis(LEFT, RIGHT), axis(UP, DOWN))
 }
 
-/// One controller as the host holds it: the buttons ([`ALL`]), the 3D pad's stick (x right,
+/// One controller as the host holds it: the buttons ([`ALL`]), the analog device's stick (x right,
 /// y down, +-127 about the centre) and its right trigger (0..255).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PadIn {
@@ -427,7 +430,7 @@ mod tests {
     fn default_maps_match_the_tables_and_never_take_a_hotkey() {
         let m = default_keymap();
         for (k, b) in
-            [(Key::X, A), (Key::Z, B), (Key::C, C), (Key::A, X), (Key::S, Y), (Key::D, Z), (Key::Q, L), (Key::W, R), (Key::Enter, START)]
+            [(Key::Z, A), (Key::X, B), (Key::C, C), (Key::A, X), (Key::S, Y), (Key::D, Z), (Key::Q, L), (Key::W, R), (Key::Enter, START)]
         {
             assert_eq!(m.key_for(b), k);
         }
@@ -436,11 +439,11 @@ mod tests {
             assert_ne!(*k, Key::LeftShift, "Left Shift is the half push");
         }
         let p = default_padmap();
-        assert_eq!((p.button_for(A), p.button_for(B), p.button_for(C)), (Button::South, Button::East, Button::RightTrigger));
-        assert_eq!((p.button_for(X), p.button_for(Y), p.button_for(Z)), (Button::West, Button::North, Button::LeftTrigger));
+        assert_eq!((p.button_for(A), p.button_for(B), p.button_for(C)), (Button::West, Button::South, Button::East));
+        assert_eq!((p.button_for(X), p.button_for(Y), p.button_for(Z)), (Button::LeftTrigger, Button::North, Button::RightTrigger));
         assert_eq!((p.button_for(L), p.button_for(R)), (Button::LeftTrigger2, Button::RightTrigger2));
-        // the menus: A (X) confirms, B (Z) backs out, L/R page, START starts
-        let acts = crate::ui::input::actions(&m, &[Key::X, Key::Z, Key::Q, Key::W, Key::Enter], &[Key::Up], 0, 0);
+        // the menus: B (X) confirms, C backs out, L/R page, START starts
+        let acts = crate::ui::input::actions(&m, &[Key::X, Key::C, Key::Q, Key::W, Key::Enter], &[Key::Up], 0, 0);
         use crate::ui::input::Action::*;
         assert_eq!(acts, vec![Up, Confirm, Back, PrevPage, NextPage, Start]);
     }
@@ -530,6 +533,6 @@ mod tests {
         let s = toml::to_string(&T { p: [PadType::ThreeD, PadType::None] }).unwrap();
         assert!(s.contains("\"3d\"") && s.contains("\"none\""), "{s}");
         assert_eq!(toml::from_str::<T>(&s).unwrap().p, [PadType::ThreeD, PadType::None]);
-        assert_eq!(PadType::ALL.map(PadType::label), ["Saturn pad", "3D pad", "None"]);
+        assert_eq!(PadType::ALL.map(PadType::label), ["Saturn pad", "Analog device", "None"]);
     }
 }

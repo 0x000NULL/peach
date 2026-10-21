@@ -249,7 +249,7 @@ impl Console {
     }
 
     /// Hands the host's controllers to the machine: each port's pad as its type says, with its
-    /// buttons (and a 3D pad's axes); an empty port has none.
+    /// buttons (and an analog device's axes); an empty port has none.
     fn apply_ports(&mut self) {
         let smpc = &mut self.saturn.bus.smpc;
         for i in 0..PORTS {
@@ -799,7 +799,7 @@ pub mod tests {
         c.set_controllers(ctl);
         let smpc = &c.saturn.bus.smpc;
         assert_eq!((smpc.pads[0], smpc.analog[0]), (Some(0), None), "a Saturn pad has no axes");
-        assert_eq!((smpc.pads[1], smpc.analog[1]), (Some(crate::input::B), Some([1, 255, 200])), "the 3D pad's axes");
+        assert_eq!((smpc.pads[1], smpc.analog[1]), (Some(crate::input::B), Some([1, 255, 200])), "the analog device's axes");
         c.set_controllers(Controllers { types: [PadType::None, PadType::ThreeD], connected: 0b01, ..ctl });
         let smpc = &c.saturn.bus.smpc;
         assert!(smpc.pads.iter().all(Option::is_none) && smpc.analog.iter().all(Option::is_none), "both unplugged");

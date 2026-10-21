@@ -386,7 +386,7 @@ impl StatesScreen {
             keys.push((&["F5"], "Save over"));
         }
         keys.push((&["Del"], "Delete"));
-        foot(cv, &keys, Some(("Z", "Back")), &pal);
+        foot(cv, &keys, Some(("C", "Back")), &pal);
 
         self.draw_column(cv, ctx, &mut layout, col_x, col_w, view);
         self.layout = layout;
