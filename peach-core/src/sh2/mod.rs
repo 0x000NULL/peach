@@ -140,9 +140,19 @@ pub struct Sh2 {
     /// Set by the scheduler while the other CPU is behind this one in time: an access to the
     /// cache-through area (shared memory, MINIT/SINIT, the SMPC and SCU registers) yields first.
     pub yield_shared: bool,
-    /// The engine check's reference (M6): every shortcut of the fast path off (the yield judge on
-    /// every instruction). Not saved.
+    /// The engine check's reference (M6): every shortcut of the fast path off (the yield judge and
+    /// the on-chip check on every instruction). Not saved.
     pub reference: bool,
+    /// The on-chip check's shortcut (M6): before this time no on-chip module can request an
+    /// interrupt, at any level, unless something below resets it to 0. Set only by a check that
+    /// found no request at all, to `OnChip::next_event` (the earliest compare match, overflow,
+    /// WDT overflow or division end). Reset (`onchip_changed`) by every on-chip register write
+    /// (DMA runs included), an FRT capture, power-on, a state load and any change from outside
+    /// (`onchip_mut`). Not saved.
+    pub onchip_quiet: u64,
+    /// The time of the latest skipped check: where the reference would have synced the FRT and
+    /// the WDT. They are synced to it (`onchip_flush`) before anything reads them. Not saved.
+    onchip_lazy: Option<u64>,
 }
 
 impl Sh2 {
@@ -171,6 +181,8 @@ impl Sh2 {
             instructions: 0,
             yield_shared: false,
             reference: false,
+            onchip_quiet: 0,
+            onchip_lazy: None,
         }
     }
 
@@ -178,6 +190,7 @@ impl Sh2 {
     /// 1111, the on-chip modules initialised, CCR.CE cleared (the cache's tags are not).
     pub fn power_on<B: Sh2Bus>(&mut self, bus: &mut B) {
         self.onchip = OnChip::default();
+        self.onchip_changed();
         self.cache.ccr = 0;
         self.vbr = 0;
         self.sr = IMASK;
@@ -497,6 +510,7 @@ impl Sh2 {
         if addr == 0xFFFF_FE92 {
             return self.cache.ccr as u32;
         }
+        self.onchip_flush();
         let (v, stall) = self.onchip.read(addr, size, self.cycles);
         self.cycles += stall;
         v
@@ -514,6 +528,7 @@ impl Sh2 {
             self.cache.write_ccr(v as u8);
             return;
         }
+        self.onchip_changed();
         self.cycles += self.onchip.write(addr, v, size, self.cycles);
         if self.onchip.dma_kick {
             self.run_dma(bus);
@@ -618,7 +633,7 @@ impl Sh2 {
         if self.irl.0 as u32 > mask {
             best = Some((self.irl.0 as u32, self.irl.1 as u32));
         }
-        if let Some((lvl, vec)) = self.onchip.pending(self.cycles)
+        if let Some((lvl, vec)) = self.onchip_pending()
             && lvl > mask
             && best.is_none_or(|(b, _)| lvl > b)
         {
@@ -627,8 +642,65 @@ impl Sh2 {
         best
     }
 
+    /// The on-chip modules' highest request (`OnChip::pending`), or None at once while
+    /// `onchip_quiet` says none can have arisen: then the time is noted for the lazy sync.
+    #[inline]
+    fn onchip_pending(&mut self) -> Option<(u32, u32)> {
+        if !self.reference && self.cycles < self.onchip_quiet {
+            self.onchip_lazy = Some(self.cycles);
+            return None;
+        }
+        // `pending` syncs to now, at or past any noted time
+        self.onchip_lazy = None;
+        let p = self.onchip.pending(self.cycles);
+        if p.is_none() && !self.reference {
+            // the WDT's watchdog mode (WT/IT = 1, timer on): its overflow (a reset) is not
+            // modelled in either engine, so nothing is hidden here; flagged where a debug run
+            // meets it
+            debug_assert!(self.onchip.wdt.wtcsr & 0x60 != 0x60, "WDT watchdog mode: its overflow is not modelled");
+            self.onchip_quiet = self.onchip.next_event();
+        }
+        p
+    }
+
+    /// The FRT and the WDT synced to where the reference last synced them (`onchip_lazy`), before
+    /// they are read.
+    #[inline]
+    pub fn onchip_flush(&mut self) {
+        if let Some(t) = self.onchip_lazy.take() {
+            self.onchip.sync_timers(t);
+        }
+    }
+
+    /// The on-chip state changed: the shortcut is checked again at the next instruction.
+    #[inline]
+    fn onchip_changed(&mut self) {
+        self.onchip_flush();
+        self.onchip_quiet = 0;
+    }
+
+    /// The on-chip modules for a change from outside the CPU (the boot's settings): synced first,
+    /// and the shortcut reset.
+    pub fn onchip_mut(&mut self) -> &mut OnChip {
+        self.onchip_changed();
+        &mut self.onchip
+    }
+
+    /// An FRT input capture at `now` (MINIT/SINIT, `Saturn::events`).
+    pub fn frt_capture(&mut self, now: u64) {
+        self.onchip_changed();
+        self.onchip.frt.capture(now);
+    }
+
+    /// After a state load: nothing noted, the shortcut reset.
+    pub fn onchip_loaded(&mut self) {
+        self.onchip_lazy = None;
+        self.onchip_quiet = 0;
+    }
+
     /// The time the next on-chip event (FRT, DIVU, WDT, DMAC) is due, for the scheduler.
-    pub fn next_onchip_event(&self) -> u64 {
+    pub fn next_onchip_event(&mut self) -> u64 {
+        self.onchip_flush();
         self.onchip.next_event()
     }
 

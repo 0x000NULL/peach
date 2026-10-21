@@ -392,7 +392,7 @@ impl Saturn {
             bios::IP_ENTRY
         };
         // the boot enables the FRT input capture on the master too (ST-202 p10)
-        m.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        m.onchip_mut().vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
         // SCU RSEL = 1: the boot ROM sets the SDRAM size (ST-210 No.34)
         self.bus.scu.rsel = 1;
         // NBG0/NBG1 coordinate increments 1.0 (ZMXIN/ZMYIN): their power-on 0 shows one
@@ -435,9 +435,10 @@ impl Saturn {
         let s = &mut self.cpu[1];
         s.vbr = bios::SLAVE_VBR;
         s.r[15] = if sp != 0 { sp } else { bios::SLAVE_SP };
-        s.onchip.iprb = 0x0100;
-        s.onchip.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
-        s.onchip.frt.tier = 0x81;
+        let o = s.onchip_mut();
+        o.iprb = 0x0100;
+        o.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        o.frt.tier = 0x81;
         s.sr = 0;
         // no entry set yet: idle until one is (bios::SLAVE_IDLE)
         s.pc = if bios::is_default_vector(entry) || entry == 0 { bios::SLAVE_IDLE } else { entry };
@@ -979,7 +980,7 @@ impl Saturn {
                 if cap.cpu == 1 && !self.slave_on {
                     continue;
                 }
-                self.cpu[cap.cpu].onchip.frt.capture(cap.time);
+                self.cpu[cap.cpu].frt_capture(cap.time);
             }
         }
         let now = self.now();
@@ -1115,6 +1116,11 @@ impl Saturn {
         // as with the pass after every instruction
         self.bus.sched_dirty = true;
         self.events();
+        // the on-chip timers synced to where the reference last synced them, so the state between
+        // frames is the same (the on-chip check's shortcut, `Sh2::onchip_flush`)
+        for c in &mut self.cpu {
+            c.onchip_flush();
+        }
         self.frame += 1;
         self.frame_end += self.bus.vdp2.field_cycles();
     }
@@ -1219,6 +1225,9 @@ impl Saturn {
         let (c0, c1) = self.cpu.split_at_mut(1);
         r.section(b"SH2M", |r| c0[0].get(r))?;
         r.section(b"SH2S", |r| c1[0].get(r))?;
+        for c in &mut self.cpu {
+            c.onchip_loaded();
+        }
         let b = &mut self.bus;
         r.section(b"MEM ", |r| {
             b.wram_l.get(r)?;

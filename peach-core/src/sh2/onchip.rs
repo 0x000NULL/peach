@@ -270,6 +270,15 @@ impl Default for OnChip {
 impl OnChip {
     /// The time the next counter event is due (FRT compare/overflow, WDT overflow, the DIVU's
     /// end when its interrupt is enabled).
+    /// Brings the FRT and the WDT up to `now`, as `pending` does first. The result does not depend
+    /// on how often it runs: both count event to event from the same base, with sticky flags, so
+    /// syncing to t1 and then t2 leaves what syncing to t2 alone would (the fast path's lazy sync,
+    /// `Sh2::onchip_flush`).
+    pub fn sync_timers(&mut self, now: u64) {
+        self.wdt.sync(now);
+        self.frt.sync(now);
+    }
+
     pub fn next_event(&self) -> u64 {
         let mut t = self.frt.next_event().min(self.wdt.next_event());
         if self.divu.dvcr & (OVF | OVFIE) == (OVF | OVFIE) {
