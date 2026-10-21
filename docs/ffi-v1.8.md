@@ -1,15 +1,14 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: AGREED by both apps 2026-10-21, awaiting the freeze.**
+**Status: FROZEN 2026-10-21 at 85eb760, agreed by both apps; any change is a new revision.**
 Android agreed to the five open questions, to FB_ERR_IO (its glue reads
 statuses as u32) and to iOS's amendments (a), (b), (d), (e). iOS agreed after six amendments (the
 trigger threshold, a short `set_axes`, the multi-disc rule (g), `disc_id`'s alphabet, short reads,
 the worker's QoS), three smaller points (`title`'s UTF-8, `sram_write`'s two statuses, the
 unrestored backup RAM: an empty store, no console format invented) and three conditions (the
 PEACHBUP layout's compatibility, the backup round-trip test, the golden's two hashes), all applied
-here.
-Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
-CORE-ABI revision.
+here. The head CI containing the freeze is recorded in PROGRESS. A change is a new CORE-ABI
+revision.
 
 Peach (Sega Saturn, No. 13, `fb_peach_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6) and
 Mango's v1.7 draft (`..\mangosteen\docs\ffi-v1.7.md`; still in iOS's review, so v1.8 is numbered
