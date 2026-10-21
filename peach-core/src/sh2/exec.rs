@@ -97,21 +97,87 @@ pub fn is_illegal(op: u16) -> bool {
     }
 }
 
-/// Whether the yield judge (`Sh2::touches_shared`) can ever find `op` touching shared memory, by
-/// opcode (M6): `op_touches_shared` itself, run once per opcode with every register (R0 too), GBR
-/// and the PC at `SHARED_PROBE`, where every address an instruction can form from them is shared:
-/// an opcode with a memory access is judged true there, one without is false whatever the
-/// registers. A delayed branch is
-/// judged by its slot, so it always takes the judge. Built once, a bit per opcode.
+/// The addresses the yield judge looks at, by addressing mode (`access`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    /// @(R0,Rn)
+    RnR0,
+    /// @(R0,Rm)
+    RmR0,
+    /// MAC: @Rn+ and @Rm+
+    RnRm,
+    /// @(disp,Rn), longword
+    RnDisp4,
+    /// @Rn or @-Rn (group 2's stores: both are looked at)
+    RnOrPreDec,
+    /// @-Rn
+    PreDec,
+    /// @Rn+, @Rn
+    Rn,
+    /// TAS.B: always cache-through (p237)
+    Always,
+    /// @(disp,Rm), longword
+    RmDisp4,
+    /// @Rm, @Rm+
+    Rm,
+    /// @(disp,Rm), byte or word
+    RmDisp2,
+    /// @(disp,PC)
+    Pc,
+    /// @(disp,GBR)
+    Gbr,
+    /// @(R0,GBR)
+    GbrR0,
+}
+
+/// The yield judge's addressing mode of `op`, from the opcode alone (no register is read): None
+/// when it has no memory access to judge (M6). `Sh2::op_touches_shared` decodes through it, so
+/// an opcode it rules out is judged false whatever the registers.
+pub fn access(op: u16) -> Option<Access> {
+    use Access::*;
+    Some(match op >> 12 {
+        0x0 => match op & 15 {
+            0x4..=0x6 => RnR0,
+            0xC..=0xE => RmR0,
+            0xF => RnRm,
+            _ => return None,
+        },
+        0x1 => RnDisp4,
+        0x2 if matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) => RnOrPreDec,
+        0x4 => match op & 15 {
+            0x2 | 0x3 => PreDec,
+            0x6 | 0x7 => Rn,
+            0xB if op >> 4 & 15 == 1 => Always,
+            0xF => RnRm,
+            _ => return None,
+        },
+        0x5 => RmDisp4,
+        0x6 if matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) => Rm,
+        0x8 if matches!(op >> 8 & 15, 0x0 | 0x1 | 0x4 | 0x5) => RmDisp2,
+        0x9 | 0xD => Pc,
+        0xC => match op >> 8 & 15 {
+            0x0..=0x2 | 0x4..=0x6 => Gbr,
+            0xC..=0xF => GbrR0,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// Whether `op` has a memory access for the yield judge (`access`).
+pub fn op_accesses_memory(op: u16) -> bool {
+    access(op).is_some()
+}
+
+/// Whether the yield judge (`Sh2::touches_shared`) has anything to judge for `op` (M6): a memory
+/// access (`op_accesses_memory`), or a delayed branch (judged by its slot). Built once from those
+/// two, a bit per opcode.
 pub fn may_touch_shared(op: u16) -> bool {
     static TABLE: std::sync::OnceLock<Box<[u64; 1024]>> = std::sync::OnceLock::new();
     let t = TABLE.get_or_init(|| {
-        let mut probe = Sh2::new(0);
-        probe.r = [SHARED_PROBE; 16];
-        probe.gbr = SHARED_PROBE;
         let mut t = Box::new([0u64; 1024]);
         for op in 0..=u16::MAX {
-            if is_delayed(op) || probe.op_touches_shared(op, SHARED_PROBE) {
+            if is_delayed(op) || op_accesses_memory(op) {
                 t[op as usize >> 6] |= 1 << (op & 63);
             }
         }
@@ -119,11 +185,6 @@ pub fn may_touch_shared(op: u16) -> bool {
     });
     t[op as usize >> 6] & 1 << (op & 63) != 0
 }
-
-/// The probe's address for `may_touch_shared`: the A-bus cart area (shared: not the BIOS ROM or a
-/// work RAM), where the base itself, the base less 4 (a pre-decrement), the base plus a
-/// displacement and twice the base (Rn + R0 with both at the base, 05000000h) are all shared.
-const SHARED_PROBE: u32 = 0x0280_0000;
 
 impl Sh2 {
     /// True when `op` (at `addr`) reads or writes something the other CPU can change or see
@@ -138,35 +199,26 @@ impl Sh2 {
     }
 
     pub(super) fn op_touches_shared(&self, op: u16, addr: u32) -> bool {
+        // the addressing mode first, from the opcode alone: no memory access, nothing to judge
+        let Some(a) = access(op) else { return false };
         let r = &self.r;
         let (rn, rm) = (r[n(op)], r[m(op)]);
         let through = shared;
-        match op >> 12 {
-            0x0 => match op & 15 {
-                0x4..=0x6 => through(rn.wrapping_add(r[0])),
-                0xC..=0xE => through(rm.wrapping_add(r[0])),
-                0xF => through(rn) || through(rm),
-                _ => false,
-            },
-            0x1 => through(rn.wrapping_add(d4(op) * 4)),
-            0x2 => matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) && through(rn.wrapping_sub(4)) | through(rn),
-            0x4 => match op & 15 {
-                0x2 | 0x3 => through(rn.wrapping_sub(4)),
-                0x6 | 0x7 => through(rn),
-                0xB => op >> 4 & 15 == 1,
-                0xF => through(rn) || through(rm),
-                _ => false,
-            },
-            0x5 => through(rm.wrapping_add(d4(op) * 4)),
-            0x6 => matches!(op & 15, 0x0..=0x2 | 0x4..=0x6) && through(rm),
-            0x8 => matches!(op >> 8 & 15, 0x0 | 0x1 | 0x4 | 0x5) && through(rm.wrapping_add(d4(op) * 2)),
-            0x9 | 0xD => through(addr.wrapping_add(4).wrapping_add(d8(op) * 4)),
-            0xC => match op >> 8 & 15 {
-                0x0..=0x2 | 0x4..=0x6 => through(self.gbr.wrapping_add(d8(op) * 4)),
-                0xC..=0xF => through(self.gbr.wrapping_add(r[0])),
-                _ => false,
-            },
-            _ => false,
+        match a {
+            Access::RnR0 => through(rn.wrapping_add(r[0])),
+            Access::RmR0 => through(rm.wrapping_add(r[0])),
+            Access::RnRm => through(rn) || through(rm),
+            Access::RnDisp4 => through(rn.wrapping_add(d4(op) * 4)),
+            Access::RnOrPreDec => through(rn.wrapping_sub(4)) | through(rn),
+            Access::PreDec => through(rn.wrapping_sub(4)),
+            Access::Rn => through(rn),
+            Access::Always => true,
+            Access::RmDisp4 => through(rm.wrapping_add(d4(op) * 4)),
+            Access::Rm => through(rm),
+            Access::RmDisp2 => through(rm.wrapping_add(d4(op) * 2)),
+            Access::Pc => through(addr.wrapping_add(4).wrapping_add(d8(op) * 4)),
+            Access::Gbr => through(self.gbr.wrapping_add(d8(op) * 4)),
+            Access::GbrR0 => through(self.gbr.wrapping_add(r[0])),
         }
     }
 

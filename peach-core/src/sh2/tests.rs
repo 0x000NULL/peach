@@ -358,11 +358,13 @@ fn the_illegal_table_matches_the_decoder() {
     }
 }
 
-/// M6: the yield judge's per-opcode table (`exec::may_touch_shared`) against `op_touches_shared`
-/// over all 65,536 opcodes. Where the table says an opcode never touches shared memory, the
-/// function must say so for any registers (here: shared bases at both ends of the cache-through
-/// area and in the cached device area, and pseudo-random register files); where the table says it
-/// can, the probe's own registers must make the function say so.
+/// M6: the yield judge's per-opcode table (`exec::may_touch_shared`, built from the register-free
+/// `exec::op_accesses_memory` that `op_touches_shared` decodes through) cross-checked against
+/// `op_touches_shared` over all 65,536 opcodes: an opcode the table rules out is judged false for
+/// every register file here (shared bases in the cache-through area, VDP2 through either area,
+/// the FRT's registers and the cart area, each with R0 at 0 and at the base, and pseudo-random
+/// files), and every memory opcode can be judged true (at the cart-area probe, where every address
+/// such an instruction can form is shared).
 #[test]
 fn the_yield_judges_table_matches_the_function_over_every_opcode() {
     use super::exec::{is_delayed, may_touch_shared};
