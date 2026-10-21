@@ -186,10 +186,41 @@ impl Scsp {
             }
             DSP_BASE..=0xEE3 => {
                 let i = (o - DSP_BASE) / 2;
-                self.dsp[i] = self.dsp[i] & !mask | v;
+                let bits = dsp_bits(o);
+                self.dsp[i] = self.dsp[i] & !(mask & bits) | v & bits;
             }
             _ => {}
         }
+    }
+
+    /// What a title asks of the DSP, for the runtime trace (docs/SCSP.md "The DSP"): the effect
+    /// outputs it sends (EFSDL above 0 on slots 0-15), RBL/RBP, the slots feeding the input
+    /// mixer ('*' for one sent to the DSP only), and whether the program, coefficient and address
+    /// words were written. Only whether:
+    /// their contents are the title's DSP program, not read here.
+    pub fn dsp_usage(&self) -> String {
+        let efsdl: Vec<String> = (0..16).filter(|&i| self.slots[i].efsdl() != 0).map(|i| format!("{i}:{}", self.slots[i].efsdl())).collect();
+        let mixs: Vec<String> =
+            (0..32)
+                .filter(|&i| self.slots[i].imxl() != 0)
+                .map(|i| {
+                    // '*': sent to the DSP only (DISDL 0), so silent while the DSP doesn't run
+                    let wet = if self.slots[i].disdl() == 0 { "*" } else { "" };
+                    format!("{i}>{}:{}{wet}", self.slots[i].isel(), self.slots[i].imxl())
+                })
+                .collect();
+        let written = |lo: usize, hi: usize| self.dsp[(lo - DSP_BASE) / 2..(hi - DSP_BASE) / 2].iter().any(|&w| w != 0);
+        let rb = self.common(0x402);
+        format!(
+            "EFSDL [{}] RBL {} RBP {:02X}h MIXS from [{}] MPRO {} COEF {} MADRS {}",
+            efsdl.join(" "),
+            rb >> 7 & 3,
+            rb & 0x7F,
+            mixs.join(" "),
+            if written(0x800, 0xC00) { "written" } else { "empty" },
+            if written(0x700, 0x780) { "written" } else { "empty" },
+            if written(0x780, 0x800) { "written" } else { "empty" }
+        )
     }
 
     /// Raises interrupt source `bit` towards both CPUs.
@@ -325,6 +356,19 @@ impl Scsp {
     }
 }
 
+/// The bits of a DSP register word that exist (Figs 4.5, 4.7): COEF[12:0] in bits 15-3; the
+/// low words of TEMP and MEMS hold bits 7-0 and MIXS's bits 3-0; EXTS (100EE0h-100EE3h)
+/// "cannot be accessed" (p.107). The rest are full words.
+fn dsp_bits(o: usize) -> u16 {
+    match o {
+        0x700..=0x77F => 0xFFF8,
+        0xC00..=0xE7F if o & 2 == 0 => 0x00FF,
+        0xE80..=0xEBF if o & 2 == 0 => 0x000F,
+        0xEE0..=0xEE3 => 0,
+        _ => 0xFFFF,
+    }
+}
+
 /// DIPAN/EFPAN (Tables 4.28, 4.30): 3 dB a step on one side, 0Fh/1Fh silence it; bit 4 picks
 /// the side attenuated (0: the left, the sound moves right).
 fn pan(v: i32, p: u32) -> (i32, i32) {
@@ -449,6 +493,16 @@ mod tests {
         assert!(s.slots[0].active(), "keyed on again after an OFF");
     }
 
+    /// The DSP's words keep only the bits Figs 4.5 and 4.7 give them; EXTS's are not accessible.
+    #[test]
+    fn dsp_words_keep_their_bits() {
+        let mut s = Scsp::default();
+        for (o, want) in [(0x700, 0xFFF8), (0x780, 0xFFFF), (0x800, 0xFFFF), (0xC00, 0x00FF), (0xC02, 0xFFFF), (0xE00, 0x00FF), (0xE80, 0x000F), (0xE82, 0xFFFF), (0xEC0, 0xFFFF), (0xEE0, 0), (0xEE2, 0)] {
+            s.write(o, 0xFFFF, 0xFFFF);
+            assert_eq!(s.read(o), want, "{o:03X}h");
+        }
+    }
+
     /// The external input (EXTS0/1, the CD's audio) reaches the output through slots 16 and
     /// 17's EFSDL and EFPAN (Table 4.31, Fig 4.56); with EFSDL 0 it is not sent.
     #[test]
@@ -476,11 +530,11 @@ mod tests {
         s.write(0x00C, 0x100, 0xFFFF); // SDIR: the output is the data, 1000h
         s.write(0x014, 0x3 << 3 | 7, 0xFFFF); // ISEL 3, IMXL 7
         s.write(0x000, 0x1820, 0xFFFF); // KYONB + KYONEX, normal loop
-        s.write(0xE00, 0x1234, 0xFFFF); // a MEMS word
+        s.write(0xE02, 0x1234, 0xFFFF); // MEMS 0's high word
         for _ in 0..8 {
             s.sample();
         }
-        assert_eq!(s.read(0xE00), 0x1234, "MEMS 0 untouched");
+        assert_eq!(s.read(0xE02), 0x1234, "MEMS 0 untouched");
         // MIXS 3: bits 3-0 at E80h + 4*3, bits 19-4 at +2; 1000h << 4 at IMXL 7 = 10000h
         assert_eq!((s.read(0xE8C), s.read(0xE8E)), (0, 0x1000));
     }

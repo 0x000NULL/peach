@@ -222,6 +222,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         // the SCSP's external input (CD-DA): EXTS0/1's EFSDL/EFPAN, slots 16 and 17's word 16h
         let scsp = &saturn.bus.sound.side.scsp;
         println!("scsp exts: slot 16 word 16h {:04X}, slot 17 {:04X}", scsp.slots[16].regs[11], scsp.slots[17].regs[11]);
+        println!("scsp dsp: {}", scsp.dsp_usage());
         for l in &saturn.log {
             println!("log: {l}");
         }

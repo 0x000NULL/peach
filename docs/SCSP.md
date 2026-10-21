@@ -225,3 +225,29 @@ manual, or are "ours" where the manual gives no number (above).
   EGHOLD, LPSLNK and a measured EG timeline; every LFO wave, LFORE and depth; FM with MDXSL ≠
   MDYSL, self-feedback, STWINH and the clip; SBCTL and SSCTL 2; SOUS from the CPUs; DMA into slot
   registers; DGATE from the 68000; write-only registers reading 0; MOBUF's interrupt.
+
+## The DSP: groundwork and the titles' use (M5, 2026-10-20)
+
+The DSP still doesn't execute (above). Two pieces of groundwork are built:
+- **Its words keep only the bits Figs 4.5 and 4.7 give them.** COEF[12:0] sits in bits 15-3. The
+  low words of TEMP and MEMS hold bits 7-0, and MIXS's low word bits 3-0. EXTS's words at
+  100EE0h-100EE3h "cannot be accessed" (p.107). Test: `dsp_words_keep_their_bits`.
+- **A runtime trace, `peach-test --cpu`'s "scsp dsp" line,** at the end of the run:
+  - the effect outputs sent (EFSDL above 0 on slots 0-15);
+  - RBL and RBP;
+  - the slots feeding the input mixer (`*` marks one with DISDL 0, heard only through the DSP);
+  - whether the program, coefficient and address words were written. Only whether: their
+    contents are the title's DSP program, which is not read without a ruling.
+
+Observed (the Linux box, at each probe's end):
+
+| Run | EFSDL (slot:level) | RBL / RBP | Into MIXS (slot>MIXS:IMXL) | Program |
+|---|---|---|---|---|
+| GH, 9000 frames (title) | none | 2 / 13h | none | written |
+| GH, gh-play to 14000 (stage 1) | 0:7 1:7 | 2 / 13h | 0>0:4 8>1:4 11>0:4 16>1:2 17>1:2 23>1:2 25>0:4 | written |
+| Daytona, 3600 frames, Start at 700 | 0:2 1:2 4:6 5:2 6:3 | 2 / 38h | none | written |
+| RS, 2400 frames (title) | 0:7 1:7 | 1 / 06h | none | written |
+| PDZ2, XvSF, PDS, VF2, 3600 frames | none | 0 / 00h | none | empty |
+
+None of GH's DSP-bound voices is DSP-only (no `*`). They all keep their direct output, so GH
+plays dry and complete. Its effects (on EFREG 0 and 1, at full level) are what's missing.
