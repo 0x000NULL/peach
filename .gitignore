@@ -29,3 +29,5 @@ __pycache__/
 # Our own test programs (MIT): built outputs are committed, the build tree is not
 !tests/roms/bin/**
 /tests/roms/build/
+# peach-ffi's fixtures (MIT: basket's read-error CHDs, our own layout-0 backup image; no game data)
+!peach-ffi/tests/disc-probe/**
