@@ -10,7 +10,7 @@
 #             own counters are dropped);
 # train:      every program in tests/roms/bin headless for PGO_FRAMES frames (default 600),
 #             except pgomix, the workload written for this (tests/roms/pgomix), for
-#             PGO_MIX_FRAMES (default 600);
+#             PGO_MIX_FRAMES (default 3600: the best worst window of the variants measured, PROGRESS);
 # PGO_JOBS:   cargo jobs (default 4);
 # merge:      the counters into target/pgo/peach.profdata with the toolchain's llvm-profdata
 #             (`rustup component add llvm-tools`), the LLVM version beside it;
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 steps=("$@")
 [ ${#steps[@]} -eq 0 ] && steps=(instrument train merge use)
 frames=${PGO_FRAMES:-600}
-mix_frames=${PGO_MIX_FRAMES:-600}
+mix_frames=${PGO_MIX_FRAMES:-3600}
 jobs=${PGO_JOBS:-4}
 
 llvm=$(rustc -vV | sed -n 's/^LLVM version: //p' | tr -d '\r')
