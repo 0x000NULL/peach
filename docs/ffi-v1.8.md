@@ -1,6 +1,6 @@
 # peach-ffi: CORE-ABI mapping and v1.8
 
-**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21);
+**Status: DRAFT 2026-10-21; reviewed (2026-10-21); Android agreed to all five questions (2026-10-21) and to FB_ERR_IO in advance (re-asked 2026-10-21);
 queued for iOS, offline until the Mac is back.**
 Nothing in `peach-ffi` is written until this is agreed. Any change after it freezes is a new
 CORE-ABI revision.
@@ -11,7 +11,7 @@ after it). **v1.8 depends on v1.7 for one thing only: `set_axes`' axis numbering
 being the triggers** (v1.7 item 2), which the analog device's Z uses. It takes no other call,
 type or rule from v1.7. If iOS's review changes that numbering, v1.8 follows it; v1.8 never
 defines axis 5 on its own. Part 1 is what the existing calls mean on the Saturn. Part 2 is
-v1.8: the few additive calls nothing earlier covers. Peach needs no new shared type.
+v1.8: the few additive calls nothing earlier covers, and one status, `FB_ERR_IO`.
 
 What the Saturn brings, and where it lands:
 
@@ -39,8 +39,8 @@ the call is not exported) and not `card_*` (no backup cartridge in v1.8).
 | Call | Peach |
 |---|---|
 | `create` | **`FB_ERR_ROM` always**: the Saturn has no executable format to direct-boot; every game, ours included, is a disc. `bios` is never read (HLE BIOS only; the ABI never takes a BIOS, Durian's rule (d)). Discs use `create_disc` |
-| `create_disc` | `files[0]` is a **CUE** (its FILE lines name the other files, matched against `files[1..]` by name, ASCII case-insensitive, no directories), a **CHD** or a **2048-byte ISO**, told by content, never by extension. **v1.3's disc rules**: the array and names live only for the call; `ctx` and `read` stay valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_peach_` calls on their thread; the disc is streamed, never loaded whole; a read error is a disc error to the game. NULL and `FB_ERR_ROM` for anything whose sector 0 does not start `SEGA SEGASATURN ` (the launcher's probe), a CUE naming a file not given, or a damaged CHD |
-| `set_disc` | v1.3's swap (the lid held open 60 fields, then closed on the new disc). `count` 0 opens the lid. A disc of another game (`game_id`) is `FB_ERR_ROM` and changes nothing |
+| `create_disc` | `files[0]` is a **CUE** (its FILE lines name the other files, matched against `files[1..]` by name, ASCII case-insensitive, no directories), a **CHD** or a **2048-byte ISO**, told by content, never by extension. **v1.3's disc rules**: the array and names live only for the call; `ctx` and `read` stay valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_peach_` calls on their thread; the disc is streamed, never loaded whole; a read error is a disc error to the game. NULL and `FB_ERR_ROM` for anything whose sector 0 does not start `SEGA SEGASATURN ` (DISC-PROBE's Saturn row): a readable image that is not a Saturn disc. NULL and **`FB_ERR_IO`** (v1.8) when the disc cannot be read: the app's `read` fails or comes back short, a file the CUE names is not among `files`, or a container cannot be opened (a damaged CHD, or one past DISC-PROBE's caps). **The core's own CHD reader applies DISC-PROBE's caps** (a hunk map of at most 16 MB, at most 4.5 M hunks, a hunk of at most 1 MB) from the header, before decoding anything, and returns `FB_ERR_IO` past them, so `create_disc` can never be made to allocate gigabytes |
+| `set_disc` | v1.3's swap (the lid held open 60 fields, then closed on the new disc). `count` 0 opens the lid. A disc of another game (`game_id`) is `FB_ERR_ROM`, one that cannot be read `FB_ERR_IO` (as `create_disc`); either changes nothing |
 | `disc_id` | `<game_id>-<disc number>-<version>` from IP.BIN, e.g. "<product>-1-v1000" for a first disc at version 1.000 (exact spelling pinned at implementation). Apps keep states per `disc_id` |
 | `FbInfo` | **320 x 224**, NTSC; `fps_num`/`fps_den` = one 263-line field at the CPU clock: **6718525 / 112301 (59.8260 Hz, 16.715 ms)** in the 320 mode the boot sets (26 874 100 Hz from the SMPC manual, over 427 x 4 x 263 cycles, VDP2's line length); the 352 mode (28 636 400 Hz over 455 x 4 x 263 = 110140 / 1841) differs by 3 ppm, so `FbInfo` reports the 320 pair, constant; 48000 Hz; **2 ports**. PAL timing is not modelled (COMPAT records it): a disc runs NTSC whatever its area |
 | `FbDisplay` | base 320 x 224, max **704 x 480**, `tv_par` 1/1, flags `FB_DISPLAY_VARIABLE_SIZE \| FB_DISPLAY_ASPECT_4_3`: every frame fills 4:3 |
@@ -78,15 +78,29 @@ size_t   fb_peach_title(const FbCore* core, char* out, size_t cap);   // IP.BIN'
 
 // Core-less, for the library: reads only IP.BIN (sector 0 of the first data track; through a
 // CUE that is the first FILE, so files[0..count] as create_disc takes them) and writes game_id,
-// title and the disc's areas (a bit set: 1 U, 2 J, 4 T, 8 E). FB_OK; FB_ERR_ROM for anything
-// create_disc would refuse; FB_ERR_ARG for NULL files. id and title may be NULL when their cap is
+// title and the disc's areas (a bit set: 1 U, 2 J, 4 T, 8 E). FB_OK; FB_ERR_ROM for a readable
+// file that is not a Saturn disc; FB_ERR_IO (v1.8) for one that cannot be read, as create_disc
+// (DISC-PROBE rule 5: "couldn't read the disc", never "not recognised"); FB_ERR_ARG for NULL files. id and title may be NULL when their cap is
 // 0; areas may be NULL. Every read happens inside the call and nothing is retained (v1.4's
 // stricter FbFile rule).
 FbStatus fb_peach_probe(const FbFile* files, size_t count, char* id, size_t id_cap,
                         char* title, size_t title_cap, uint32_t* areas);
 ```
 
-No new shared types: v1.8 uses v1.3's `FbFile` and `FbPadKind`.
+**FbStatus gains ERR_IO = 7** (after OK 0, ARG 1, ROM 2, BIOS 3, STATE 4, SAVE 5, PANIC 6): the
+disc could not be read. Additive: a core before v1.8 never returns it. Otherwise v1.8 uses v1.3's
+`FbFile` and `FbPadKind`.
+
+```c
+FB_ERR_IO = 7,   // v1.8: the disc could not be read (the app's read failed or was short, a file
+                 // a sheet names was not given, a container that cannot be opened or is past
+                 // DISC-PROBE's caps); returned by create_disc, set_disc and probe
+```
+
+For the apps: `FbStatus` is a shared type, so the header must carry the new value (`gen-header.sh`
+takes it with peach-ffi, and fbcore's `assert_v1_types!` checks 0-6 for every crate and 7 for
+peach-ffi), and code that receives a status as another crate's Rust `FbStatus` must read it as a
+`u32` first: 7 is not a variant of a pre-v1.8 crate's enum. Orange's v1.9 depends on v1.8 for it.
 
 ### Rules
 
@@ -121,7 +135,9 @@ No new shared types: v1.8 uses v1.3's `FbFile` and `FbPadKind`.
 `peach-ffi/tests/abi.rs` on Windows and Linux (CI), our MIT discs only (`tests/roms/bin`): the v1.0
 list through `create_disc` and a read callback (NULL safety; 120 frames; the audio pace; the state
 round trip; the backup RAM's size, refusals and dirty flag; garbage disc -> `FB_ERR_ROM`, garbage
-state -> `FB_ERR_STATE`; `create` -> `FB_ERR_ROM`), plus `set_disc` with two of our discs,
+state -> `FB_ERR_STATE`; `FB_ERR_IO` from `create_disc` and `probe` for a failing `read`, a missing
+CUE file and basket's read-error fixtures `testdata/disc-probe/error-truncated.chd` and
+`error-hunk-cap.chd` (the hunk cap checked before any allocation); `create` -> `FB_ERR_ROM`), plus `set_disc` with two of our discs,
 `set_region`, `set_rtc` read back through SMPC's RTC, the analog device's report (Table 3.11) through the SMPC, and
 `game_id`, `title`, `disc_id` and `probe` on our discs. `aarch64-apple-ios(-sim)` builds and the
 `aarch64-linux-android` check, as CI already runs.
