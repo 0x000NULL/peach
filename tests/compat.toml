@@ -1,0 +1,41 @@
+# The titles the site's compat.txt lists (scripts/site-data.py), one [[title]] each: `dir` is the
+# disc's folder under PEACH_ROMS and its cue's stem (Redump's names, the launcher's display
+# title); `code` is IP.BIN's product number, read from the disc (peach-test --info), so no disc
+# is needed here. The six exit discs are peach-test/tests/discs.rs' TITLES (site-data's
+# self-test checks the products agree); Radiant Silvergun is M2's title. Status and notes live in
+# site-data.py's STATUS, from docs/COMPAT.md.
+
+[[title]]
+name = "guardian-heroes"
+dir = "Guardian Heroes (USA)"
+code = "MK-81035"
+
+[[title]]
+name = "pdz2"
+dir = "Panzer Dragoon II Zwei (USA)"
+code = "MK-81022"
+
+[[title]]
+name = "vf2"
+dir = "Virtua Fighter 2 (USA) (RE)"
+code = "MK-81014"
+
+[[title]]
+name = "xvsf"
+dir = "X-Men vs. Street Fighter (Japan) (3M)"
+code = "T-1226G"
+
+[[title]]
+name = "daytona"
+dir = "Daytona USA (USA)"
+code = "MK-81200"
+
+[[title]]
+name = "pds1"
+dir = "Panzer Dragoon Saga (USA) (Disc 1)"
+code = "MK-81307"
+
+[[title]]
+name = "radiant-silvergun"
+dir = "Radiant Silvergun (Japan)"
+code = "T-32902G"
