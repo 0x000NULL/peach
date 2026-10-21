@@ -523,6 +523,12 @@ impl OnChip {
             (0x080, 0xA5) => {
                 let ovf = self.wdt.wtcsr & data & 0x80;
                 self.wdt.wtcsr = ovf | (data & 0x67) | 0x18;
+                // watchdog mode with the timer on: its overflow (a reset) is not modelled, so a
+                // title that selects it shows up in a title run (once a process)
+                static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if data & 0x60 == 0x60 && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("WDT watchdog mode selected, not modelled");
+                }
                 if data & 0x20 == 0 {
                     self.wdt.wtcnt = 0;
                 }
