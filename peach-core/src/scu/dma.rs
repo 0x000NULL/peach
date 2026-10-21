@@ -167,6 +167,9 @@ impl Bus {
                 && t <= now
             {
                 self.scu.dma[l].ends = None;
+                if let Some(log) = self.event_log.as_mut() {
+                    log.push((0x100 | l as u32, t));
+                }
                 self.scu.raise([irq::DMA0_END, irq::DMA1_END, irq::DMA2_END][l]);
                 if std::mem::take(&mut self.scu.dma[l].held) {
                     self.scu_dma_start(l, t);
@@ -190,6 +193,9 @@ impl Bus {
         let ended = dsp.run(steps.min(u32::MAX as u64) as u32, &mut DspPort { bus: self, now });
         self.scu.dsp = dsp;
         if ended {
+            if let Some(log) = self.event_log.as_mut() {
+                log.push((0x200, now));
+            }
             self.scu.raise(irq::DSP_END);
         }
     }

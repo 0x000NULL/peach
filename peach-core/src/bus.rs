@@ -48,6 +48,12 @@ pub struct Bus {
     pub dma_log: Option<Vec<String>>,
     /// FRT captures requested since the scheduler last looked.
     pub captures: Vec<Capture>,
+    /// A device register was written since the scheduler last ran its events: what is due may
+    /// have changed (`Saturn::events`). Set at every device write, never by memory.
+    pub sched_dirty: bool,
+    /// The events as they fire, (what, when), for the A/B check of the event schedule
+    /// (`Saturn::event_log_on`); None: off.
+    pub event_log: Option<Vec<(u32, u64)>>,
     /// A CPU touched something that ends its slice early (MINIT/SINIT, SMPC COMREG).
     pub sync_request: bool,
     /// Accesses to unmapped addresses, for diagnostics.
@@ -83,6 +89,8 @@ impl Default for Bus {
             cdb_trace: None,
             dma_log: None,
             captures: Vec::new(),
+            sched_dirty: true,
+            event_log: None,
             sync_request: false,
             unmapped: 0,
             backup_accesses: [0; 2],
@@ -160,6 +168,7 @@ impl Bus {
     }
 
     fn scu_write(&mut self, o: u32, v: u32, size: u32, now: u64) {
+        self.sched_dirty = true;
         if matches!(o & 0xFC, 0x80..=0x8C) {
             self.run_dsp(now);
         }
@@ -171,6 +180,7 @@ impl Bus {
     }
 
     fn vdp1_write(&mut self, o: usize, v: u16, now: u64) {
+        self.sched_dirty = true;
         if self.vdp1.write(o, v) {
             self.vdp1_start_draw(now);
         }
@@ -191,6 +201,7 @@ impl Bus {
     }
 
     fn init_write(&mut self, cpu: usize, now: u64) {
+        self.sched_dirty = true;
         self.init_writes[cpu] += 1;
         self.captures.push(Capture { cpu, time: now });
         self.sync_request = true;
@@ -327,10 +338,12 @@ impl Sh2Bus for Bus {
                 } // the BIOS ROM is read only
             }
             Target::Cdb(i) => {
+                self.sched_dirty = true;
                 self.cdb[i] = v;
                 self.cdb_note(cpu, a, 1, true, v as u32, now);
             }
             Target::Smpc(r) => {
+                self.sched_dirty = true;
                 if self.cdb_trace.as_ref().is_some_and(|t| t.smpc) {
                     self.cdb_note(cpu, a, 1, true, v as u32, now);
                 }
@@ -342,6 +355,7 @@ impl Sh2Bus for Bus {
             Target::Scu(o) => self.scu_write(o, v as u32, 1, now),
             Target::Vdp1(_) => {} // word access only (p23)
             Target::Vdp2(o) => {
+                self.sched_dirty = true;
                 // a byte write to a VDP2 register: merged with the other byte
                 let old = self.vdp2.reg16(o);
                 let v = if o & 1 == 0 { (old & 0xFF) | (v as u16) << 8 } else { (old & 0xFF00) | v as u16 };
@@ -349,6 +363,7 @@ impl Sh2Bus for Bus {
             }
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &[v]),
             Target::Scsp(o) => {
+                self.sched_dirty = true;
                 let sh = (1 - (o & 1)) * 8;
                 self.sound.side.scsp.write(o, (v as u16) << sh, 0xFF << sh);
             }
@@ -368,6 +383,7 @@ impl Sh2Bus for Bus {
                 }
             }
             Target::Cdb(i) => {
+                self.sched_dirty = true;
                 if !self.cd.write16(a & 0x07FF_FFFF, v, now) {
                     wr(&mut self.cdb, i, &v.to_be_bytes());
                 }
@@ -377,9 +393,15 @@ impl Sh2Bus for Bus {
             Target::Init(c) => self.init_write(c, now),
             Target::Scu(o) => self.scu_write(o, v as u32, 2, now),
             Target::Vdp1(o) => self.vdp1_write(o, v, now),
-            Target::Vdp2(o) => self.vdp2.write(o, v),
+            Target::Vdp2(o) => {
+                self.sched_dirty = true;
+                self.vdp2.write(o, v);
+            }
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
-            Target::Scsp(o) => self.sound.side.scsp.write(o, v, 0xFFFF),
+            Target::Scsp(o) => {
+                self.sched_dirty = true;
+                self.sound.side.scsp.write(o, v, 0xFFFF);
+            }
             Target::Open | Target::CartId(_) => {}
             Target::None => self.unmapped += 1,
         }
@@ -396,6 +418,7 @@ impl Sh2Bus for Bus {
                 }
             }
             Target::Cdb(i) => {
+                self.sched_dirty = true;
                 wr(&mut self.cdb, i, &v.to_be_bytes());
                 self.cdb_note(cpu, a, 4, true, v, now);
             }
@@ -411,11 +434,13 @@ impl Sh2Bus for Bus {
                 self.vdp1_write(o + 2, v as u16, now);
             }
             Target::Vdp2(o) => {
+                self.sched_dirty = true;
                 self.vdp2.write(o, (v >> 16) as u16);
                 self.vdp2.write(o + 2, v as u16);
             }
             Target::Vdp2Mem(m, i) => self.vdp2.poke(m, i, &v.to_be_bytes()),
             Target::Scsp(o) => {
+                self.sched_dirty = true;
                 self.sound.side.scsp.write(o, (v >> 16) as u16, 0xFFFF);
                 self.sound.side.scsp.write(o + 2, v as u16, 0xFFFF);
             }

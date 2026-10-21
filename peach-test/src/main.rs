@@ -86,6 +86,13 @@ struct Args {
     /// (diagnostics; a title's data: never committed or copied off the machine that ran it).
     #[arg(long)]
     dump_vdp2: Option<PathBuf>,
+    /// The event schedule's A/B check: two machines, one running the full event pass after every
+    /// instruction (the reference) and one gated (`Saturn::events`), compared every frame: the
+    /// events (what, when, in order), the picture and the whole save state. From FRAME on
+    /// (decimal; 0 = from the start); the two run identically before it. Exit 1 at the first
+    /// difference.
+    #[arg(long)]
+    events_check: Option<u32>,
 }
 
 fn main() -> ExitCode {
@@ -100,7 +107,26 @@ fn main() -> ExitCode {
     }
 }
 
+/// `--events-check`: see its argument.
+fn events_check(args: &Args, from: u32) -> anyhow::Result<bool> {
+    let presses = args.press.iter().map(|p| parse_press(p)).collect::<anyhow::Result<Vec<_>>>()?;
+    match peach_test::events_check(&args.disc, args.frames, from, &presses)? {
+        Ok(r) => {
+            println!("events-check: ok, {} frames from {}, {} events the same, at the same times, in the same order; states and pictures equal every frame", r.frames, from.max(1), r.events);
+            println!("frame {} xxh3 {:016x}", r.last_frame, r.last_picture);
+            Ok(true)
+        }
+        Err(why) => {
+            println!("events-check: {why}");
+            Ok(false)
+        }
+    }
+}
+
 fn run(args: &Args) -> anyhow::Result<bool> {
+    if let Some(from) = args.events_check {
+        return events_check(args, from);
+    }
     if args.info {
         let mut disc = peach_test::open_disc(&args.disc)?;
         println!("{}", peach_test::describe(&mut disc)?);

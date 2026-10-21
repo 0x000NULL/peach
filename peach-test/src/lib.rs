@@ -212,3 +212,64 @@ pub fn describe(disc: &mut Disc) -> anyhow::Result<String> {
         audio
     ))
 }
+
+/// What `events_check` compared.
+pub struct EventsChecked {
+    pub frames: u32,
+    pub events: u64,
+    pub last_frame: u64,
+    pub last_picture: u64,
+}
+
+/// The event schedule's A/B check (M6): two machines on `disc`, one running the full event pass
+/// after every instruction (the reference) and one gated (`Saturn::events`), compared every
+/// frame from `from` (the two run identically before it): the events (what, when, in order),
+/// the picture and the whole save state. `presses` are pad 1's (first frame, frames, buttons).
+/// Ok(Err(why)) at the first difference.
+pub fn events_check(disc: &Path, frames: u32, from: u32, presses: &[(u32, u32, u16)]) -> anyhow::Result<Result<EventsChecked, String>> {
+    let from = from.max(1);
+    let mut a = open(disc)?;
+    let mut b = open(disc)?;
+    a.events_check(true, false);
+    b.events_check(true, false);
+    let state_hash = |s: &mut peach_core::Saturn| {
+        let st = s.save_state();
+        frame_hash(st.len() as u32, 0, &st)
+    };
+    let (mut events, mut checked) = (0u64, 0u32);
+    for _ in 0..frames {
+        let next = a.frame() as u32 + 1;
+        if next == from {
+            // from here the second machine is gated; both log their events
+            a.events_check(true, true);
+            b.events_check(false, true);
+        }
+        for s in [&mut a, &mut b] {
+            if s.bus.smpc.pads[0].is_some() {
+                let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |x, p| x | p.2);
+                s.bus.smpc.pads[0] = Some(held);
+            }
+            s.run_frame();
+        }
+        if next < from {
+            continue;
+        }
+        let la = a.bus.event_log.replace(Vec::new()).unwrap_or_default();
+        let lb = b.bus.event_log.replace(Vec::new()).unwrap_or_default();
+        if la != lb {
+            let i = la.iter().zip(&lb).position(|(x, y)| x != y).unwrap_or(la.len().min(lb.len()));
+            return Ok(Err(format!("frame {next}: event {i} differs: reference {:X?}, gated {:X?} ({} / {} events this frame)", la.get(i), lb.get(i), la.len(), lb.len())));
+        }
+        events += la.len() as u64;
+        if a.picture() != b.picture() {
+            return Ok(Err(format!("frame {next}: the pictures differ")));
+        }
+        let (ha, hb) = (state_hash(&mut a), state_hash(&mut b));
+        if ha != hb {
+            return Ok(Err(format!("frame {next}: the save states differ ({ha:016x} / {hb:016x})")));
+        }
+        checked += 1;
+    }
+    let pic = b.picture();
+    Ok(Ok(EventsChecked { frames: checked, events, last_frame: b.frame(), last_picture: frame_hash(pic.width, pic.height, &pic.rgba) }))
+}

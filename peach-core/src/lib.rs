@@ -153,6 +153,13 @@ pub struct Saturn {
     sound_n: u64,
     /// The SCSP's interrupt line to the SCU as last seen (it requests on the rising edge).
     sound_irq: bool,
+    /// The earliest time anything in `events` is due (`next_due`); before it, and with no
+    /// device written since (`Bus::sched_dirty`), `events` has nothing to do but the
+    /// per-instruction work. Not saved: recomputed after a load (every frame starts dirty).
+    next_due: u64,
+    /// PEACH_EVENTS_EVERY=1: the full `events` after every instruction, as before the gate (the
+    /// A/B check's reference, `events_check`).
+    events_every: bool,
 }
 
 impl Saturn {
@@ -193,7 +200,16 @@ impl Saturn {
             sound_base: 0,
             sound_n: 0,
             sound_irq: false,
+            next_due: 0,
+            events_every: std::env::var("PEACH_EVENTS_EVERY").as_deref() == Ok("1"),
         }
+    }
+
+    /// The event schedule's A/B check: `every` runs the full `events` after every instruction
+    /// (the reference); `log` records each event as it fires (`Bus::event_log`).
+    pub fn events_check(&mut self, every: bool, log: bool) {
+        self.events_every = every;
+        self.bus.event_log = log.then(Vec::new);
     }
 
     /// A machine with the disc in the tray, booted through the HLE BIOS: the disc's IP.BIN and
@@ -661,6 +677,8 @@ impl Saturn {
                 cpu.cycles = cpu.cycles.max(wake);
             }
             Step::Hle(n) => {
+                // services reach devices directly, not through the bus
+                self.bus.sched_dirty = true;
                 self.hle(c, n);
                 // these set the PC themselves (an entry, a call, an RTE); the rest return to PR
                 if !matches!(n, bios::trap::BOOT | bios::trap::DISPATCH | bios::trap::DISPATCH_RETURN | bios::trap::IGNORED) && !self.halted[c] {
@@ -701,6 +719,9 @@ impl Saturn {
         loop {
             let t = self.next_sample();
             if t <= now {
+                if let Some(log) = self.bus.event_log.as_mut() {
+                    log.push((0x400, t));
+                }
                 self.sound_n += 1;
                 // the CD's audio output into the SCSP's external input, a frame a sample
                 self.bus.sound.side.scsp.exts = self.bus.cd.audio.pop_front().unwrap_or([0, 0]);
@@ -806,6 +827,9 @@ impl Saturn {
 
     /// An SCU source fires at `t`: its interrupt status, and the DMA levels it starts.
     fn scu_signal(&mut self, bit: u32, factor: u32, t: u64) {
+        if let Some(log) = self.bus.event_log.as_mut() {
+            log.push((bit, t));
+        }
         self.bus.scu.raise(bit);
         let levels: Vec<usize> = self.bus.scu.levels_for(factor).collect();
         for l in levels {
@@ -815,6 +839,15 @@ impl Saturn {
 
     /// Delivers the FRT captures (stamped with the writer's time), and completes the SMPC
     /// command once every running CPU has reached its end time.
+    ///
+    /// Gated: before `next_due`, with no device written since the last full pass, nothing here
+    /// can fire, so only the per-instruction work runs (the captures and the SCU's interrupt
+    /// level to the master). Everything that can bring an event nearer sets
+    /// `Bus::sched_dirty`: every device register write (`bus.rs`: SMPC, INIT, SCU with its DMA
+    /// starts, timers and DSP, VDP1, VDP2, SCSP, the CD window), every HLE service (`step_cpu`),
+    /// and the start of every frame (whatever was done between frames: a load, a boot, pads).
+    /// Events scheduled inside a full pass (Timer 1's reload, DMA starts by factor, VDP1's draw,
+    /// a clock change, the slave's start) are covered by recomputing `next_due` at its end.
     fn events(&mut self) {
         if !self.bus.captures.is_empty() {
             for cap in std::mem::take(&mut self.bus.captures) {
@@ -825,9 +858,17 @@ impl Saturn {
             }
         }
         let now = self.now();
+        if now < self.next_due && !self.bus.sched_dirty && !self.events_every {
+            self.cpu[0].irl = self.bus.scu.irl;
+            return;
+        }
+        self.bus.sched_dirty = false;
         if let Some((c, t)) = self.bus.smpc.pending {
             let due = t + smpc::duration_us(c) * self.clock / 1_000_000;
             if now >= due {
+                if let Some(log) = self.bus.event_log.as_mut() {
+                    log.push((0x300 | c as u32, due));
+                }
                 let secs = due / self.clock;
                 self.bus.smpc.complete(secs);
                 self.smpc_effect(c, due);
@@ -837,6 +878,9 @@ impl Saturn {
         self.sound_events(now);
         self.bus.scu_events(now);
         self.cpu[0].irl = self.bus.scu.irl;
+        // the SCU DSP runs to `now` at every pass while it is on (scu/dma.rs run_dsp), so it
+        // keeps the pass every instruction
+        self.next_due = if self.bus.scu.dsp.active() { 0 } else { self.next_event() };
     }
 
     fn smpc_effect(&mut self, c: u8, at: u64) {
@@ -894,6 +938,8 @@ impl Saturn {
     /// the SCU) after everything the other CPU did before it, and fire every device event when
     /// both CPUs have reached it; so they give the same results (`docs/M1-SYNC.md`).
     pub fn run_frame(&mut self) {
+        // whatever was done between frames (a load, a boot, the pads) may have moved what is due
+        self.bus.sched_dirty = true;
         let end = self.frame_end;
         match self.sync {
             Sync::Exact => {
@@ -925,6 +971,11 @@ impl Saturn {
                 }
             }
         }
+        // a full pass at the frame's end: with nothing due it changes nothing but the DSP's
+        // clock, which the gated passes leave behind, so the state between frames is the same
+        // as with the pass after every instruction
+        self.bus.sched_dirty = true;
+        self.events();
         self.frame += 1;
         self.frame_end += self.bus.vdp2.field_cycles();
     }
