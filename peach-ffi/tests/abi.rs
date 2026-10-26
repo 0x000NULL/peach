@@ -489,3 +489,81 @@ fn pads_and_the_analog_device_reach_the_smpc() {
     unsafe { fb_peach_destroy(core) };
 }
 
+
+/// A file on disk behind an `FbFile`, read in place (streamed, never loaded whole; never written).
+struct OnDisk(std::sync::Mutex<std::fs::File>);
+
+unsafe extern "C" fn read_disk(ctx: *mut c_void, offset: u64, buf: *mut u8, len: usize) -> i64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let f = unsafe { &*(ctx as *const OnDisk) };
+    let mut f = f.0.lock().unwrap();
+    let buf = unsafe { std::slice::from_raw_parts_mut(buf, len) };
+    if f.seek(SeekFrom::Start(offset)).is_err() {
+        return -1;
+    }
+    let mut n = 0;
+    while n < len {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(_) => return -1,
+        }
+    }
+    n as i64
+}
+
+/// Rule (g) on a real set (PEACH_ROMS; skipped without Panzer Dragoon Saga's discs 1, 2 and 4):
+/// observed from their IP.BIN headers, runtime read, the three share the maker, the product and
+/// the set size (CD-1/4, CD-2/4, CD-4/4), so the swaps go in and each disc has its own disc_id.
+/// The disc files are read in place, never written.
+#[test]
+fn panzer_dragoon_saga_s_discs_are_one_set() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    struct Disc {
+        cue: Box<Mem>,
+        bin: Box<OnDisk>,
+        bin_name: CString,
+        bin_size: u64,
+        cue_name: CString,
+    }
+    impl Disc {
+        fn files(&self) -> Vec<FbFile> {
+            vec![
+                FbFile { name: self.cue_name.as_ptr(), size: self.cue.size, ctx: &*self.cue as *const Mem as *mut c_void, read: Some(read_mem) },
+                FbFile { name: self.bin_name.as_ptr(), size: self.bin_size, ctx: &*self.bin as *const OnDisk as *mut c_void, read: Some(read_disk) },
+            ]
+        }
+    }
+    let disc = |n: u32| -> Option<Disc> {
+        let dir = roms.join(format!("Panzer Dragoon Saga (USA) (Disc {n})"));
+        let cue = std::fs::read_dir(&dir).ok()?.filter_map(|e| e.ok().map(|e| e.path())).find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("cue")))?;
+        let text = std::fs::read_to_string(&cue).ok()?;
+        let bin_name = text.lines().find_map(|l| l.trim().strip_prefix("FILE \"")?.split('"').next().map(str::to_string))?;
+        let f = std::fs::File::open(dir.join(&bin_name)).ok()?;
+        let bin_size = f.metadata().ok()?.len();
+        Some(Disc { cue: Mem::new(text.into_bytes()), bin: Box::new(OnDisk(std::sync::Mutex::new(f))), bin_name: CString::new(bin_name).ok()?, bin_size, cue_name: CString::new("pds.cue").unwrap() })
+    };
+    let (Some(d1), Some(d2), Some(d4)) = (disc(1), disc(2), disc(4)) else {
+        eprintln!("Panzer Dragoon Saga's discs 1, 2 and 4 are not all in PEACH_ROMS: skipped");
+        return;
+    };
+    let f1 = d1.files();
+    let mut st = FbStatus::ErrPanic;
+    let core = unsafe { fb_peach_create_disc(f1.as_ptr(), f1.len(), &mut st) };
+    assert_eq!(st, FbStatus::Ok);
+    assert_eq!(string(|o, n| unsafe { fb_peach_disc_id(core, o, n) }), "mk-81307-1-v1000");
+    run(core, 30);
+    for (d, id) in [(&d2, "mk-81307-2-v1000"), (&d4, "mk-81307-4-v1000")] {
+        let f = d.files();
+        assert_eq!(unsafe { fb_peach_set_disc(core, f.as_ptr(), f.len()) }, FbStatus::Ok, "{id}: the same set");
+        assert_eq!(string(|o, n| unsafe { fb_peach_disc_id(core, o, n) }), id);
+        assert_eq!(string(|o, n| unsafe { fb_peach_game_id(core, o, n) }), "mk-81307");
+        run(core, 61);
+    }
+    let other = OurDisc::new("hello");
+    assert_eq!(other.insert(core), FbStatus::ErrRom, "our disc is not of Sega's set");
+    unsafe { fb_peach_destroy(core) };
+}
