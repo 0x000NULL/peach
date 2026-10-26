@@ -92,8 +92,9 @@ and memory manager screens, exact BIOS boot timing.
 - **The SCSP DSP does not execute** (ST-077 gives the microword's fields, not their bit
   positions; 2026-10-18). Its registers are kept and CPU-visible, so titles play
   dry: no reverb, echo or chorus. A title that routes everything through the DSP (DISDL 0, sound
-  only via EFREG) would be silent. Each such title is listed here when found. At M5 the layout
-  may be inferred by observing titles under Mango's rule.
+  only via EFREG) would be silent. Each such title is listed here when found. Route B rounds 1-2
+  (CLEAN-ROOM, 2026-10-21/26) settled no field, so the DSP stays storage-only for v1.0 and titles
+  play dry (2026-10-26); a third round may follow after the v1.0 tag, never blocking it.
 - The EG's rate law, the attack curve, key scaling, MVOL's curve, the FM shift clip and the
   timers' shared prescaler are our own arithmetic (docs/SCSP.md), to verify by ear and against
   titles at M5.
