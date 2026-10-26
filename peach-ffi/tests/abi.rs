@@ -522,29 +522,32 @@ fn panzer_dragoon_saga_s_discs_are_one_set() {
         eprintln!("PEACH_ROMS unset: skipped");
         return;
     };
+    /// A disc's cue and every file it names, each streamed from its file.
     struct Disc {
         cue: Box<Mem>,
-        bin: Box<OnDisk>,
-        bin_name: CString,
-        bin_size: u64,
         cue_name: CString,
+        bins: Vec<(CString, u64, Box<OnDisk>)>,
     }
     impl Disc {
         fn files(&self) -> Vec<FbFile> {
-            vec![
-                FbFile { name: self.cue_name.as_ptr(), size: self.cue.size, ctx: &*self.cue as *const Mem as *mut c_void, read: Some(read_mem) },
-                FbFile { name: self.bin_name.as_ptr(), size: self.bin_size, ctx: &*self.bin as *const OnDisk as *mut c_void, read: Some(read_disk) },
-            ]
+            let mut v = vec![FbFile { name: self.cue_name.as_ptr(), size: self.cue.size, ctx: &*self.cue as *const Mem as *mut c_void, read: Some(read_mem) }];
+            for (name, size, f) in &self.bins {
+                v.push(FbFile { name: name.as_ptr(), size: *size, ctx: &**f as *const OnDisk as *mut c_void, read: Some(read_disk) });
+            }
+            v
         }
     }
     let disc = |n: u32| -> Option<Disc> {
         let dir = roms.join(format!("Panzer Dragoon Saga (USA) (Disc {n})"));
         let cue = std::fs::read_dir(&dir).ok()?.filter_map(|e| e.ok().map(|e| e.path())).find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("cue")))?;
         let text = std::fs::read_to_string(&cue).ok()?;
-        let bin_name = text.lines().find_map(|l| l.trim().strip_prefix("FILE \"")?.split('"').next().map(str::to_string))?;
-        let f = std::fs::File::open(dir.join(&bin_name)).ok()?;
-        let bin_size = f.metadata().ok()?.len();
-        Some(Disc { cue: Mem::new(text.into_bytes()), bin: Box::new(OnDisk(std::sync::Mutex::new(f))), bin_name: CString::new(bin_name).ok()?, bin_size, cue_name: CString::new("pds.cue").unwrap() })
+        let mut bins = Vec::new();
+        for name in text.lines().filter_map(|l| l.trim().strip_prefix("FILE \"")?.split('"').next().map(str::to_string)) {
+            let f = std::fs::File::open(dir.join(&name)).ok()?;
+            let size = f.metadata().ok()?.len();
+            bins.push((CString::new(name).ok()?, size, Box::new(OnDisk(std::sync::Mutex::new(f)))));
+        }
+        Some(Disc { cue: Mem::new(text.into_bytes()), cue_name: CString::new("pds.cue").unwrap(), bins })
     };
     let (Some(d1), Some(d2), Some(d4)) = (disc(1), disc(2), disc(4)) else {
         eprintln!("Panzer Dragoon Saga's discs 1, 2 and 4 are not all in PEACH_ROMS: skipped");
