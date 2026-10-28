@@ -111,20 +111,46 @@ fn radiant_silvergun_title() {
 /// contact-sheet review (2026-10-28). Title runs: slow in debug.
 #[test]
 fn panzer_dragoon_ii_zwei_attract() {
+    pinned_under_both_schedules("Panzer Dragoon II Zwei (USA)", 360, "2d94c593a1d916a4");
+}
+
+/// Daytona USA (USA), Panzer Dragoon Saga (USA) (Disc 1) and X-Men vs. Street Fighter (Japan)
+/// (3M), run with no input, each stop on their own backup-memory warning (Daytona's blue text,
+/// PDS's "Not enough memory", XvSF's 警告) and hold it to frame 3600 at least. Each warning's first
+/// stable frame (348, 357, 420) is pinned under both schedules as a regression golden. These show
+/// the backup-RAM-unavailable path (COMPAT): re-pin them if the save-memory work changes what the
+/// titles see. Pinned after the contact-sheet review (2026-10-28). Slow in debug.
+#[test]
+fn daytona_usa_save_warning() {
+    pinned_under_both_schedules("Daytona USA (USA)", 348, "6768bdd94ff0de26");
+}
+
+#[test]
+fn panzer_dragoon_saga_save_warning() {
+    pinned_under_both_schedules("Panzer Dragoon Saga (USA) (Disc 1)", 357, "d55f3f97463ec980");
+}
+
+#[test]
+fn x_men_vs_street_fighter_save_warning() {
+    pinned_under_both_schedules("X-Men vs. Street Fighter (Japan) (3M)", 420, "19e155d252372b54");
+}
+
+/// Runs `dir`'s disc with no input for `frames` frames under slices of 64 and under the exact
+/// reference schedule, and checks the picture's hash after each.
+fn pinned_under_both_schedules(dir: &str, frames: u32, golden: &str) {
     let Some(roms) = peach_test::roms_dir() else {
         eprintln!("PEACH_ROMS unset: skipped");
         return;
     };
-    let dir = "Panzer Dragoon II Zwei (USA)";
     for sync in [peach_core::Sync::Slices(64), peach_core::Sync::Exact] {
         let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
         s.sync = sync;
-        for _ in 0..360 {
+        for _ in 0..frames {
             s.run_frame();
         }
         let pic = s.picture();
         let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
-        assert_eq!(format!("{hash:016x}"), "2d94c593a1d916a4", "PDZ2's attract changed under {sync:?}: new contact sheet");
+        assert_eq!(format!("{hash:016x}"), golden, "{dir}'s frame {frames} changed under {sync:?}: new contact sheet");
     }
 }
 
