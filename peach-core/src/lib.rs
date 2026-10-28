@@ -11,6 +11,7 @@ pub mod bus;
 pub mod cart;
 pub mod cdb;
 pub mod disc;
+pub mod io_trace;
 pub mod m68k;
 pub mod scsp;
 pub mod scu;
@@ -303,6 +304,7 @@ impl Saturn {
         !self.engine_step
             && self.trace.is_none()
             && self.bus.cdb_trace.is_none()
+            && self.bus.io_trace.is_none()
             && !(self.insns.is_some() && self.insn_limit > 0)
             && self.cpu.iter().all(|c| c.watch.is_none())
     }
@@ -815,6 +817,9 @@ impl Saturn {
         }
         if let Some(t) = self.bus.cdb_trace.as_mut() {
             t.pc[c] = self.cpu[c].pc;
+        }
+        if let Some(t) = self.bus.io_trace.as_mut() {
+            t.step(c, self.cpu[c].pc);
         }
         if let Some(v) = self.insns.as_mut().filter(|_| self.insn_limit > 0) {
             if v.len() >= self.insn_limit {

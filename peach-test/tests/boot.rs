@@ -154,3 +154,30 @@ fn instruction_trace_keeps_registers_only_at_boundaries() {
         }
     }
 }
+
+/// `--trace-io`'s summary (peach_core::io_trace) on our own program: scutest polls VDP2's TVSTAT
+/// and drives the SCU, so the summary shows TVSTAT's reads with the PCs of its code in work RAM,
+/// the SCU's accesses and the master's PCs, and no memory addresses.
+#[test]
+fn the_io_summary_counts_device_registers_with_pc_labels() {
+    use peach_core::io_trace::{Device, IoTrace};
+    let mut s = boot("scutest", Sync::Exact);
+    s.bus.io_trace = Some(Box::new(IoTrace { on: true, ..Default::default() }));
+    for _ in 0..120 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+    }
+    assert_pass(&s, "scutest with the io summary");
+    let t = s.bus.io_trace.as_ref().unwrap();
+    let tvstat = &t.regs[&(0x05F8_0004, 2)];
+    assert!(tvstat.reads > 0, "TVSTAT read");
+    assert!(tvstat.read_pcs.keys().all(|(c, pc)| *c == 0 && pc >> 20 == 0x060), "labels are the master's PCs in work RAM: {:X?}", tvstat.read_pcs);
+    assert!(t.regs.keys().any(|(a, _)| Device::of(*a) == Some(Device::Scu)), "the SCU's registers");
+    assert!(t.regs.keys().all(|(a, _)| Device::of(*a).is_some()), "no memory addresses");
+    assert!(t.pcs[0].values().sum::<u64>() > 1000, "the master's PCs counted");
+    let lines = t.summary(usize::MAX, 3);
+    assert!(lines.iter().any(|l| l.starts_with("io Vdp2 05F80004.2 reads ")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("pcs cpu0 steps")));
+}

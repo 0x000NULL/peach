@@ -35,6 +35,11 @@ struct Args {
     /// identical reads as one line, and print a summary per address (docs/CD-BLOCK.md).
     #[arg(long)]
     trace_cdb: Option<PathBuf>,
+    /// Summarise the CPUs' accesses to the devices' registers (SMPC, A-bus, CD, SCSP, VDP1, VDP2,
+    /// SCU) from frame FROM on (decimal): per register its reads, writes, last value read and the
+    /// PCs that read it; per CPU its most frequent PCs (locations only, no registers).
+    #[arg(long)]
+    trace_io: Option<u32>,
     /// Write the last N instructions run (both CPUs; no opcodes) to FILE: the PC of every step,
     /// the registers only at a trap or service boundary (a step in Peach's ROM or the first one
     /// back out of it). Never a register stream (CLEAN-ROOM, 2026-10-28).
@@ -169,6 +174,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         println!("{}", peach_test::describe(&mut disc)?);
     }
     let mut saturn = peach_test::open(&args.disc)?;
+    if args.trace_io.is_some() {
+        saturn.bus.io_trace = Some(Box::default());
+    }
     if args.trace_cdb.is_some() {
         saturn.bus.cdb_trace = Some(Box::new(peach_core::cdb::Trace { smpc: args.trace_smpc, ..Default::default() }));
     }
@@ -214,6 +222,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         if saturn.bus.smpc.pads[0].is_some() {
             let held = presses.iter().filter(|(f, n, _)| (*f..*f + *n).contains(&next)).fold(0, |a, p| a | p.2);
             saturn.bus.smpc.pads[0] = Some(held);
+        }
+        if let (Some(from), Some(t)) = (args.trace_io, saturn.bus.io_trace.as_mut()) {
+            t.on = next >= from;
         }
         saturn.run_frame();
         pcm.extend(saturn.drain_audio());
@@ -261,6 +272,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         }
         out.flush()?;
         println!("insn trace: {} instructions to {}", v.len(), t[1]);
+    }
+    if let Some(t) = &saturn.bus.io_trace {
+        for l in t.summary(40, 12) {
+            println!("{l}");
+        }
     }
     if let (Some(p), Some(t)) = (&args.trace_cdb, &saturn.bus.cdb_trace) {
         write_cdb_trace(p, t)?;

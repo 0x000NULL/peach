@@ -44,6 +44,8 @@ pub struct Bus {
     pub cd: crate::cdb::Cdb,
     /// The CD block window's trace, when on (cdb/mod.rs).
     pub cdb_trace: Option<Box<crate::cdb::Trace>>,
+    /// The device-register summary (`io_trace`), on while Some.
+    pub io_trace: Option<Box<crate::io_trace::IoTrace>>,
     /// Every SCU DMA start (level, mode, addresses, count), when on (diagnostics).
     pub dma_log: Option<Vec<String>>,
     /// FRT captures requested since the scheduler last looked.
@@ -87,6 +89,7 @@ impl Default for Bus {
             cdb: mem(0x10_0000),
             cd: crate::cdb::Cdb::default(),
             cdb_trace: None,
+            io_trace: None,
             dma_log: None,
             captures: Vec::new(),
             sched_dirty: true,
@@ -224,8 +227,8 @@ fn wr(m: &mut [u8], i: usize, v: &[u8]) {
     }
 }
 
-impl Sh2Bus for Bus {
-    fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
+impl Bus {
+    fn read8_raw(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[0] += 1;
         }
@@ -264,7 +267,7 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
+    fn read16_raw(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[0] += 1;
         }
@@ -297,7 +300,7 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
+    fn read32_raw(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[0] += 1;
         }
@@ -327,7 +330,7 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn write8(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
+    fn write8_raw(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[1] += 1;
         }
@@ -372,7 +375,7 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn write16(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
+    fn write16_raw(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[1] += 1;
         }
@@ -407,7 +410,7 @@ impl Sh2Bus for Bus {
         }
     }
 
-    fn write32(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
+    fn write32_raw(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
         if a & 0x07FF_0000 == 0x0018_0000 {
             self.backup_accesses[1] += 1;
         }
@@ -451,6 +454,43 @@ impl Sh2Bus for Bus {
 
     /// Approximate wait states per region (see the module note).
     #[inline]
+    /// Notes a device-register access in the summary, when it is on.
+    #[inline]
+    fn io_note(&mut self, cpu: usize, a: u32, width: u8, write: bool, v: u32) {
+        if let Some(t) = self.io_trace.as_mut() {
+            t.note(cpu, a, width, write, v);
+        }
+    }
+}
+
+impl Sh2Bus for Bus {
+    fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
+        let v = self.read8_raw(cpu, a, now);
+        self.io_note(cpu, a, 1, false, v as u32);
+        v
+    }
+    fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
+        let v = self.read16_raw(cpu, a, now);
+        self.io_note(cpu, a, 2, false, v as u32);
+        v
+    }
+    fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
+        let v = self.read32_raw(cpu, a, now);
+        self.io_note(cpu, a, 4, false, v);
+        v
+    }
+    fn write8(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
+        self.io_note(cpu, a, 1, true, v as u32);
+        self.write8_raw(cpu, a, v, now)
+    }
+    fn write16(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
+        self.io_note(cpu, a, 2, true, v as u32);
+        self.write16_raw(cpu, a, v, now)
+    }
+    fn write32(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
+        self.io_note(cpu, a, 4, true, v);
+        self.write32_raw(cpu, a, v, now)
+    }
     fn peek16(&mut self, a: u32) -> u16 {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
