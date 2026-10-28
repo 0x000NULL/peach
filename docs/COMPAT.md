@@ -55,7 +55,7 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f06 | Battle Arena Toshinden URA - Ultimate Revenge Attack (USA) | running (still changing) (f3600, 28) | static, one colour (f1380, 16) | 0280h 0284h 0320h | - |  |
 | f07 | Blazing Dragons (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0304h 0314h 0320h | - |  |
 | f08 | Break Point Tennis (USA) | running (still changing) (f3480, 9) | static picture (f1380, 9) | 0280h 0284h 0320h | - |  |
-| f09 | Bug Too! (USA) | 0600026Ch (f60, 1) | 0600026Ch (f60, 1) | 026Ch 0284h 0314h | - | **Lead for 0600026Ch's iteration 3:** three calls at boot (R4 BFFFh; R5 0, 5Ch, 1), no backup calls, stalls at f60 |
+| f09 | Bug Too! (USA) | 0600026Ch (f60, 1) | 0600026Ch (f60, 1) | 026Ch 0284h 0314h | - | 0600026Ch closed (returns normally, result unused, 2026-10-28): its black screen comes after the three calls (its loop keeps polling the SMPC); its own item |
 | f10 | Bug! (USA) | static, one colour (f360, 2) | static, one colour (f360, 2) | 0284h 0358h | +0C +14 |  |
 | f11 | Christmas NiGHTS into Dreams... (USA) | static picture (f300, 3) | static picture (f1620, 7) | 0284h 0320h 0358h | - | **Lead:** "Please set the date and time" (the SMPC's RTC as Peach answers it) |
 | f12 | College Slam (USA) | running (still changing) (f3600, 9) | running (still changing) (f3600, 9) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 +18 |  |
@@ -73,8 +73,8 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f24 | Madden NFL 98 (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000304h/06000314h |
 | f25 | NFL Quarterback Club 97 (USA) | static, one colour (f540, 4) | static, one colour (f540, 4) | 0284h 0304h 0314h 0358h | +0C +10 +28 |  |
 | f26 | Olympic Soccer (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0260h 0284h 029Ch 0304h 0314h 0358h | - |  |
-| f27 | Panzer Dragoon II Zwei (USA) | 0600026Ch (f180, 2) | 0600026Ch (f180, 2) | 026Ch 0280h 0284h 0320h 0358h | +0C +10 +1C +20 +28 | row above |
-| f28 | Panzer Dragoon Saga (USA) (Disc 1) | 0600026Ch (f240, 3) | 0600026Ch (f240, 3) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | row above |
+| f27 | Panzer Dragoon II Zwei (USA) | 0600026Ch (f180, 2) | 0600026Ch (f180, 2) | 026Ch 0280h 0284h 0320h 0358h | +0C +10 +1C +20 +28 | 0600026Ch closed (returns normally, result unused, 2026-10-28): its black screen after the call is its own item |
+| f28 | Panzer Dragoon Saga (USA) (Disc 1) | 0600026Ch (f240, 3) | 0600026Ch (f240, 3) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | 0600026Ch closed (returns normally, result unused, 2026-10-28): its black screen after the call is its own item |
 | f29 | Panzer Dragoon Saga (USA) (Disc 2) | 0600026Ch (f3600, 7) | 0600026Ch (f3600, 9) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | calls 0600026Ch but keeps drawing (Load Game from Internal RAM) |
 | f30 | Panzer Dragoon Saga (USA) (Disc 4) | 0600026Ch (f3600, 7) | 0600026Ch (f3600, 9) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | as Disc 2 |
 | f31 | Panzer Dragoon (USA) (5S) | static, one colour (f300, 3) | running (still changing) (f3600, 18) | 0280h 0284h 0320h | - |  |

@@ -113,7 +113,12 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   Seen, not identified, logged and returning 0:
   - 06000284h (R4 = 200h, R5 = 25F00000h; every IP);
   - 06000320h (R4 = 1; a clock change, SYS_CHGSYSCK named in TB#47, is a candidate);
-  - 0600026Ch (Daytona USA).
+  - 0600026Ch: **closed 2026-10-28 (three iterations, the bound): it returns normally
+    and its result is unused, so Peach's no-op (answers 0) stands.** Callers pass R4 = BFFFh at
+    interrupt mask Fh; R5 is 503h (pdz2, PDS1 after their saves), 0/5Ch/1 (Bug Too! at boot), or
+    0607EE80h/1 (pdz2/PDS1 with no data track). R0 = 1, FFFFFFFFh or R5 changes nothing in any of
+    them (PROGRESS). By ST-079B p8 it reads as the "SCU interrupt routine priority change" (an
+    observed hypothesis only). Not a clock change, not an exit on failure (iterations 1, 2).
 
 - **The ROM's pointer page.** Every disc's IP starts with Sega's security code, which calls
   routines inside the BIOS ROM through pointers at 000005E4h, 000005E8h and 000005ECh (the same
