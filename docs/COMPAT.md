@@ -38,6 +38,63 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | Panzer Dragoon Saga (USA) (Disc 1) | MK-81307 | U | 1 + 2 | RPG, FMV, disc 1 of 4 | header reads (M0). **M3 regression golden (2026-10-28, contact-sheet review):** no input, its save warning ("Not enough memory. additional 21 blocks ...") from frame 357 to 3600 at least; frame 357 `d55f3f97463ec980` (retired). Under a CHOICE (2026-10-28): +0Ch's R6 + 14h = the store's free space in TB#9 blocks (1FFh empty); H-flag observed, magnitude unobserved, it stops at 0600026Ch (frame 296) on a one-colour black picture: no picture golden while black; the tripwire `discs.rs` panzer_dragoon_saga_reaches_0600026c pins its backup calls and the stall's frame under both schedules. |
 | Radiant Silvergun (Japan) | (M2 title) | J | see MANIFEST | 704-dot double-density interlace title | 2026-10-20: with Start held at frames 700-719 and 1000-1019 it passes the Treasure and ESP logos and reaches its title. Frame 2400 is the woven 704 x 448 frame: the ship art panel on the left over all 448 lines (the title's own layout: the right half of NBG1's map is black fill), the logo, PRESS START BUTTON. Golden `a66673a14b42097c` (approved 2026-10-20, `discs.rs` radiant_silvergun_title). Since the R6 + 14h choice (2026-10-28) no room warning holds it back: the same picture is at frame 1140, pinned there under slices of 64 and exact (the sheet review, 2026-10-28); frame 2400 is now its intro. The presses are input, not a hack |
 
+## Census (2026-10-28): every disc in PEACH_ROMS
+
+Each disc, 3600 frames: with no input, and with Start held at 700/1000/1300/1600 (20 frames). Class at the end:
+one colour, a static picture, still running (changing after f3000), an unhandled exception (its return PC),
+0600026Ch, display off. `_reports/peach-m8-census` has the contact sheet (tile fNN) and the full table (the
+last CD commands too). Observation only (main e7af817); unknown services as Peach logs them (it answers 0).
+
+| Tile | Disc | No input | Start run | Unknown services | BUP entries | Notes |
+|---|---|---|---|---|---|---|
+| f01 | 3D Baseball (USA) | running (still changing) (f3600, 53) | running (still changing) (f3600, 23) | 0280h 0284h 0320h | - |  |
+| f02 | Alone in the Dark - One-Eyed Jack's Revenge (USA) | static, one colour (f360, 4) | static, one colour (f360, 4) | 0280h 0284h 0304h 0314h 0320h 0358h | +0C +1C |  |
+| f03 | Amok (USA) | running (still changing) (f3360, 30) | exception (return PC 06009004) (f3060, 11) | 0284h | - |  |
+| f04 | Batman Forever - The Arcade Game (USA) | static picture (f720, 6) | static, one colour (f960, 6) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 |  |
+| f05 | Battle Arena Toshinden Remix (USA) | static picture (f240, 3) | static picture (f240, 3) | 0280h 0284h 0320h 0358h | +0C +14 | **Lead against the R6 + 14h choice:** "An additional one block of free memory is required to save a game" with R6 + 14h = 1FFh; it may read another field or unit |
+| f06 | Battle Arena Toshinden URA - Ultimate Revenge Attack (USA) | running (still changing) (f3600, 28) | static, one colour (f1380, 16) | 0280h 0284h 0320h | - |  |
+| f07 | Blazing Dragons (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0304h 0314h 0320h | - |  |
+| f08 | Break Point Tennis (USA) | running (still changing) (f3480, 9) | static picture (f1380, 9) | 0280h 0284h 0320h | - |  |
+| f09 | Bug Too! (USA) | 0600026Ch (f60, 1) | 0600026Ch (f60, 1) | 026Ch 0284h 0314h | - | **Lead for 0600026Ch's iteration 3:** three calls at boot (R4 BFFFh; R5 0, 5Ch, 1), no backup calls, stalls at f60 |
+| f10 | Bug! (USA) | static, one colour (f360, 2) | static, one colour (f360, 2) | 0284h 0358h | +0C +14 |  |
+| f11 | Christmas NiGHTS into Dreams... (USA) | static picture (f300, 3) | static picture (f1620, 7) | 0284h 0320h 0358h | - | **Lead:** "Please set the date and time" (the SMPC's RTC as Peach answers it) |
+| f12 | College Slam (USA) | running (still changing) (f3600, 9) | running (still changing) (f3600, 9) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 +18 |  |
+| f13 | Corpse Killer - Graveyard Edition (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f14 | Custom Web Browser (Version 3.0) (USA) | exception (return PC 06026A52) (f60, 1) | exception (return PC 06026A52) (f60, 1) | 0284h 0330h | - | **06000330h** (a few calls), then the exception |
+| f15 | Daytona USA C.C.E. Net Link Edition (USA) | exception (return PC 06025A48) (f60, 1) | exception (return PC 06025A48) (f60, 1) | 0284h 0330h | - | **06000330h** (a few calls), then the exception |
+| f16 | Daytona USA (USA) | static picture (f360, 3) | running (still changing) (f3300, 10) | 0284h 0320h 0358h | - | exit title (row above); reaches its Mode Select on the Start run |
+| f17 | D (USA) (Disc I) | static, one colour (f240, 2) | static, one colour (f240, 2) | 0284h 0304h 0314h | - |  |
+| f18 | Enemy Zero (USA) (Disc 0) | running (still changing) (f3600, 50) | running (still changing) (f3600, 50) | 0280h 0284h 0320h | - |  |
+| f19 | Guardian Heroes (USA) | running (still changing) (f3600, 46) | running (still changing) (f3360, 21) | 0284h 0358h | +0C +10 +14 +1C +28 | row above |
+| f20 | High Velocity - Mountain Racing Challenge (USA) | static picture (f1740, 6) | static picture (f2100, 4) | 0284h 0320h 0358h | +0C +1C |  |
+| f21 | Highway 2000 (USA) | static picture (f180, 2) | static picture (f180, 2) | 0284h 0320h 0358h | +0C +14 +1C | **Lead:** asks "Which memory device would you like to use? (Internal memory / Backup RAM cartridge)" (the start call's device halfwords) |
+| f22 | Horde, The (USA) | exception (return PC 00000000) (f240, 2) | exception (return PC 00000000) (f240, 2) | 0280h 0284h 0358h | +14 |  |
+| f23 | Lost World, The - Jurassic Park (USA) | static, one colour (f2940, 20) | static picture (f1680, 14) | 0280h 0284h 0320h 0358h | +0C +10 +14 |  |
+| f24 | Madden NFL 98 (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f25 | NFL Quarterback Club 97 (USA) | static, one colour (f540, 4) | static, one colour (f540, 4) | 0284h 0304h 0314h 0358h | +0C +10 +28 |  |
+| f26 | Olympic Soccer (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0260h 0284h 029Ch 0304h 0314h 0358h | - |  |
+| f27 | Panzer Dragoon II Zwei (USA) | 0600026Ch (f180, 2) | 0600026Ch (f180, 2) | 026Ch 0280h 0284h 0320h 0358h | +0C +10 +1C +20 +28 | row above |
+| f28 | Panzer Dragoon Saga (USA) (Disc 1) | 0600026Ch (f240, 3) | 0600026Ch (f240, 3) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | row above |
+| f29 | Panzer Dragoon Saga (USA) (Disc 2) | 0600026Ch (f3600, 7) | 0600026Ch (f3600, 9) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | calls 0600026Ch but keeps drawing (Load Game from Internal RAM) |
+| f30 | Panzer Dragoon Saga (USA) (Disc 4) | 0600026Ch (f3600, 7) | 0600026Ch (f3600, 9) | 026Ch 0280h 0284h 0320h 0358h | +0C +1C | as Disc 2 |
+| f31 | Panzer Dragoon (USA) (5S) | static, one colour (f300, 3) | running (still changing) (f3600, 18) | 0280h 0284h 0320h | - |  |
+| f32 | PGA Tour 97 (USA) | exception (return PC 060796CA) (f180, 2) | exception (return PC 060796CA) (f180, 2) | 0284h | - |  |
+| f33 | P.T.O. - Pacific Theater of Operations II (USA) | static, one colour (f1140, 5) | static, one colour (f1140, 5) | 0284h 0304h 0314h 0320h 0358h | +0C +14 |  |
+| f34 | Quarterback Attack (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f35 | Radiant Silvergun (Japan) | static picture (f180, 2) | running (still changing) (f3480, 37) | 0280h 0284h 0320h 0358h | +0C +10 +14 +20 +28 | row above |
+| f36 | Rayman (USA) (R2) | running (still changing) (f3600, 31) | static picture (f1680, 7) | 0284h 0320h 0358h | +0C |  |
+| f37 | Robo Pit (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0320h | - |  |
+| f38 | Shellshock (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0304h 0314h 0358h | +0C +14 |  |
+| f39 | Shining Wisdom (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h 0320h 0330h 0334h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f40 | Shinobi Legions (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0320h | - |  |
+| f41 | Sonic 3D Blast (USA) | exception (return PC 00000000) (f1140, 8) | exception (return PC 00000000) (f1020, 8) | 0280h 0284h 0304h 0320h | - |  |
+| f42 | Soviet Strike (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f43 | Street Fighter Collection (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h | - |  |
+| f44 | Virtua Fighter 2 (USA) (RE) | display off (f180, 2) | display off (f180, 2) | 0284h 0320h | - | row above |
+| f45 | Virtua Fighter Remix (USA) | running (still changing) (f3420, 3) | running (still changing) (f3600, 34) | 0284h 0320h 0358h | - |  |
+| f46 | VR Soccer (USA) | running (still changing) (f3480, 9) | running (still changing) (f3600, 18) | 0280h 0284h 0320h 0358h | +0C +14 |  |
+| f47 | X-Men vs. Street Fighter (Japan) (3M) | exception (return PC 06022AB8) (f960, 7) | exception (return PC 06022AB8) (f960, 7) | 0280h 0284h 0304h 0314h 0320h 0358h | +0C +1C | row above |
+
 ## First-read fallback
 
 The list is empty. Guardian Heroes used the fallback briefly on 2026-10-18 (its security code
