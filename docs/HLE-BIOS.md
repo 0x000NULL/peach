@@ -94,6 +94,15 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   | 06000310h | set a CPU vector's handler | R4 = vector (100h = slave), R5 = handler | written into the vector table |
   | 06000330h | acquire semaphore R4 (an observed hypothesis: ST-079B p8's "Simple semaphoring") | R4 = number | a bit per number shared by both CPUs, all clear at power-on (a choice): a clear bit is set and answers 1, a set one answers 0 (the "C1" reading, the ruling 2026-10-28) |
   | 06000334h | release semaphore R4 | R4 = number | clears the bit, answers 0 |
+  | 06000304h | reference interrupt R4's routine (an observed hypothesis: ST-079B p8's "Setting up and referencing the interrupt processing routine") | R4 = interrupt number (100h = slave) | the function SYS_SETSINT set for R4, else the vector table's entry for it (the ruling, 2026-10-28) |
+
+  Basis for 06000304h (2026-10-28, PROGRESS "06000304h", value variation at the service boundary):
+  One title calls it once (R4 = 41h) and later calls the answer: 0 jumps to 0, 1 faults at 3,
+  the function it set (0607122Eh) runs on into its intro. 14 other discs call it with R4 = 4Bh and
+  nothing they reach uses the answer.
+  **06000314h** (always right after 06000304h, same R4/R5): by the same reading it would reference
+  CPU vector R4's handler, but no title separates its answer yet (V0/V1/V2 identical everywhere), so
+  it stays logged and answers 0 until one does (2026-10-28).
 
   Basis for 06000330h/06000334h (2026-10-28, PROGRESS "06000330h", value variation at the service
   boundary only): three titles poll 06000330h until it answers

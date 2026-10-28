@@ -116,6 +116,15 @@ pub mod service {
     pub const SEM_ACQUIRE: u32 = 0x0600_0330;
     /// Releases semaphore R4: clears its bit (see [`SEM_ACQUIRE`]); answers 0.
     pub const SEM_RELEASE: u32 = 0x0600_0334;
+    /// References interrupt R4's routine (by observation one of ST-079B p8's "Setting up and
+    /// referencing the interrupt processing routine"; no allowed document gives the slot or its
+    /// form): answers the function [`SYS_SETSINT`] set for R4, or else the vector table's entry
+    /// for it (VBR by R4's 100h bit, as SYS_SETSINT). Observed (2026-10-28, value variation at the
+    /// service boundary, PROGRESS "06000304h"): a title calls it once (R4 = 41h) and later
+    /// calls the answer: 0 makes it jump to 0, 1 faults at 3, the function it had set runs on into
+    /// its intro. The neighbouring 06000314h (by the same reading, a CPU vector's handler) is not
+    /// separated by any title yet and still answers 0 (HLE-BIOS.md).
+    pub const SINT_REFERENCE: u32 = 0x0600_0304;
 }
 
 /// Where the slave's boot finds its entry. Observed at run time,

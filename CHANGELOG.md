@@ -20,3 +20,5 @@ Peach's first release will be v1.0.0; there is no public v0.x.
 - Titles that poll the BIOS's simple semaphores (Madden NFL 98, Soviet Strike, Quarterback Attack,
   Corpse Killer disc 2) get past them now. Save states from earlier builds (state version 11 and
   before) don't load: the semaphores are part of the state (version 12).
+- Sonic 3D Blast plays its intro: the BIOS service that reports an interrupt's routine now answers
+  the routine the game installed, where it answered 0 and the game jumped to address 0.

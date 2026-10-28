@@ -87,7 +87,7 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f38 | Shellshock (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0304h 0314h 0358h | +0C +14 |  |
 | f39 | Shining Wisdom (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h 0320h 0330h 0334h | - | **Waits on something other than the semaphore** (2026-10-28): its slave alternates acquire/release of 0Ah; its master releases 0Ah once and never acquires it. One colour by f60 |
 | f40 | Shinobi Legions (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0320h | - |  |
-| f41 | Sonic 3D Blast (USA) | exception (return PC 00000000) (f1140, 8) | exception (return PC 00000000) (f1020, 8) | 0280h 0284h 0304h 0320h | - |  |
+| f41 | Sonic 3D Blast (USA) | running (still changing) (f3600, 46) | running (still changing) (f3540, 16) | 0280h 0284h 0304h 0320h | - | 06000304h (the interrupt routine reference, 2026-10-28) answers the function it set: it no longer jumps to 0 and plays its intro to f3600 (was an exception at return PC 0 by f1140) |
 | f42 | Soviet Strike (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000314h |
 | f43 | Street Fighter Collection (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h | - |  |
 | f44 | Virtua Fighter 2 (USA) (RE) | display off (f180, 2) | display off (f180, 2) | 0284h 0320h | - | row above |

@@ -653,6 +653,13 @@ impl Saturn {
             bios::service::SEM_RELEASE => {
                 self.semaphores[(r4 as usize & 0xFF) / 32] &= !(1 << (r4 & 31));
             }
+            bios::service::SINT_REFERENCE => {
+                let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
+                result = match self.int_handlers[bios::dispatch_index(r4)] {
+                    0 => self.read_long(vbr + (r4 & 0x7F) * 4),
+                    f => f,
+                };
+            }
             bios::service::SYS_SETSINT => {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
                 let i = bios::dispatch_index(r4);
@@ -1498,6 +1505,27 @@ mod tests {
         assert!((0x0600_4010..=0x0600_4012).contains(&m.pc), "back in the spin loop at {:08X}", m.pc);
         assert_eq!((m.r[2], m.r[15], m.sr & sh2::IMASK), (0, 0x0600_2000, 0), "registers, stack and mask restored");
         assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+
+    #[test]
+    fn the_interrupt_reference_answers_the_function_set_or_the_vector() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+        bios::fill_services(&mut s.bus);
+        let call = |s: &mut Saturn, slot: u32, r4: u32, r5: u32| {
+            s.cpu[0].pc = bios::SERVICE_ROM + (slot - bios::SERVICE_PAGE) / 2;
+            (s.cpu[0].r[4], s.cpu[0].r[5]) = (r4, r5);
+            s.service(0);
+            s.cpu[0].r[0]
+        };
+        use bios::service::{SINT_REFERENCE as REF, SYS_SETSINT as SET};
+        let default = s.read_long(bios::MASTER_VBR + 0x41 * 4);
+        assert_ne!(default, 0);
+        assert_eq!(call(&mut s, REF, 0x41, 0), default, "nothing set: the vector table's entry");
+        call(&mut s, SET, 0x41, 0x0607_122E);
+        assert_eq!(call(&mut s, REF, 0x41, 0), 0x0607_122E, "the function SYS_SETSINT set");
+        call(&mut s, SET, 0x41, 0);
+        assert_eq!(call(&mut s, REF, 0x41, 0), default, "restored to the default");
     }
 
     #[test]
