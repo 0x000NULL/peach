@@ -35,7 +35,9 @@ struct Args {
     /// identical reads as one line, and print a summary per address (docs/CD-BLOCK.md).
     #[arg(long)]
     trace_cdb: Option<PathBuf>,
-    /// Write the last N instructions run (both CPUs: the PC and the registers; no opcodes) to FILE.
+    /// Write the last N instructions run (both CPUs; no opcodes) to FILE: the PC of every step,
+    /// the registers only at a trap or service boundary (a step in Peach's ROM or the first one
+    /// back out of it). Never a register stream (CLEAN-ROOM, 2026-10-28).
     #[arg(long, num_args = 2, value_names = ["N", "FILE"])]
     trace_insns: Option<Vec<String>>,
     /// With --trace-insns, also record each instruction's opcode: our own test programs only,

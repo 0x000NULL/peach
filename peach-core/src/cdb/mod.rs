@@ -2,8 +2,9 @@
 //!
 //! `device` is the block; `regs` its wire format as observed; this module also holds the runtime
 //! trace that the wire format is observed with: every access a title makes to the window, with
-//! the time, the CPU and its PC (the ruling, 2026-10-18: values from bus accesses and
-//! live register state at run time only, never from disassembling the title's linked library).
+//! the time, the CPU and its PC (the ruling, 2026-10-18: values from bus accesses at
+//! run time only, never from disassembling the title's linked library; live register state no
+//! longer, CLEAN-ROOM's amended line of 2026-10-28).
 
 pub mod device;
 pub mod regs;

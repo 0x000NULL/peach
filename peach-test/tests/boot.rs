@@ -106,3 +106,51 @@ fn a_schedule_run_twice_gives_the_same_trace() {
         assert!(a.1[1] > 0, "the slave ran");
     }
 }
+
+/// `--trace-insns` is never a register stream (CLEAN-ROOM, 2026-10-28): without opcodes (a
+/// title's trace) every step keeps its PC, and the registers only at a trap or service boundary,
+/// a step in Peach's ROM or the first one back out of it. With opcodes (our programs only) every
+/// step keeps them. Our programs set their own vectors and call no service, so hello's master is
+/// sent through the service page as a title calls it: 06000344h with R4 = FFFFFFFFh, R5 = 0 (the
+/// SCU mask ANDed with all ones: no change), returning to where it was.
+#[test]
+fn instruction_trace_keeps_registers_only_at_boundaries() {
+    let rom = |pc: u32| pc & 0x07FF_FFFF < 0x0010_0000;
+    for opcodes in [false, true] {
+        let mut s = boot("hello", Sync::Exact);
+        s.insn_limit = 1 << 24;
+        s.insns = Some(Default::default());
+        s.insn_opcodes = opcodes;
+        for f in 0..10 {
+            if f % 3 == 2 {
+                let slot = (peach_core::bios::service::SCU_MASK_CHANGE & 0xF_FFFF) as usize;
+                let entry = u32::from_be_bytes(s.bus.wram_h[slot..slot + 4].try_into().unwrap());
+                let cpu = &mut s.cpu[0];
+                (cpu.r[4], cpu.r[5], cpu.pr, cpu.pc) = (0xFFFF_FFFF, 0, cpu.pc, entry);
+            }
+            s.run_frame();
+        }
+        let v = s.insns.as_ref().unwrap();
+        let mut was_rom = [false; 2];
+        let (mut with, mut without, mut in_rom) = (0, 0, 0);
+        for i in v.iter() {
+            let c = i.cpu as usize;
+            let boundary = rom(i.pc) || was_rom[c];
+            was_rom[c] = rom(i.pc);
+            in_rom += rom(i.pc) as u32;
+            if i.regs.is_some() {
+                with += 1;
+                assert!(opcodes || boundary, "registers away from a boundary at {:08X}", i.pc);
+            } else {
+                without += 1;
+                assert!(!opcodes && !boundary, "no registers at {:08X}", i.pc);
+            }
+        }
+        assert!(in_rom >= 3, "the service calls were not traced ({in_rom} steps in the ROM)");
+        if opcodes {
+            assert_eq!(without, 0);
+        } else {
+            assert!(with > 0 && without > with, "with {with}, without {without}");
+        }
+    }
+}

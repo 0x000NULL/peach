@@ -1,5 +1,6 @@
 //! The CD block's wire format as observed: every value here comes from a runtime trace of a
-//! title's accesses to the CS2 window and the live registers of its poll loops, never from
+//! title's accesses to the CS2 window (and, before 2026-10-28, the live registers of its poll
+//! loops: those facts are marked WITHDRAWN under CLEAN-ROOM's amended line), never from
 //! disassembling the title's linked library (the ruling, 2026-10-18,
 //! docs/CD-BLOCK.md). This file is kept isolated: if the ruling is overturned, it is what comes
 //! out. The meanings are ST-38's (its register and report descriptions), matched by shape.
@@ -9,8 +10,8 @@
 /// The interrupt cause register (ST-38's HIRQREQ), 16 bits.
 ///
 /// Observed at run time, not from disassembly: every V-blank its
-/// handler reads this word (a 16-bit read of 25890008h, the bus trace) and bit 5 is the one it
-/// acts on (the live operand 20h beside the read), ST-38's "disc changed" cause; its CD library
+/// handler reads this word (a 16-bit read of 25890008h, the bus trace). WITHDRAWN 2026-10-28:
+/// "bit 5 is the one it acts on" (a live operand); its CD library
 /// polls the same word while it waits on the block.
 pub const HIRQ: u32 = 0x0589_0008;
 
@@ -48,11 +49,12 @@ pub mod report {
     /// Bytes 5-7 (CR3 bits 7-0, CR4): the frame address.
     pub const FAD_BYTES: std::ops::Range<usize> = 5..8;
     /// The status FFh is a rejected command (ST-38 p20: "all bits 1 (0xFF) indicates REJECT").
-    /// The library compares the status with FFh (live operand R3 = FFh at its check).
+    /// (The library's compare with FFh, a live operand: WITHDRAWN 2026-10-28; ST-38 p20 alone.)
     pub const REJECT: u8 = 0xFF;
-    /// A periodic report the library accepts has this status bit set. Observed at run
-    /// time, not from disassembly: with the bit clear the library
-    /// returns its error -8 (live operands: R3 = 20h ANDed with the status, then R14 = -8).
+    /// A periodic report has this status bit set (Peach's model, device.rs). Its evidence,
+    /// a title's library returning -8 with the bit clear (live operands R3 and R14), is
+    /// WITHDRAWN 2026-10-28; ST-38 p20's status diagram shows bits 7 (WAIT) and 6 (data transfer
+    /// requested) only. To be re-derived by value variation.
     pub const PERIODIC: u8 = 0x20;
 }
 
@@ -60,10 +62,11 @@ pub mod report {
 /// them (BUSY 0, PAUSE 1, STANDBY 2, PLAY 3, SEEK 4, SCAN 5, OPEN 6, NODISC 7, RETRY 8,
 /// ERROR 9, FATAL 0Ah).
 ///
-/// Observed at run time, not from disassembly: the library masks
-/// the status with 0Fh and compares it with 6, 7, 9 and 0Ah on its failure path (live operands
-/// at 06016C04h-06016C12h) and with 0Ah at 0601730Ah; in ST-38's order those are OPEN, NODISC,
-/// ERROR and FATAL.
+/// WITHDRAWN 2026-10-28: "the library masks the status with 0Fh and compares it with 6, 7, 9
+/// and 0Ah" (live operands at 06016C04h-06016C12h and 0601730Ah). The numbering now rests on
+/// ST-38's list order only, and ST-38 p20 gives another encoding (BUSY 00h, PAUSE 10h, STANDBY
+/// 11h, PLAY 20h, SEEK 21h, SCAN 22h, OPEN 30h, NODISC 31h, RETRY 32h, ERROR 33h, FATAL 34h).
+/// To be re-derived by value variation; the model is unchanged.
 pub mod status {
     pub const BUSY: u8 = 0x0;
     pub const PAUSE: u8 = 0x1;
@@ -97,14 +100,14 @@ pub mod hirq {
     /// ST-38 bit 4: play ended (named by ST-38; not yet observed in use). The library clears
     /// bits 3 and 4 together (FFE7h) after its first selector setup.
     pub const PEND: u16 = 0x0010;
-    /// ST-38 bit 5: the disc changed; the title's V-blank handler tests it every field.
+    /// ST-38 bit 5: the disc changed; the title's V-blank handler reads HIRQ every field.
     pub const DCHG: u16 = 0x0020;
     /// The library waits for this bit after commands 42h, 44h, 46h, 48h and 60h (it clears it
     /// with FFBEh first). ST-38's text names bit 6 differently; its bit diagram is illegible,
     /// so this is named by use: the end of a selector operation.
     pub const SELECTOR_DONE: u16 = 0x0040;
     /// The library requires this bit before commands 61h and 62h and waits for it after them
-    /// (observed: the issue routine's mask R4 = 80h). Not in ST-38's list; named by use.
+    /// (by the bus trace: HIRQ read until it holds 80h). Not in ST-38's list; named by use.
     pub const TRANSFER_DONE: u16 = 0x0080;
     /// The library waits for this bit after command 75h (FDFEh first). Not in ST-38's list.
     pub const FILE_DONE: u16 = 0x0200;
@@ -146,7 +149,8 @@ pub mod cmd {
     pub const STATUS: u8 = 0x00;
     /// The table of contents (ST-38 1.4). Observed at run time, not
     /// from disassembly: answered with CR2 = N, the library reads N words at the data port and
-    /// later looks up 4-byte entries at (track - 1) x 4, testing 40000000h (CTRL's data bit).
+    /// later reads 4-byte entries at (track - 1) x 4 (ST-38 1.4: 102 entries, 408 bytes). Its
+    /// "testing 40000000h" (CTRL's data bit) is WITHDRAWN 2026-10-28 (a live operand).
     pub const TOC: u8 = 0x02;
     /// Session information (ST-38 1.5): CR1's low byte is the session (0, then 1). Observed at
     /// run time, not from disassembly: CR3's high byte of the answer

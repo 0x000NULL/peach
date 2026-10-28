@@ -798,8 +798,8 @@ mod saved {
 
 /// The table of contents in the standard CD form (CTRL/ADR, then the FAD; the disc's addresses
 /// are already frame addresses, track 1 at 150): tracks 1-99, then
-/// three spares, as words. The library reads 4-byte entries and tests 40000000h, CTRL's
-/// data-track bit (regs::cmd::TOC).
+/// three spares, as words (ST-38 1.4: 102 four-byte entries). CTRL/ADR 41h marks a data track;
+/// the observation behind it (a live operand) is WITHDRAWN 2026-10-28 (regs::cmd::TOC).
 pub fn toc_words(disc: &Disc) -> Vec<u16> {
     let mut e = vec![0xFFFF_FFFFu32; 102];
     for t in &disc.tracks {

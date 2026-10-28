@@ -76,8 +76,9 @@ and it is never read.
      PC, the width, the address and the value. It also logs the SCU interrupt lines the CD block
      could use.
    - When a title waits on something we don't answer yet, the trace also records that poll
-     loop's live operands (the address it reads, the mask and the compare value) from the
-     interpreter at run time.
+     loop's address read and its values. ~~The mask and the compare value (live operands)~~:
+     not since 2026-10-28 (CLEAN-ROOM's amended line); the facts that rested on them are
+     marked WITHDRAWN in `cdb/regs.rs`.
    - We never statically disassemble or decompile the linked CDC library. The trace is about
      what the title does on the bus, which is exactly what we have to reproduce.
 2. **Meaning from the documents.** Each command code is matched to an ST-38 function by the
@@ -226,7 +227,8 @@ The design is approved.
 
 1. **Observation: yes.** A runtime trace of CS2 traffic is inside Mango's rule; it is the same
    ruling Orange got for the PVR chip ID. Conditions:
-   - Values come only from bus accesses and live register state at run time.
+   - Values come only from bus accesses and live register state at run time (amended
+     2026-10-28: bus accesses, with PCs as locations; no live register state).
    - No static disassembly, and no walking of the linked library's code or literal pools.
    - Commands are matched to ST-38 functions by argument shape.
    - All observed facts sit in one isolated named-constant table (`cdb/regs.rs`). Each entry is

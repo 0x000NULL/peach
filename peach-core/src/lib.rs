@@ -81,7 +81,7 @@ pub struct Tty {
     pub text: String,
 }
 
-/// One instruction as it was about to run, with the CPU's registers then.
+/// One instruction as it was about to run: its PC, and the CPU's registers then at a boundary.
 #[derive(Clone, Debug)]
 pub struct Insn {
     pub cpu: u8,
@@ -90,9 +90,24 @@ pub struct Insn {
     /// The opcode, only when `insn_opcodes` asked for it: our own programs only. A title's code
     /// is never decoded, so its traces carry PCs and register values alone (CLEAN-ROOM).
     pub op: Option<u16>,
+    /// The registers, only at a trap or service boundary (a step in Peach's ROM, or the first
+    /// step back out of it) or with `insn_opcodes`: a title's trace is never a register stream
+    /// that could be stepped to reconstruct its instructions (CLEAN-ROOM, 2026-10-28).
+    pub regs: Option<InsnRegs>,
+}
+
+/// The registers an [`Insn`] carries at a boundary.
+#[derive(Clone, Debug)]
+pub struct InsnRegs {
     pub r: [u32; 16],
     pub pr: u32,
     pub sr: u32,
+}
+
+/// Whether `pc` is in the BIOS ROM window (Peach's own image: its traps, trampolines and
+/// dispatcher), any partition.
+fn in_rom(pc: u32) -> bool {
+    pc & 0x07FF_FFFF < 0x0010_0000
 }
 
 impl std::fmt::Display for Insn {
@@ -102,9 +117,11 @@ impl std::fmt::Display for Insn {
             Some(op) => write!(f, "{op:04X}")?,
             None => write!(f, "----")?,
         }
-        write!(f, " pr {:08X} sr {:03X} r", self.pr, self.sr)?;
-        for x in self.r {
-            write!(f, " {x:08X}")?;
+        if let Some(g) = &self.regs {
+            write!(f, " pr {:08X} sr {:03X} r", g.pr, g.sr)?;
+            for x in g.r {
+                write!(f, " {x:08X}")?;
+            }
         }
         Ok(())
     }
@@ -137,6 +154,9 @@ pub struct Saturn {
     /// Record each traced instruction's opcode (`Insn::op`): for our own programs only, never a
     /// title (CLEAN-ROOM: a title's code is not decoded). Off by default.
     pub insn_opcodes: bool,
+    /// Per CPU: whether its last traced step was in the ROM window (its next step is then a
+    /// boundary: a return from a trap or service, or a handler's entry).
+    insn_was_rom: [bool; 2],
     /// The handlers set with SYS_SETSINT, by dispatcher index (`bios::dispatch_index`); 0 = none.
     int_handlers: [u32; 256],
     /// Log every BIOS service call, known ones too (diagnostics).
@@ -238,6 +258,7 @@ impl Saturn {
             log: Vec::new(),
             trace: None,
             insns: None,
+            insn_was_rom: [false; 2],
             insn_limit: 0,
             insn_opcodes: false,
             log_services: false,
@@ -780,7 +801,10 @@ impl Saturn {
             }
             let cpu = &self.cpu[c];
             let op = if self.insn_opcodes { Some(sh2::Sh2Bus::peek16(&mut self.bus, cpu.pc)) } else { None };
-            v.push_back(Insn { cpu: c as u8, time: cpu.cycles, pc: cpu.pc, op, r: cpu.r, pr: cpu.pr, sr: cpu.sr });
+            let boundary = in_rom(cpu.pc) || self.insn_was_rom[c];
+            self.insn_was_rom[c] = in_rom(cpu.pc);
+            let regs = (boundary || self.insn_opcodes).then(|| InsnRegs { r: cpu.r, pr: cpu.pr, sr: cpu.sr });
+            v.push_back(Insn { cpu: c as u8, time: cpu.cycles, pc: cpu.pc, op, regs });
         }
         let r = self.cpu[c].step(&mut self.bus);
         self.after_step(c, r, limit)
