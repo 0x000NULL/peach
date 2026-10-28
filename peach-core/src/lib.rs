@@ -137,10 +137,6 @@ pub struct Saturn {
     /// Record each traced instruction's opcode (`Insn::op`): for our own programs only, never a
     /// title (CLEAN-ROOM: a title's code is not decoded). Off by default.
     pub insn_opcodes: bool,
-    /// Instructions still to record before the trace freezes (EXPERIMENT, PEACH_TRACE_AFTER_BUP:
-    /// the trace then ends that many instructions after the BUP entry's call).
-    trace_stop_in: Option<usize>,
-    bup_calls_seen: u32,
     /// The handlers set with SYS_SETSINT, by dispatcher index (`bios::dispatch_index`); 0 = none.
     int_handlers: [u32; 256],
     /// Log every BIOS service call, known ones too (diagnostics).
@@ -244,8 +240,6 @@ impl Saturn {
             insns: None,
             insn_limit: 0,
             insn_opcodes: false,
-            trace_stop_in: None,
-            bup_calls_seen: 0,
             log_services: false,
             ignored: [[0; 64]; 2],
             dispatched: [0; 256],
@@ -285,7 +279,6 @@ impl Saturn {
         !self.engine_step
             && self.trace.is_none()
             && self.bus.cdb_trace.is_none()
-            && self.trace_stop_in.is_none()
             && !(self.insns.is_some() && self.insn_limit > 0)
             && self.cpu.iter().all(|c| c.watch.is_none())
     }
@@ -526,24 +519,6 @@ impl Saturn {
                         let a = self.cpu[c].r[i];
                         let words: Vec<String> = (0..8).map(|k| format!("{:08X}", self.read_long(a.wrapping_add(4 * k)))).collect();
                         self.log.push(format!("cpu {c}:   r{i} @{a:08X}: {}", words.join(" ")));
-                    }
-                }
-                // EXPERIMENT (diagnostics only, off by default): PEACH_TRACE_AFTER_BUP=<offset>,<n>[,<k>]
-                // ends the instruction trace n instructions after the k-th call (default 1) of
-                // that entry, to see what the caller does with the result and the buffers
-                if self.trace_stop_in.is_none() && self.insn_limit > 0 {
-                    if let Some((o, n, k)) = std::env::var("PEACH_TRACE_AFTER_BUP").ok().and_then(|v| {
-                        let mut it = v.split(',');
-                        let o = u32::from_str_radix(it.next()?, 16).ok()?;
-                        let n = it.next()?.parse::<usize>().ok()?;
-                        Some((o, n, it.next().and_then(|k| k.parse::<u32>().ok()).unwrap_or(1)))
-                    }) {
-                        if o == offset {
-                            self.bup_calls_seen += 1;
-                            if self.bup_calls_seen == k {
-                                self.trace_stop_in = Some(n);
-                            }
-                        }
                     }
                 }
                 let result = self.bup_file(c, offset);
@@ -798,14 +773,6 @@ impl Saturn {
         }
         if let Some(t) = self.bus.cdb_trace.as_mut() {
             t.pc[c] = self.cpu[c].pc;
-        }
-        if let Some(n) = self.trace_stop_in.as_mut() {
-            if *n == 0 {
-                self.insn_limit = 0;
-                self.trace_stop_in = None;
-            } else {
-                *n -= 1;
-            }
         }
         if let Some(v) = self.insns.as_mut().filter(|_| self.insn_limit > 0) {
             if v.len() >= self.insn_limit {

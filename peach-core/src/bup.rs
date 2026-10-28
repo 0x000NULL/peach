@@ -3,7 +3,9 @@
 //! No permitted document gives this interface (ST-079B refers to the Backup Library User's
 //! Manual, a Program Library guide: off-limits). The ruling (2026-10-18), the CD
 //! block's: runtime traces only (each entry's arguments and how the caller uses the result), no
-//! reading of library code, no general knowledge of the SDK's backup API. Every fact here is
+//! reading of library code, no general knowledge of the SDK's backup API. Narrowed (
+//! 2026-10-28): trap arguments and results, data reads of the buffers (a reading PC as a label
+//! only), value variation and the picture; never a PC or register stream. Every fact here is
 //! recorded "observed from <title>, runtime trace, not from disassembly"; what is not observed
 //! yet is logged, never guessed.
 //!
@@ -16,10 +18,9 @@
 pub const INIT: u32 = 0x0600_0358;
 
 /// The service-page slot holding the library's function table, a data pointer, not a service.
-/// Observed at run time, not from disassembly: after INIT it reads
-/// the long here and loads `@(1Ch, table)` (with a trampoline address here that read is
-/// misaligned: an address error); pointed at zeros (the `PEACH_BIOS_SLOT_06000354` experiment)
-/// it calls the long at offset 1Ch.
+/// Observed at run time, not from disassembly (re-derived
+/// 2026-10-28): after INIT it reads the long here as data and reaches the trap at table + 1Ch;
+/// pointed at zeros (the `PEACH_BIOS_SLOT_06000354` experiment) it calls the long at offset 1Ch.
 pub const TABLE_SLOT: u32 = 0x0600_0354;
 
 /// Entries reached so far, each observed at run time, not from
@@ -41,9 +42,10 @@ pub const READ: u32 = 0x14;
 /// is deliberately left as the caller had it.
 pub const SPACE: u32 = 0x0C;
 /// Where +0Ch leaves the device's free space in bytes. Observed at run time
-/// trace, 2026-10-20: it adds 32 to its file's size (Technical Bulletin #9's "+ 32") and
-/// compares the long here with that, unsigned, needing at least as much (byte-exact: 9BEh warns,
-/// 9BFh passes for its 99Fh bytes).
+/// (2026-10-20), re-derived 2026-10-28 by value variation: called with R5 = 99Fh (its
+/// file's size), it reads the long here once and needs at least R5 + 32 (Technical Bulletin #9's
+/// "+ 32"), unsigned (9BEh warns; 9BFh, 80000000h and FFFFFFFFh pass). The unit is ST-079B's
+/// "Memory available" (p.10) in bytes.
 pub const FREE_BYTES_AT: u32 = 0x0C;
 
 /// The size's offset in +10h's record (observed: 488h there, the options' length).

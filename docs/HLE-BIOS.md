@@ -125,11 +125,11 @@ Manual, a Program Library guide (off-limits). What is observed so far at run tim
 (2026-10-18), not from disassembly:
 - Its main program (loaded at 06060000h) calls through 06000358h with R4 = 060D8000h, R5 =
   060D0000h, R6 = 06001FA4h, then walks a table of longs at R6.
-- It then reads the long at 06000354h as a pointer, not a function: with our trampoline there
-  (10AAh), the CPU takes an address error at 060600DEh, with that slot's value in R2 and the
-  saved PC 060600E0h (the next instruction: an address error's, not an illegal instruction's);
-  10AAh + 1Ch is not long-aligned (rechecked 2026-10-21 with `PEACH_BIOS_SLOT_06000354=10AA`,
-  PC and register values). Pointed at zeros (the experiment hook
+- It then reads the long at 06000354h as a pointer, not a function. ~~With our trampoline
+  there (10AAh), the CPU takes an address error ... 10AAh + 1Ch is not long-aligned.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)").
+  Re-derived 2026-10-28 by method 2 (a data read and the trap reached): a long read of
+  06000354h (= 3800h, Peach's table; reading PC 060600DEh as a label) and then the trap at
+  table + 1Ch, logged as `BUP entry +1Ch`. Pointed at zeros (the experiment hook
   `PEACH_BIOS_SLOT_06000354`, off by default), it calls the long at offset 1Ch: a function
   table.
 - Its arguments to that entry (R4-R7 at the call) are to be recorded when it is answered.
@@ -187,12 +187,20 @@ So +10h takes the same name and the same buffer as +14h, with a size (488h) in i
 reads as the write that +14h's read pairs with.
 
 **+0Ch, third title** (2026-10-20, runtime trace; hooks
-`PEACH_TRACE_AFTER_BUP=0C,<n>,<k>` and `PEACH_BUP_FILL_0C=<off>:<long>`, both off by default):
+`PEACH_BUP_FILL_0C=<off>:<long>` and `PEACH_BUP_RET_0C`, off by default; the instruction-trace
+hook used then is deleted, 2026-10-28):
 - Two calls at boot: (R4 = 2, R5 = 0, R6 = a stack buffer), then (R4 = 0, R5 = 400h, R6 = a
   stack buffer). GH's single call had R4 = 0, R5 = 488h (its file's size). R4 reads as a device
   number, R5 as a size.
-- After the first, the caller compares R0 with 1; after the second, with 2. Both answers are 0.
-- After the second, it reads the long at R6 + 14h and tests it against 0. With 0 there (Peach
+- ~~After the first, the caller compares R0 with 1; after the second, with 2.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)").
+  Re-derived 2026-10-28 by varying +0Ch's result (`PEACH_BUP_RET_0C`, both calls): 1 and
+  FFFFFFFFh give the same calls and pictures as 0 to frame 600; **2** gives a different
+  picture from frame 420 (3055d73af68c4ef6) and no +1Ch call. Which call's result decides is
+  not separated.
+- After the second, it reads the long at R6 + 14h, once, and acts on zero or not. Re-derived
+  2026-10-28 by method 2: with a marker filled there (5A5A5A5Ah) the only read of the record
+  that returns it is a long read of R6 + 14h (reading PC 060227DEh, a label); R6 + 0Ch (7FF0h)
+  is not read before the slot is reused. With 0 there (Peach
   leaves the buffer as it was) it draws its save-memory warning ("no room for new records; 16
   blocks needed; press a button to start"). With Fh, 10h or 100h there: no warning, more BUP
   calls (+0Ch, +1Ch), then NOW LOADING. Only zero versus non-zero is seen so far (Fh and 10h
@@ -215,11 +223,14 @@ reads as the write that +14h's read pairs with.
 
 **+0Ch, first title** (2026-10-20, runtime trace; it calls the table only
 when the start call's device halfword is non-zero, so learned with `PEACH_SERVICE_FILL_06000358`):
-its registers hold its file's size (99Fh, read from 0604A5C0h) and then that plus 32 (9BFh),
-and the long at R6 + 0Ch must be at least that, unsigned. By value variation: 9BEh gives its
+~~its registers hold its file's size (99Fh, read from 0604A5C0h) and then that plus 32 (9BFh)~~
+**WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)"). Re-derived 2026-10-28 by method 2 (trap arguments, one labelled data read, value
+variation): +0Ch is called with R5 = 99Fh (its file's size), Daytona reads the long at R6 + 0Ch
+once (reading PC 0601E428h), and the long there must be at least R5 + 32 = 9BFh, unsigned. By value variation: 9BEh gives its
 warning, 9BFh lets it write its file, and 80000000h and FFFFFFFFh also let it write (a signed
-bound would refuse them; rechecked 2026-10-21 on the Linux box with two uncommitted hooks:
-device 0 marked present, the free value forced). So R6 + 0Ch is the device's free space in bytes, and the "+ 32" is
+bound would refuse them; rechecked 2026-10-21, and again 2026-10-28 with the committed hooks
+only: `PEACH_SERVICE_FILL_06000358=r6+0:2:1`, `PEACH_BUP_FILL_0C=0C:<value>`; 9BEh warns and
+reads `DAYTONA__00` only, 9BFh, 80000000h and FFFFFFFFh go on to +28h and +10h). So R6 + 0Ch is the device's free space in bytes, and the "+ 32" is
 Technical Bulletin #9's (a file's size in blocks is (bytes + 32) / 64, rounded up).
 
 **+0Ch, as built** (`bup.rs`, 2026-10-20): for device 0 (the internal RAM) Peach
