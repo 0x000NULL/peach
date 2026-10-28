@@ -37,9 +37,7 @@ pub const WRITE: u32 = 0x10;
 pub const READ: u32 = 0x14;
 /// +0Ch reports a device's space into a record: R4 = the device (0, 1, 2 seen), R5 = a size,
 /// R6 = the record (HLE-BIOS.md). Peach answers device 0 (the internal RAM, its store) only,
-/// and fills only [`FREE_BYTES_AT`]: the record's long at 14h, which three titles
-/// test only against zero, is not understood and
-/// is deliberately left as the caller had it.
+/// and fills [`FREE_BYTES_AT`] and [`FREE_BLOCKS_AT`].
 pub const SPACE: u32 = 0x0C;
 /// Where +0Ch leaves the device's free space in bytes. Observed at run time
 /// (2026-10-20), re-derived 2026-10-28 by value variation: called with R5 = 99Fh (its
@@ -47,6 +45,13 @@ pub const SPACE: u32 = 0x0C;
 /// "+ 32"), unsigned (9BEh warns; 9BFh, 80000000h and FFFFFFFFh pass). The unit is ST-079B's
 /// "Memory available" (p.10) in bytes.
 pub const FREE_BYTES_AT: u32 = 0x0C;
+/// The record's long at 14h. Observed (2026-10-28, value variation and labelled data reads only):
+/// three titles read it once after
+/// +0Ch and act on zero or non-zero alone (zero: their save-memory warning); at pdz2's save point
+/// 1 to FFFFFFFFh behave alike, so its magnitude is not observed. **What Peach writes is
+/// a CHOICE (2026-10-28), not an observation:** the store's free space in Technical
+/// Bulletin #9's 64-byte blocks ([`free_blocks`]; 1FFh in an empty store).
+pub const FREE_BLOCKS_AT: u32 = 0x14;
 
 /// The size's offset in +10h's record (observed: 488h there, the options' length).
 pub const SIZE_AT: u32 = 0x1C;
@@ -99,6 +104,12 @@ pub fn name_key(name: &[u8]) -> [u8; NAME_LEN] {
 pub fn free_bytes(data: &[u8]) -> usize {
     let used = HEADER + entries(data).iter().map(|e| ENTRY + e.2).sum::<usize>();
     data.len().saturating_sub(used)
+}
+
+/// Free space in Technical Bulletin #9's 64-byte blocks, whole blocks only (a
+/// choice for [`FREE_BLOCKS_AT`]).
+pub fn free_blocks(data: &[u8]) -> usize {
+    free_bytes(data) / 64
 }
 
 /// The file `name` in the backup RAM's data, if it is there.
@@ -160,6 +171,8 @@ mod tests {
         assert_eq!(read_file(&data, &gh).as_deref(), Some(&[4u8, 5][..]), "unchanged after a refusal");
         assert_eq!(free_bytes(&data), 0x8000 - 16 - (16 + 2) - (16 + 100));
         assert_eq!(free_bytes(&vec![0; 0x8000]), 0x7FF0);
+        assert_eq!(free_blocks(&vec![0; 0x8000]), 0x1FF, "an empty store");
+        assert_eq!(free_blocks(&data), (0x8000 - 16 - (16 + 2) - (16 + 100)) / 64);
     }
 
     #[test]

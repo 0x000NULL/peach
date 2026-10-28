@@ -240,7 +240,7 @@ answers 0. Devices 1 and 2 answer 0 and nothing is written. The record's fields,
 | Field | Set | Why | Read by |
 |---|---|---|---|
 | R6 + 0Ch, long | free bytes | understood: Daytona's compare with size + 32 | Daytona USA |
-| R6 + 14h, long | **left as it was** | only ever tested against zero; a meaning (free blocks?) is not observed | XvSF, PDS, pdz2 |
+| R6 + 14h, long | **free blocks (TB#9: free bytes / 64; 1FFh empty)**, from 2026-10-28 | a CHOICE, not an observation: read once and acted on as zero / non-zero only (method 2, 2026-10-28); at pdz2's save point 1 to FFFFFFFFh behave alike | XvSF, PDS, pdz2 |
 | R6 + 1Ch, halfword | not ours | Daytona's own device index, written by Daytona | Daytona USA |
 
 Measured before landing: with only R6 + 0Ch set, every title probe is unchanged (pdz2 19, pds1

@@ -582,8 +582,10 @@ impl Saturn {
         if offset == bup::SPACE {
             let data: Vec<u8> = self.bus.backup.iter().skip(1).step_by(2).copied().collect();
             let free = bup::free_bytes(&data) as u32;
+            let blocks = bup::free_blocks(&data) as u32;
             self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BYTES_AT, free);
-            self.log.push(format!("cpu {c}:   BUP space: {free:X}h bytes free"));
+            self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BLOCKS_AT, blocks);
+            self.log.push(format!("cpu {c}:   BUP space: {free:X}h bytes free, {blocks:X}h blocks"));
             return 0;
         }
         if offset != bup::READ && offset != bup::WRITE {
