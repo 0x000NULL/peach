@@ -59,9 +59,9 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f10 | Bug! (USA) | static, one colour (f360, 2) | static, one colour (f360, 2) | 0284h 0358h | +0C +14 |  |
 | f11 | Christmas NiGHTS into Dreams... (USA) | static picture (f300, 3) | static picture (f1620, 7) | 0284h 0320h 0358h | - | **Lead:** "Please set the date and time" (the SMPC's RTC as Peach answers it) |
 | f12 | College Slam (USA) | running (still changing) (f3600, 9) | running (still changing) (f3600, 9) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 +18 |  |
-| f13 | Corpse Killer - Graveyard Edition (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
-| f14 | Custom Web Browser (Version 3.0) (USA) | exception (return PC 06026A52) (f60, 1) | exception (return PC 06026A52) (f60, 1) | 0284h 0330h | - | **06000330h** (a few calls), then the exception |
-| f15 | Daytona USA C.C.E. Net Link Edition (USA) | exception (return PC 06025A48) (f60, 1) | exception (return PC 06025A48) (f60, 1) | 0284h 0330h | - | **06000330h** (a few calls), then the exception |
+| f13 | Corpse Killer - Graveyard Edition (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000304h/06000314h |
+| f14 | Custom Web Browser (Version 3.0) (USA) | exception (return PC 06026A52) (f60, 1) | exception (return PC 06026A52) (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28); the exception moved to return PC 06029842h |
+| f15 | Daytona USA C.C.E. Net Link Edition (USA) | exception (return PC 06025A48) (f60, 1) | exception (return PC 06025A48) (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28); the exception moved to return PC 06072722h |
 | f16 | Daytona USA (USA) | static picture (f360, 3) | running (still changing) (f3300, 10) | 0284h 0320h 0358h | - | exit title (row above); reaches its Mode Select on the Start run |
 | f17 | D (USA) (Disc I) | static, one colour (f240, 2) | static, one colour (f240, 2) | 0284h 0304h 0314h | - |  |
 | f18 | Enemy Zero (USA) (Disc 0) | running (still changing) (f3600, 50) | running (still changing) (f3600, 50) | 0280h 0284h 0320h | - |  |
@@ -70,7 +70,7 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f21 | Highway 2000 (USA) | static picture (f180, 2) | static picture (f180, 2) | 0284h 0320h 0358h | +0C +14 +1C | **Lead:** asks "Which memory device would you like to use? (Internal memory / Backup RAM cartridge)" (the start call's device halfwords) |
 | f22 | Horde, The (USA) | exception (return PC 00000000) (f240, 2) | exception (return PC 00000000) (f240, 2) | 0280h 0284h 0358h | +14 |  |
 | f23 | Lost World, The - Jurassic Park (USA) | static, one colour (f2940, 20) | static picture (f1680, 14) | 0280h 0284h 0320h 0358h | +0C +10 +14 |  |
-| f24 | Madden NFL 98 (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f24 | Madden NFL 98 (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000304h/06000314h |
 | f25 | NFL Quarterback Club 97 (USA) | static, one colour (f540, 4) | static, one colour (f540, 4) | 0284h 0304h 0314h 0358h | +0C +10 +28 |  |
 | f26 | Olympic Soccer (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0260h 0284h 029Ch 0304h 0314h 0358h | - |  |
 | f27 | Panzer Dragoon II Zwei (USA) | 0600026Ch (f180, 2) | 0600026Ch (f180, 2) | 026Ch 0280h 0284h 0320h 0358h | +0C +10 +1C +20 +28 | row above |
@@ -80,15 +80,15 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f31 | Panzer Dragoon (USA) (5S) | static, one colour (f300, 3) | running (still changing) (f3600, 18) | 0280h 0284h 0320h | - |  |
 | f32 | PGA Tour 97 (USA) | exception (return PC 060796CA) (f180, 2) | exception (return PC 060796CA) (f180, 2) | 0284h | - |  |
 | f33 | P.T.O. - Pacific Theater of Operations II (USA) | static, one colour (f1140, 5) | static, one colour (f1140, 5) | 0284h 0304h 0314h 0320h 0358h | +0C +14 |  |
-| f34 | Quarterback Attack (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f34 | Quarterback Attack (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000304h/06000314h |
 | f35 | Radiant Silvergun (Japan) | static picture (f180, 2) | running (still changing) (f3480, 37) | 0280h 0284h 0320h 0358h | +0C +10 +14 +20 +28 | row above |
 | f36 | Rayman (USA) (R2) | running (still changing) (f3600, 31) | static picture (f1680, 7) | 0284h 0320h 0358h | +0C |  |
 | f37 | Robo Pit (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0320h | - |  |
 | f38 | Shellshock (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0304h 0314h 0358h | +0C +14 |  |
-| f39 | Shining Wisdom (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h 0320h 0330h 0334h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f39 | Shining Wisdom (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h 0320h 0330h 0334h | - | **Waits on something other than the semaphore** (2026-10-28): its slave alternates acquire/release of 0Ah; its master releases 0Ah once and never acquires it. One colour by f60 |
 | f40 | Shinobi Legions (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0320h | - |  |
 | f41 | Sonic 3D Blast (USA) | exception (return PC 00000000) (f1140, 8) | exception (return PC 00000000) (f1020, 8) | 0280h 0284h 0304h 0320h | - |  |
-| f42 | Soviet Strike (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | **06000330h:** polled tens of millions of times, Peach answers 0 (the shared stall; plan next) |
+| f42 | Soviet Strike (USA) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0330h | - | 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000314h |
 | f43 | Street Fighter Collection (USA) (Disc 2) | static, one colour (f60, 1) | static, one colour (f60, 1) | 0284h 0304h 0314h | - |  |
 | f44 | Virtua Fighter 2 (USA) (RE) | display off (f180, 2) | display off (f180, 2) | 0284h 0320h | - | row above |
 | f45 | Virtua Fighter Remix (USA) | running (still changing) (f3420, 3) | running (still changing) (f3600, 34) | 0284h 0320h 0358h | - |  |

@@ -104,6 +104,18 @@ pub mod service {
     /// the vector table: whether such a handler returns to PR as a function (and so needs the
     /// dispatcher) is not observed yet.
     pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
+    /// Acquires semaphore R4 (one of ST-079B p8's "Simple semaphoring" services, by observation;
+    /// no allowed document gives the slot or its form). Observed (2026-10-28, value variation at
+    /// the service boundary, PROGRESS "06000330h"): three titles
+    /// poll it until it answers non-zero, then call [`SEM_RELEASE`] with the same R4; with a
+    /// table the three take exactly one call per release when a clear semaphore answers 1 (the
+    /// "C1" reading, as ruled). Peach's model, a choice where nothing is
+    /// observed: one bit per number (R4's low byte) shared by both CPUs, all clear at power-on;
+    /// a clear bit is set and answers 1, a set one answers 0. Another title's slave waits on
+    /// something other than this (COMPAT).
+    pub const SEM_ACQUIRE: u32 = 0x0600_0330;
+    /// Releases semaphore R4: clears its bit (see [`SEM_ACQUIRE`]); answers 0.
+    pub const SEM_RELEASE: u32 = 0x0600_0334;
 }
 
 /// Where the slave's boot finds its entry. Observed at run time,

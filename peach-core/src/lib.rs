@@ -159,6 +159,8 @@ pub struct Saturn {
     insn_was_rom: [bool; 2],
     /// The handlers set with SYS_SETSINT, by dispatcher index (`bios::dispatch_index`); 0 = none.
     int_handlers: [u32; 256],
+    /// The semaphores of `bios::service::SEM_ACQUIRE`, a bit per number, shared by both CPUs.
+    semaphores: [u32; 8],
     /// Log every BIOS service call, known ones too (diagnostics).
     pub log_services: bool,
     /// Entries into the ignored-interrupt trap per CPU and vector (index = vector - 40h): the
@@ -265,6 +267,7 @@ impl Saturn {
             ignored: [[0; 64]; 2],
             dispatched: [0; 256],
             int_handlers: [0; 256],
+            semaphores: [0; 8],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
             worker,
@@ -640,7 +643,16 @@ impl Saturn {
         if self.log_services {
             self.log.push(format!("cpu {c}: service {slot:08X} r4 {r4:08X} r5 {r5:08X} from {:08X}", self.cpu[c].pr));
         }
+        let mut result = 0;
         match slot {
+            bios::service::SEM_ACQUIRE => {
+                let (w, bit) = ((r4 as usize & 0xFF) / 32, 1 << (r4 & 31));
+                result = (self.semaphores[w] & bit == 0) as u32;
+                self.semaphores[w] |= bit;
+            }
+            bios::service::SEM_RELEASE => {
+                self.semaphores[(r4 as usize & 0xFF) / 32] &= !(1 << (r4 & 31));
+            }
             bios::service::SYS_SETSINT => {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
                 let i = bios::dispatch_index(r4);
@@ -734,7 +746,7 @@ impl Saturn {
                 }
             }
         }
-        self.cpu[c].r[0] = 0;
+        self.cpu[c].r[0] = result;
     }
 
     /// An interrupt reached a handler set with SYS_SETSINT (`bios::DISPATCH_SAVED`): the CPU has
@@ -1218,6 +1230,7 @@ impl Saturn {
             self.sound_n.put(w);
             self.sound_irq.put(w);
             self.int_handlers.put(w);
+            self.semaphores.put(w);
         });
         w.section(b"PICT", |w| {
             drawing.put(w);
@@ -1289,7 +1302,8 @@ impl Saturn {
             self.sound_base.get(r)?;
             self.sound_n.get(r)?;
             self.sound_irq.get(r)?;
-            self.int_handlers.get(r)
+            self.int_handlers.get(r)?;
+            self.semaphores.get(r)
         })?;
         r.section(b"PICT", |r| {
             self.drawing.get(r)?;
@@ -1484,5 +1498,27 @@ mod tests {
         assert!((0x0600_4010..=0x0600_4012).contains(&m.pc), "back in the spin loop at {:08X}", m.pc);
         assert_eq!((m.r[2], m.r[15], m.sr & sh2::IMASK), (0, 0x0600_2000, 0), "registers, stack and mask restored");
         assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+
+    #[test]
+    fn semaphores_are_acquired_once_until_released_and_shared_by_both_cpus() {
+        let mut s = Saturn::empty();
+        let call = |s: &mut Saturn, c: usize, slot: u32, n: u32| {
+            s.cpu[c].pc = bios::SERVICE_ROM + (slot - bios::SERVICE_PAGE) / 2;
+            s.cpu[c].r[4] = n;
+            s.service(c);
+            s.cpu[c].r[0]
+        };
+        use bios::service::{SEM_ACQUIRE as ACQ, SEM_RELEASE as REL};
+        assert_eq!(call(&mut s, 0, ACQ, 2), 1, "clear at power-on: acquired");
+        assert_eq!(call(&mut s, 0, ACQ, 2), 0, "held");
+        assert_eq!(call(&mut s, 1, ACQ, 2), 0, "held for the other CPU too");
+        assert_eq!(call(&mut s, 1, ACQ, 0x0A), 1, "numbers are independent");
+        assert_eq!(call(&mut s, 0, REL, 2), 0);
+        assert_eq!(call(&mut s, 1, ACQ, 2), 1, "released by one CPU, acquired by the other");
+        let state = s.save_state();
+        let mut t = Saturn::empty();
+        t.load_state(&state).unwrap();
+        assert_eq!(call(&mut t, 0, ACQ, 0x0A), 0, "the table is in the save state");
     }
 }
