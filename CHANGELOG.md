@@ -17,3 +17,6 @@ Peach's first release will be v1.0.0; there is no public v0.x.
   Settings are kept.
 - Settings › Controls calls the SMPC's analog device "Analog device" (it was "3D pad"): the name
   the SMPC manual gives it.
+- Titles that poll the BIOS's simple semaphores (Madden NFL 98, Soviet Strike, Quarterback Attack,
+  Corpse Killer disc 2) get past them now. Save states from earlier builds (state version 11 and
+  before) don't load: the semaphores are part of the state (version 12).

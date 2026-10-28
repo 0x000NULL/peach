@@ -124,6 +124,12 @@ and memory manager screens, exact BIOS boot timing.
   clock change, nothing unblocks and Daytona regresses. Unresolved. Evidence in PROGRESS (the
   0600026Ch write-up, option (b)). On the M8 accuracy list.
 
+## Save states
+
+- A save state loads only into the build's own state version (`state::VERSION`); older ones are
+  refused with "a state from version N". Version 12 (1466bea, 2026-10-28) added the BIOS's
+  semaphores, so states from version 11 and before don't load.
+
 ## Known limits of the CD block's status values
 
 - **The CD drive statuses' numbering** (`cdb/regs.rs` `status`, in CR1's high byte) is Peach's,
