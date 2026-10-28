@@ -91,7 +91,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   | 06000300h | SYS_SETSINT | R4 = interrupt number (100h = slave), R5 = function (0 = default) | as below |
   | 06000340h | set the SCU interrupt mask | R4 = mask | IMS = R4 |
   | 06000344h | change the SCU interrupt mask | R4 = AND mask, R5 = OR mask | IMS = (IMS & R4) | R5 |
-  | 06000310h | set a CPU vector's handler | R4 = vector (100h = slave), R5 = handler | written into the vector table |
+  | 06000310h | set a CPU vector's handler | R4 = vector (100h = slave), R5 = handler | written into the vector table; R5 = 0 restores the default, which for an SCU vector (40h-7Fh) with a SYS_SETSINT function is the dispatcher (an observed hypothesis, the ruling 2026-10-28: two titles call SYS_SETSINT(4Bh, f) and then this with (4Bh, 0), and wait for f to clear a flag) |
   | 06000330h | acquire semaphore R4 (an observed hypothesis: ST-079B p8's "Simple semaphoring") | R4 = number | a bit per number shared by both CPUs, all clear at power-on (a choice): a clear bit is set and answers 1, a set one answers 0 (the "C1" reading, the ruling 2026-10-28) |
   | 06000334h | release semaphore R4 | R4 = number | clears the bit, answers 0 |
   | 06000304h | reference interrupt R4's routine (an observed hypothesis: ST-079B p8's "Setting up and referencing the interrupt processing routine") | R4 = interrupt number (100h = slave) | the function SYS_SETSINT set for R4, else the vector table's entry for it (the ruling, 2026-10-28) |

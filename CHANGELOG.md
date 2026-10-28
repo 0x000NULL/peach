@@ -22,3 +22,6 @@ Peach's first release will be v1.0.0; there is no public v0.x.
   before) don't load: the semaphores are part of the state (version 12).
 - Sonic 3D Blast plays its intro: the BIOS service that reports an interrupt's routine now answers
   the routine the game installed, where it answered 0 and the game jumped to address 0.
+- Games that install a DMA-end routine and then reset the CPU vector (Madden NFL 98, Soviet Strike and more) keep
+  their routine: Blazing Dragons, D, NFL Quarterback Club 97, P.T.O. II, Shining Wisdom and Street Fighter Collection
+  disc 2 now run on, and Soviet Strike plays its intro video.

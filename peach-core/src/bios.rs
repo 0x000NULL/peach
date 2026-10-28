@@ -102,7 +102,11 @@ pub mod service {
     /// illegal-instruction, slot-illegal and address-error vectors, a crash handler); other
     /// titles: 20h, 30h and 94h (TRAPA vectors). Written straight into
     /// the vector table: whether such a handler returns to PR as a function (and so needs the
-    /// dispatcher) is not observed yet.
+    /// dispatcher) is not observed yet. R5 = 0 restores the vector's default; for an SCU vector
+    /// (40h-7Fh) whose interrupt has a SYS_SETSINT function, that is the BIOS's dispatcher, so the
+    /// function still runs. Observed (2026-10-28; an observed hypothesis, the
+    /// ruling): two titles call SYS_SETSINT(4Bh, f) and then this with
+    /// (4Bh, 0), and wait on a flag that f clears; with the trap written there, f never ran.
     pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
     /// Acquires semaphore R4 (one of ST-079B p8's "Simple semaphoring" services, by observation;
     /// no allowed document gives the slot or its form). Observed (2026-10-28, value variation at

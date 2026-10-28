@@ -673,7 +673,16 @@ impl Saturn {
             bios::service::CPU_VECTOR_SET => {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
                 let a = (vbr + (r4 & 0xFF) * 4) as usize & 0xF_FFFF;
-                let f = if r5 == 0 { bios::default_vector(r4 & 0xFF) } else { r5 };
+                let n = r4 & 0xFF;
+                let f = if r5 != 0 {
+                    r5
+                } else if (bios::FIRST_INTERRUPT_VECTOR..0x80).contains(&n) && self.int_handlers[bios::dispatch_index(r4)] != 0 {
+                    // an SCU vector restored to the BIOS's own entry: its dispatcher, which runs
+                    // the function SYS_SETSINT set (bios::service::CPU_VECTOR_SET)
+                    bios::DISPATCH_ROM + 2 * bios::dispatch_index(r4) as u32
+                } else {
+                    bios::default_vector(n)
+                };
                 self.bus.wram_h[a..a + 4].copy_from_slice(&f.to_be_bytes());
             }
             bios::service::SCU_MASK_SET | bios::service::SCU_MASK_CHANGE => {
@@ -1510,6 +1519,34 @@ mod tests {
         assert!((0x0600_4010..=0x0600_4012).contains(&m.pc), "back in the spin loop at {:08X}", m.pc);
         assert_eq!((m.r[2], m.r[15], m.sr & sh2::IMASK), (0, 0x0600_2000, 0), "registers, stack and mask restored");
         assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+
+    #[test]
+    fn a_cpu_vector_reset_keeps_the_scu_dispatcher_for_a_function_set() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+        bios::fill_services(&mut s.bus);
+        let call = |s: &mut Saturn, slot: u32, r4: u32, r5: u32| {
+            s.cpu[0].pc = bios::SERVICE_ROM + (slot - bios::SERVICE_PAGE) / 2;
+            (s.cpu[0].r[4], s.cpu[0].r[5]) = (r4, r5);
+            s.service(0);
+        };
+        use bios::service::{CPU_VECTOR_SET as CPUVEC, SYS_SETSINT as SET};
+        let entry = |s: &Saturn, n: u32| s.read_long(bios::MASTER_VBR + n * 4);
+        let dispatcher = bios::DISPATCH_ROM + 2 * bios::dispatch_index(0x4B) as u32;
+        // Madden NFL 98's order: SYS_SETSINT(4Bh, f), then 06000310h(4Bh, 0)
+        call(&mut s, SET, 0x4B, 0x0603_F048);
+        assert_eq!(entry(&s, 0x4B), dispatcher);
+        call(&mut s, CPUVEC, 0x4B, 0);
+        assert_eq!(entry(&s, 0x4B), dispatcher, "the function SYS_SETSINT set still runs");
+        // with no function set it is the default, as before
+        call(&mut s, CPUVEC, 0x4A, 0);
+        assert_eq!(entry(&s, 0x4A), bios::default_vector(0x4A));
+        // outside the SCU vectors, or with a handler given, unchanged
+        call(&mut s, CPUVEC, 0x0A, 0);
+        assert_eq!(entry(&s, 0x0A), bios::default_vector(0x0A));
+        call(&mut s, CPUVEC, 0x4B, 0x0600_9000);
+        assert_eq!(entry(&s, 0x4B), 0x0600_9000, "R5 non-zero is written as given");
     }
 
     #[test]
