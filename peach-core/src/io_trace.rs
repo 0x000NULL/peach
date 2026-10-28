@@ -56,11 +56,33 @@ pub struct IoTrace {
     pub regs: HashMap<(u32, u8), Register>,
     /// Per CPU, how often each PC ran while counting was on.
     pub pcs: [HashMap<u32, u64>; 2],
+    /// Also count the CPUs' reads of work RAM (`ram_reads`): what a loop polls.
+    pub ram: bool,
+    /// Work RAM reads while counting was on, by address (without partition bits).
+    pub ram_reads: HashMap<u32, Register>,
+}
+
+/// Whether `addr` (any partition) is in work RAM (low: 00200000h-002FFFFFh, high: 06000000h-06FFFFFFh).
+pub fn is_work_ram(addr: u32) -> bool {
+    matches!(addr & 0x07FF_FFFF, 0x0020_0000..=0x002F_FFFF | 0x0600_0000..=0x06FF_FFFF)
 }
 
 impl IoTrace {
     pub fn note(&mut self, cpu: usize, addr: u32, width: u8, write: bool, value: u32) {
-        if !self.on || Device::of(addr).is_none() {
+        if !self.on {
+            return;
+        }
+        // an instruction fetch (at the PC, or PC + 2 for a delay slot) is not a data read
+        let pc = self.pc[cpu & 1] & 0x07FF_FFFF;
+        let fetch = !write && width == 2 && matches!((addr & 0x07FF_FFFF).wrapping_sub(pc), 0 | 2);
+        if self.ram && !write && !fetch && is_work_ram(addr) {
+            let r = self.ram_reads.entry(addr & 0x07FF_FFFF).or_default();
+            r.reads += 1;
+            r.last_read = value;
+            *r.read_pcs.entry((cpu as u8, self.pc[cpu & 1])).or_default() += 1;
+            return;
+        }
+        if Device::of(addr).is_none() {
             return;
         }
         let r = self.regs.entry((addr & 0x07FF_FFFF, width)).or_default();
@@ -99,6 +121,25 @@ impl IoTrace {
                 labels.join(" ")
             ));
         }
+        if self.ram {
+            // the RAM words the master's most frequent PCs read: what its loop polls
+            let mut hot: Vec<_> = self.pcs[0].iter().collect();
+            hot.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            let hot: Vec<u32> = hot.iter().take(32).map(|(pc, _)| **pc).collect();
+            let mut polled: Vec<_> = self
+                .ram_reads
+                .iter()
+                .map(|(a, r)| (a, r, r.read_pcs.iter().filter(|((c, pc), _)| *c == 0 && hot.contains(pc)).map(|(_, n)| n).sum::<u64>()))
+                .filter(|(_, _, n)| *n > 0)
+                .collect();
+            polled.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)));
+            for (addr, r, n) in polled.into_iter().take(8) {
+                let mut by: Vec<_> = r.read_pcs.iter().collect();
+                by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+                let labels: Vec<String> = by.iter().take(3).map(|((c, pc), k)| format!("cpu{c}@{pc:08X}:{k}")).collect();
+                out.push(format!("ram {addr:08X} loop-reads {n} reads {} last-read {:X} {}", r.reads, r.last_read, labels.join(" ")));
+            }
+        }
         for (c, m) in self.pcs.iter().enumerate() {
             let total: u64 = m.values().sum();
             let mut by: Vec<_> = m.iter().collect();
@@ -127,6 +168,14 @@ mod tests {
         assert_eq!(r.read_pcs[&(0, 0x0600_4000)], 2);
         assert_eq!(t.regs[&(0x05FE_00A0, 4)].writes, 1);
         assert!(!t.regs.contains_key(&(0x0600_1000, 4)), "work RAM is not a register");
+        assert!(t.ram_reads.is_empty(), "RAM is counted only when asked");
+        t.ram = true;
+        t.note(0, 0x2600_1000, 4, false, 7);
+        t.note(0, 0x0600_4000, 2, false, 0x0009);
+        t.note(0, 0x0600_4002, 2, false, 0x0009);
+        assert!(!t.ram_reads.contains_key(&0x0600_4000) && !t.ram_reads.contains_key(&0x0600_4002), "fetches at PC and PC + 2 are not data reads");
+        assert_eq!((t.ram_reads[&0x0600_1000].reads, t.ram_reads[&0x0600_1000].last_read), (1, 7));
+        assert!(t.summary(10, 3).iter().any(|l| l.starts_with("ram 06001000 loop-reads 1 ")), "{:?}", t.summary(10, 3));
         t.on = false;
         t.note(0, 0x25F8_0004, 2, false, 1);
         assert_eq!(t.regs[&(0x05F8_0004, 2)].reads, 2, "nothing counted while off");

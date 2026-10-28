@@ -40,6 +40,10 @@ struct Args {
     /// PCs that read it; per CPU its most frequent PCs (locations only, no registers).
     #[arg(long)]
     trace_io: Option<u32>,
+    /// With --trace-io, also count work RAM reads and list the words the master's most frequent
+    /// PCs read (what a wait loop polls), and print the SCU's IST and IMS at the end.
+    #[arg(long, requires = "trace_io")]
+    trace_io_ram: bool,
     /// Write the last N instructions run (both CPUs; no opcodes) to FILE: the PC of every step,
     /// the registers only at a trap or service boundary (a step in Peach's ROM or the first one
     /// back out of it). Never a register stream (CLEAN-ROOM, 2026-10-28).
@@ -175,7 +179,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     let mut saturn = peach_test::open(&args.disc)?;
     if args.trace_io.is_some() {
-        saturn.bus.io_trace = Some(Box::default());
+        saturn.bus.io_trace = Some(Box::new(peach_core::io_trace::IoTrace { ram: args.trace_io_ram, ..Default::default() }));
     }
     if args.trace_cdb.is_some() {
         saturn.bus.cdb_trace = Some(Box::new(peach_core::cdb::Trace { smpc: args.trace_smpc, ..Default::default() }));
@@ -276,6 +280,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     if let Some(t) = &saturn.bus.io_trace {
         for l in t.summary(40, 12) {
             println!("{l}");
+        }
+        if t.ram {
+            println!("scu ist {:08X} ims {:08X}", saturn.bus.scu.ist, saturn.bus.scu.ims);
         }
     }
     if let (Some(p), Some(t)) = (&args.trace_cdb, &saturn.bus.cdb_trace) {

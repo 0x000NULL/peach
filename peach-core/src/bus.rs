@@ -452,8 +452,6 @@ impl Bus {
         }
     }
 
-    /// Approximate wait states per region (see the module note).
-    #[inline]
     /// Notes a device-register access in the summary, when it is on.
     #[inline]
     fn io_note(&mut self, cpu: usize, a: u32, width: u8, write: bool, v: u32) {
@@ -491,6 +489,8 @@ impl Sh2Bus for Bus {
         self.io_note(cpu, a, 4, true, v);
         self.write32_raw(cpu, a, v, now)
     }
+    /// Approximate wait states per region (see the module note).
+    #[inline]
     fn peek16(&mut self, a: u32) -> u16 {
         match self.target(a) {
             Target::Mem(m, i) => u16::from_be_bytes(rd(m, i)),
