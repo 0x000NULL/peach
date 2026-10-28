@@ -104,6 +104,30 @@ fn radiant_silvergun_title() {
     assert_eq!(format!("{hash:016x}"), "a66673a14b42097c", "RS's title changed: new contact sheet");
 }
 
+/// Panzer Dragoon II Zwei (USA)'s attract is its own save warning ("attention!! Game data cannot be
+/// saved under these conditions", Yes / No), fully drawn from frame 360; the cursor's colours then
+/// cycle through 8 pictures every 480 frames. Frame 360, the cycle's first, is pinned under both
+/// schedules (slices of 64 and the exact reference). The golden was pinned after the
+/// contact-sheet review (2026-10-28). Title runs: slow in debug.
+#[test]
+fn panzer_dragoon_ii_zwei_attract() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Panzer Dragoon II Zwei (USA)";
+    for sync in [peach_core::Sync::Slices(64), peach_core::Sync::Exact] {
+        let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
+        s.sync = sync;
+        for _ in 0..360 {
+            s.run_frame();
+        }
+        let pic = s.picture();
+        let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+        assert_eq!(format!("{hash:016x}"), "2d94c593a1d916a4", "PDZ2's attract changed under {sync:?}: new contact sheet");
+    }
+}
+
 /// A save state taken in the middle of a CD read carries on exactly as the unbroken run: Guardian
 /// Heroes (USA) is stopped at the first frame where the drive is reading a data track with sectors
 /// in flight (buffered in a partition or in the data transfer), saved, run on 300 frames, and the
