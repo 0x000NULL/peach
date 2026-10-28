@@ -67,6 +67,17 @@ and memory manager screens, exact BIOS boot timing.
   clock change, nothing unblocks and Daytona regresses. Unresolved. Evidence in PROGRESS (the
   0600026Ch write-up, option (b)). On the M8 accuracy list.
 
+## Known limits of the CD block's status values
+
+- **The CD drive statuses' numbering** (`cdb/regs.rs` `status`, in CR1's high byte) is Peach's,
+  not ST-38 p20's: p20 gives CdcRet's encoding (the library functions' return code, not CR1:
+  BUSY 00h … PLAY 20h … FATAL 34h), and it differs. By value variation on Guardian Heroes
+  (2026-10-28): the periodic bit (20h), PAUSE = 1 and the data track's CTRL/ADR 41h are observed
+  (each of ST-38's alternatives leaves GH never drawing); PLAY = 3 is not separated (GH identical
+  with 20h). **OPEN = 6 and NODISC = 7 are PROVISIONAL**: ST-38's list order only, never exercised
+  (no exit title opens the tray on its path). basket's disc-probe cases (no disc, tray open) may
+  exercise them later (2026-10-28: proposal only, not now).
+
 ## Known limits of the dual-CPU schedule
 
 - Writes to work RAM through the **cached** area (0000000h-1FFFFFFh) are not ordered between the

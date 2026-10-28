@@ -51,10 +51,11 @@ pub mod report {
     /// The status FFh is a rejected command (ST-38 p20: "all bits 1 (0xFF) indicates REJECT").
     /// (The library's compare with FFh, a live operand: WITHDRAWN 2026-10-28; ST-38 p20 alone.)
     pub const REJECT: u8 = 0xFF;
-    /// A periodic report has this status bit set (Peach's model, device.rs). Its evidence,
-    /// a title's library returning -8 with the bit clear (live operands R3 and R14), is
-    /// WITHDRAWN 2026-10-28; ST-38 p20's status diagram shows bits 7 (WAIT) and 6 (data transfer
-    /// requested) only. To be re-derived by value variation.
+    /// A periodic report has this status bit set. Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling): with it clear,
+    /// the title tested diverges and never reaches its title (black at f8745). The earlier
+    /// evidence (live operands) is WITHDRAWN 2026-10-28. ST-38 p20 gives CdcRet's encoding (the
+    /// library functions' return code, not CR1), with bits 7 (WAIT) and 6 (data transfer
+    /// requested) and no periodic bit: the two encodings differ.
     pub const PERIODIC: u8 = 0x20;
 }
 
@@ -62,19 +63,24 @@ pub mod report {
 /// them (BUSY 0, PAUSE 1, STANDBY 2, PLAY 3, SEEK 4, SCAN 5, OPEN 6, NODISC 7, RETRY 8,
 /// ERROR 9, FATAL 0Ah).
 ///
-/// WITHDRAWN 2026-10-28: "the library masks the status with 0Fh and compares it with 6, 7, 9
-/// and 0Ah" (live operands at 06016C04h-06016C12h and 0601730Ah). The numbering now rests on
-/// ST-38's list order only, and ST-38 p20 gives another encoding (BUSY 00h, PAUSE 10h, STANDBY
-/// 11h, PLAY 20h, SEEK 21h, SCAN 22h, OPEN 30h, NODISC 31h, RETRY 32h, ERROR 33h, FATAL 34h).
-/// To be re-derived by value variation; the model is unchanged.
+/// The earlier evidence (live operands at 06016C04h-06016C12h and 0601730Ah) is WITHDRAWN
+/// 2026-10-28. ST-38 p20 gives CdcRet's encoding (the library functions' return code, not CR1:
+/// BUSY 00h, PAUSE 10h, STANDBY 11h, PLAY 20h, ... OPEN 30h, NODISC 31h, ... FATAL 34h); the two
+/// encodings differ. Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling): ST-38 p20's values, whole or PAUSE alone,
+/// leave the title tested never drawing. Per value: PAUSE observed; PLAY not separated by
+/// variation (identical with 20h; ours kept); OPEN and NODISC PROVISIONAL (list order only, not
+/// exercised); the rest by list order.
 pub mod status {
     pub const BUSY: u8 = 0x0;
     pub const PAUSE: u8 = 0x1;
     pub const STANDBY: u8 = 0x2;
+    /// Not separated by variation (identical with ST-38 p20's 20h).
     pub const PLAY: u8 = 0x3;
     pub const SEEK: u8 = 0x4;
     pub const SCAN: u8 = 0x5;
+    /// PROVISIONAL: ST-38's list order only, not exercised by any variation (COMPAT).
     pub const OPEN: u8 = 0x6;
+    /// PROVISIONAL: ST-38's list order only, not exercised by any variation (COMPAT).
     pub const NODISC: u8 = 0x7;
     pub const RETRY: u8 = 0x8;
     pub const ERROR: u8 = 0x9;
@@ -149,8 +155,9 @@ pub mod cmd {
     pub const STATUS: u8 = 0x00;
     /// The table of contents (ST-38 1.4). Observed at run time, not
     /// from disassembly: answered with CR2 = N, the library reads N words at the data port and
-    /// later reads 4-byte entries at (track - 1) x 4 (ST-38 1.4: 102 entries, 408 bytes). Its
-    /// "testing 40000000h" (CTRL's data bit) is WITHDRAWN 2026-10-28 (a live operand).
+    /// later reads 4-byte entries at (track - 1) x 4 (ST-38 1.4: 102 entries, 408 bytes). The
+    /// data track's CTRL/ADR 41h: Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling) (01h instead: the title never draws); the
+    /// earlier "testing 40000000h" (a live operand) is WITHDRAWN 2026-10-28.
     pub const TOC: u8 = 0x02;
     /// Session information (ST-38 1.5): CR1's low byte is the session (0, then 1). Observed at
     /// run time, not from disassembly: CR3's high byte of the answer
