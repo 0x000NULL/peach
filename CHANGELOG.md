@@ -4,6 +4,9 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- An exception with no handler is logged with its vector number (an illegal instruction, an
+  address error, a TRAPA, ...) before the CPU halts.
+
 - peach-ffi implements CORE-ABI v1.8 (docs/ffi-v1.8.md) for the Fruit Basket apps: discs
   through the apps' file callbacks (CUE, CHD or ISO), a disc swap within one set, the six-button
   pad and the analog device, the backup RAM, the clock, the region, the identity calls and the

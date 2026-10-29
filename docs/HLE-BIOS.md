@@ -62,9 +62,11 @@ its upper half, so a slot may hold a vector a title sets as well as a service.
 
 ## Unhandled exceptions (trap 02h) and ignored interrupts (trap 08h)
 
-Vectors below 40h (the CPU's exceptions and TRAPA's) default to the unhandled trap: the CPU's
-stacked PC and SR are logged (`cpu N: unhandled exception, return PC ..., SR ...`) and the CPU
-parks. A title that reaches this is a bug in Peach, never a reason to load a dump.
+Vectors below 40h (the CPU's exceptions and TRAPA's) default to an `F002` trap of their own
+(ROM 3B00h + 2 x v; 2026-10-28): the vector number, the CPU's stacked PC and SR
+are logged (`cpu N: unhandled exception, vector 09h, return PC ..., SR ...`; SH7604 §4's numbers:
+04h illegal, 06h slot-illegal, 09h CPU address error, 0Ah DMA address error, 20h-3Fh TRAPA) and
+the CPU parks. A slot past the table (e.g. 94h) keeps the plain trap at 500h (`no vector`). A title that reaches this is a bug in Peach, never a reason to load a dump.
 
 Interrupt vectors (40h-7Fh) default to an `F008` trap of their own (ROM 3A00h + 2 x (v - 40h)),
 which logs the vector once per CPU and returns with RTE; SYS_SETSINT or 06000310h with function

@@ -582,7 +582,11 @@ impl Saturn {
                 let sp = self.cpu[c].r[15];
                 let ret = self.read_long(sp);
                 let sr = self.read_long(sp.wrapping_add(4));
-                self.log.push(format!("cpu {c}: unhandled exception, return PC {ret:08X}, SR {sr:08X}"));
+                let vector = match bios::unhandled_vector(self.cpu[c].pc) {
+                    Some(v) => format!("vector {v:02X}h"),
+                    None => "no vector".to_string(),
+                };
+                self.log.push(format!("cpu {c}: unhandled exception, {vector}, return PC {ret:08X}, SR {sr:08X}"));
                 self.halted[c] = true;
                 // the instruction trace keeps what led here (an idle CPU would push it out)
                 self.insn_limit = 0;
@@ -1565,6 +1569,36 @@ mod tests {
         assert!((0x0600_4010..=0x0600_4012).contains(&m.pc), "back in the spin loop at {:08X}", m.pc);
         assert_eq!((m.r[2], m.r[15], m.sr & sh2::IMASK), (0, 0x0600_2000, 0), "registers, stack and mask restored");
         assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+
+    #[test]
+    fn forced_exceptions_are_named_by_their_vector_and_halt() {
+        // our own code: an illegal instruction (FFFFh), a slot-illegal one (BRA in BRA's slot), a
+        // CPU address error (MOV.L @R1,R0 at an odd address) and TRAPA #25h, each with no handler
+        let cases: &[(&[u16], &str)] = &[
+            (&[0xFFFF], "vector 04h, return PC 06004000"),
+            (&[0xA010, 0xA000], "vector 06h, return PC 06004024"),
+            (&[0xE101, 0x6012, 0x0009], "vector 09h, return PC 06004004"),
+            (&[0xC325], "vector 25h, return PC 06004002"),
+        ];
+        for (words, want) in cases {
+            let mut s = Saturn::empty();
+            bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+            for (i, w) in words.iter().enumerate() {
+                let a = 0x4000 + 2 * i;
+                s.bus.wram_h[a..a + 2].copy_from_slice(&w.to_be_bytes());
+            }
+            let m = &mut s.cpu[0];
+            m.vbr = bios::MASTER_VBR;
+            m.sr = sh2::IMASK;
+            m.r[15] = 0x0600_2000;
+            m.pc = 0x0600_4000;
+            s.halted[0] = false;
+            s.run_frame();
+            let line = s.log.iter().find(|l| l.contains("unhandled exception")).unwrap_or_else(|| panic!("{:?}", s.log));
+            assert!(line.starts_with("cpu 0: ") && line.contains(want), "{line} (want {want})");
+            assert!(s.halted[0], "still halts");
+        }
     }
 
     #[test]
