@@ -25,5 +25,4 @@ Peach's first release will be v1.0.0; there is no public v0.x.
 - Games that install a DMA-end routine and then reset the CPU vector (Madden NFL 98, Soviet Strike and more) keep
   their routine: Blazing Dragons, D, NFL Quarterback Club 97, P.T.O. II, Shining Wisdom and Street Fighter Collection
   disc 2 now run on, and Soviet Strike plays its intro video.
-- Panzer Dragoon II Zwei reaches its title screen and story intro (the menu text still shows wrong letters, a known
-  issue). Save states from earlier builds (state version 12 and before) don't load (version 13).
+- Panzer Dragoon II Zwei reaches its title screen and story intro. Save states from earlier builds (state version 12 and before) don't load (version 13).

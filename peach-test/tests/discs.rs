@@ -113,8 +113,8 @@ fn radiant_silvergun_title() {
 /// logo over the stone, the copyright line) once the priority change returns with the masks it had
 /// before its all-masked section (`bios::service::PRIORITY_CHANGE`, the ruling
 /// 2026-10-28; it was a tripwire on the stall at 0600026Ch). Pinned at f960 under both schedules
-/// after the sheet review (2026-10-28). COMPAT known issue: the title-menu and intro-card text
-/// render as wrong glyphs; a re-pin is expected when that is fixed. Slow in debug.
+/// after the sheet review (2026-10-28). Its menu and intro-card text is the disc's own art, verified
+/// byte-exact and rendered per ST-058 (COMPAT; believed to be the title's script). Slow in debug.
 #[test]
 fn panzer_dragoon_ii_zwei_title() {
     let Some(roms) = peach_test::roms_dir() else {
