@@ -129,6 +129,15 @@ pub mod service {
     /// its intro. The neighbouring 06000314h (by the same reading, a CPU vector's handler) is not
     /// separated by any title yet and still answers 0 (HLE-BIOS.md).
     pub const SINT_REFERENCE: u32 = 0x0600_0304;
+    /// By ST-079B p8's list, read as the "SCU interrupt routine priority change" (an observed
+    /// hypothesis; no allowed document gives the slot or its form). It answers 0 and its result
+    /// is unused (PROGRESS, 0600026Ch closed). Its return state, an observed hypothesis with the
+    /// mechanism unknown (the ruling 2026-10-28, `_reports/peach-026c-return-model.md`):
+    /// the caller's IMS as it was just before the caller's most recent [`SCU_MASK_SET`], and the
+    /// caller's SR interrupt mask as it was at its most recent service call made below mask Fh,
+    /// each only if Peach saw one. Two titles mask everything
+    /// (IMS BFFFh) before calling it and resume only when both come back.
+    pub const PRIORITY_CHANGE: u32 = 0x0600_026C;
 }
 
 /// Where the slave's boot finds its entry. Observed at run time,

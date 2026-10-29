@@ -162,6 +162,16 @@ pub struct Saturn {
     int_handlers: [u32; 256],
     /// The semaphores of `bios::service::SEM_ACQUIRE`, a bit per number, shared by both CPUs.
     semaphores: [u32; 8],
+    /// Per CPU: IMS just before its most recent `bios::service::SCU_MASK_SET` (u32::MAX: none).
+    ims_before_set: [u32; 2],
+    /// Per CPU: the SR interrupt mask at its most recent service call made below mask Fh
+    /// (u32::MAX: none). Both for `bios::service::PRIORITY_CHANGE`'s return.
+    sr_below_f: [u32; 2],
+    /// Per CPU: the slot of its most recent BIOS service call, and the IMS its most recent
+    /// `bios::service::SCU_MASK_SET` wrote (u32::MAX: none). The restore applies only right after
+    /// such a call that wrote the R4 the priority change is given.
+    last_service: [u32; 2],
+    ims_set_to: [u32; 2],
     /// Log every BIOS service call, known ones too (diagnostics).
     pub log_services: bool,
     /// Entries into the ignored-interrupt trap per CPU and vector (index = vector - 40h): the
@@ -269,6 +279,10 @@ impl Saturn {
             dispatched: [0; 256],
             int_handlers: [0; 256],
             semaphores: [0; 8],
+            ims_before_set: [u32::MAX; 2],
+            sr_below_f: [u32::MAX; 2],
+            last_service: [u32::MAX; 2],
+            ims_set_to: [u32::MAX; 2],
             drawing: Picture::black(320, 224),
             shown: Picture::black(320, 224),
             worker,
@@ -645,8 +659,27 @@ impl Saturn {
         if self.log_services {
             self.log.push(format!("cpu {c}: service {slot:08X} r4 {r4:08X} r5 {r5:08X} from {:08X}", self.cpu[c].pr));
         }
+        let mask = (self.cpu[c].sr >> 4) & 0xF;
+        if mask < 0xF {
+            self.sr_below_f[c] = mask;
+        }
         let mut result = 0;
         match slot {
+            bios::service::PRIORITY_CHANGE => {
+                self.log.push(format!("cpu {c}: priority change 0600026C (r4 {r4:08X} r5 {r5:08X}) from {:08X}", self.cpu[c].pr));
+                // only right after the caller's own SCU_MASK_SET of this R4 (the
+                // narrowing, 2026-10-28); otherwise it returns as the caller left it
+                if self.last_service[c] == bios::service::SCU_MASK_SET && self.ims_set_to[c] == r4 {
+                    if self.ims_before_set[c] != u32::MAX {
+                        self.bus.scu.write(0xA0, self.ims_before_set[c]);
+                        self.cpu[0].irl = self.bus.scu.irl;
+                    }
+                    if self.sr_below_f[c] != u32::MAX {
+                        self.cpu[c].sr = (self.cpu[c].sr & !0xF0) | self.sr_below_f[c] << 4;
+                    }
+                    self.log.push(format!("cpu {c}:   priority change restores IMS {:X} and the SR mask {:X}", self.ims_before_set[c], self.sr_below_f[c]));
+                }
+            }
             bios::service::SEM_ACQUIRE => {
                 let (w, bit) = ((r4 as usize & 0xFF) / 32, 1 << (r4 & 31));
                 result = (self.semaphores[w] & bit == 0) as u32;
@@ -686,6 +719,10 @@ impl Saturn {
                 self.bus.wram_h[a..a + 4].copy_from_slice(&f.to_be_bytes());
             }
             bios::service::SCU_MASK_SET | bios::service::SCU_MASK_CHANGE => {
+                if slot == bios::service::SCU_MASK_SET {
+                    self.ims_before_set[c] = self.bus.scu.ims;
+                    self.ims_set_to[c] = r4;
+                }
                 let ims = if slot == bios::service::SCU_MASK_SET { r4 } else { (self.bus.scu.ims & r4) | r5 };
                 self.bus.scu.write(0xA0, ims);
                 self.cpu[0].irl = self.bus.scu.irl;
@@ -765,6 +802,7 @@ impl Saturn {
             }
         }
         self.cpu[c].r[0] = result;
+        self.last_service[c] = slot;
     }
 
     /// An interrupt reached a handler set with SYS_SETSINT (`bios::DISPATCH_SAVED`): the CPU has
@@ -1252,6 +1290,10 @@ impl Saturn {
             self.sound_irq.put(w);
             self.int_handlers.put(w);
             self.semaphores.put(w);
+            self.ims_before_set.put(w);
+            self.sr_below_f.put(w);
+            self.last_service.put(w);
+            self.ims_set_to.put(w);
         });
         w.section(b"PICT", |w| {
             drawing.put(w);
@@ -1324,7 +1366,11 @@ impl Saturn {
             self.sound_n.get(r)?;
             self.sound_irq.get(r)?;
             self.int_handlers.get(r)?;
-            self.semaphores.get(r)
+            self.semaphores.get(r)?;
+            self.ims_before_set.get(r)?;
+            self.sr_below_f.get(r)?;
+            self.last_service.get(r)?;
+            self.ims_set_to.get(r)
         })?;
         r.section(b"PICT", |r| {
             self.drawing.get(r)?;
@@ -1568,6 +1614,49 @@ mod tests {
         assert_eq!(call(&mut s, REF, 0x41, 0), 0x0607_122E, "the function SYS_SETSINT set");
         call(&mut s, SET, 0x41, 0);
         assert_eq!(call(&mut s, REF, 0x41, 0), default, "restored to the default");
+    }
+
+    #[test]
+    fn the_priority_change_returns_with_the_masks_from_before_the_last_mask_set() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+        bios::fill_services(&mut s.bus);
+        let call = |s: &mut Saturn, slot: u32, r4: u32, r5: u32, mask: u32| {
+            s.cpu[0].pc = bios::SERVICE_ROM + (slot - bios::SERVICE_PAGE) / 2;
+            (s.cpu[0].r[4], s.cpu[0].r[5]) = (r4, r5);
+            s.cpu[0].sr = (s.cpu[0].sr & !0xF0) | mask << 4;
+            s.service(0);
+        };
+        use bios::service::{PRIORITY_CHANGE as PRIO, SCU_MASK_SET as SET};
+        // nothing saved yet: returns as the caller left it
+        s.bus.scu.write(0xA0, 0xBFFF);
+        call(&mut s, PRIO, 0xBFFF, 0x503, 0xF);
+        assert_eq!((s.bus.scu.ims, s.cpu[0].sr >> 4 & 0xF), (0xBFFF, 0xF), "no 06000340h: unchanged");
+        // Panzer Dragoon II Zwei's order: IMS B7FCh at mask 0, then BFFFh at mask Fh, then the call
+        call(&mut s, SET, 0x7000, 0, 0);
+        call(&mut s, SET, 0xB7FC, 0, 0);
+        call(&mut s, SET, 0xBFFF, 0x503, 0xF);
+        call(&mut s, PRIO, 0xBFFF, 0x503, 0xF);
+        assert_eq!(s.bus.scu.ims, 0xB7FC, "IMS from before the LAST 06000340h, not the first");
+        assert_eq!(s.cpu[0].sr >> 4 & 0xF, 0, "the SR mask of the last service call below Fh");
+        // R4 differs from the IMS the 06000340h wrote (Panzer Dragoon Saga disc 2's FFFFFFFFh): as left
+        call(&mut s, SET, 0xBFFF, 0, 0xF);
+        call(&mut s, PRIO, 0xFFFF_FFFF, 0x0600_5DEC, 0xF);
+        assert_eq!((s.bus.scu.ims, s.cpu[0].sr >> 4 & 0xF), (0xBFFF, 0xF), "R4 differs: unchanged");
+        // another service between the 06000340h and the call: as left
+        call(&mut s, SET, 0xB7FC, 0, 0);
+        call(&mut s, SET, 0xBFFF, 0, 0xF);
+        call(&mut s, bios::service::SEM_RELEASE, 2, 0, 0xF);
+        call(&mut s, PRIO, 0xBFFF, 0x503, 0xF);
+        assert_eq!((s.bus.scu.ims, s.cpu[0].sr >> 4 & 0xF), (0xBFFF, 0xF), "a service in between: unchanged");
+        // the matching case once more, then the state round trip
+        call(&mut s, SET, 0xB7FC, 0, 0);
+        call(&mut s, SET, 0xBFFF, 0x503, 0xF);
+        let state = s.save_state();
+        let mut t = Saturn::empty();
+        t.load_state(&state).unwrap();
+        call(&mut t, PRIO, 0xBFFF, 0x503, 0xF);
+        assert_eq!((t.bus.scu.ims, t.cpu[0].sr >> 4 & 0xF), (0xB7FC, 0), "the match restores, across a save state");
     }
 
     #[test]

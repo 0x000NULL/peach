@@ -113,6 +113,12 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   Seen, not identified, logged and returning 0:
   - 06000284h (R4 = 200h, R5 = 25F00000h; every IP);
   - 06000320h (R4 = 1; a clock change, SYS_CHGSYSCK named in TB#47, is a candidate);
+  - 0600026Ch: **its return state** (2026-10-28, the ruling; an observed hypothesis,
+    mechanism unknown; `bios::service::PRIORITY_CHANGE`, `_reports/peach-026c-return-model.md`): only
+    when the caller's most recent service call was 06000340h and R4 equals the IMS that call wrote,
+    it returns with IMS as it was before that 06000340h and the caller's SR mask as it was at its most
+    recent service call below Fh (each per CPU, each only if saved); otherwise as the caller left it.
+    PDZ2 and PDS1 meet it (06000340h(BFFFh) then 0600026Ch(BFFFh)); PDS discs 2 and 4 (R4 FFFFFFFFh) don't.
   - 0600026Ch: **closed 2026-10-28 (three iterations, the bound): it returns normally
     and its result is unused, so Peach's no-op (answers 0) stands.** Callers pass R4 = BFFFh at
     interrupt mask Fh; R5 is 503h (pdz2, PDS1 after their saves), 0/5Ch/1 (Bug Too! at boot), or

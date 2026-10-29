@@ -109,64 +109,79 @@ fn radiant_silvergun_title() {
     }
 }
 
-/// Panzer Dragoon II Zwei (USA) and Panzer Dragoon Saga (USA) (Disc 1), given room by +0Ch's
-/// R6 + 14h (a choice, `bup::FREE_BLOCKS_AT`), go past their save warnings and stop
-/// at 0600026Ch on a one-colour black picture. No picture golden while they are black (the
-/// decision, 2026-10-28, as with VF2; PDZ2's M3 attract golden, f360 2d94c593a1d916a4, is
-/// retired by that choice): these tripwires pin the behaviour instead. Title runs: slow in debug.
+/// Panzer Dragoon II Zwei (USA), Start held at frames 700-719, reaches its title by frame 960 (the
+/// logo over the stone, the copyright line) once the priority change returns with the masks it had
+/// before its all-masked section (`bios::service::PRIORITY_CHANGE`, the ruling
+/// 2026-10-28; it was a tripwire on the stall at 0600026Ch). Pinned at f960 under both schedules
+/// after the sheet review (2026-10-28). COMPAT known issue: the title-menu and intro-card text
+/// render as wrong glyphs; a re-pin is expected when that is fixed. Slow in debug.
 #[test]
-fn panzer_dragoon_ii_zwei_reaches_0600026c() {
-    // its save point: +0Ch for devices 0 and 1 (R6 + 14h non-zero), +10h writes PANDRA_ZWEI, +20h
-    let want = [(0x28, 0x0600_7F60), (0x0C, 0), (0x1C, 0), (0x0C, 1), (0x1C, 1), (0x1C, 0), (0x10, 0), (0x20, 0)];
-    reaches_0600026c("Panzer Dragoon II Zwei (USA)", &want, Some("PANDRA_ZWEI"), STALL_PDZ2);
-}
-
-#[test]
-fn panzer_dragoon_saga_reaches_0600026c() {
-    let want = [(0x0C, 2), (0x0C, 0), (0x1C, 0), (0x1C, 0), (0x0C, 0), (0x0C, 1), (0x0C, 0), (0x1C, 0), (0x1C, 0), (0x0C, 0)];
-    reaches_0600026c("Panzer Dragoon Saga (USA) (Disc 1)", &want, None, STALL_PDS1);
-}
-
-/// The frames at which the two titles first call 0600026Ch.
-const STALL_PDZ2: u32 = 183;
-const STALL_PDS1: u32 = 296;
-
-/// The tripwire for a stall with no picture to pin (2026-10-28): `dir`'s disc, run
-/// with no input under both schedules, makes exactly the backup library calls `want` (entry
-/// offset, R4), writes `written` if given, and first calls the unidentified service 0600026Ch
-/// (HLE-BIOS.md) at frame `at`. Whatever changes the path (0600026Ch answered, the backup model)
-/// fails it and asks for a new contact sheet.
-fn reaches_0600026c(dir: &str, want: &[(u32, u32)], written: Option<&str>, at: u32) {
+fn panzer_dragoon_ii_zwei_title() {
     let Some(roms) = peach_test::roms_dir() else {
         eprintln!("PEACH_ROMS unset: skipped");
         return;
     };
+    let dir = "Panzer Dragoon II Zwei (USA)";
     for sync in [peach_core::Sync::Slices(64), peach_core::Sync::Exact] {
         let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
         s.sync = sync;
-        let stalled = |s: &peach_core::Saturn| s.log.iter().any(|l| l.contains("unknown BIOS service 0600026C"));
-        while !stalled(&s) && s.frame() < 1200 {
+        for _ in 0..960 {
+            let next = s.frame() as u32 + 1;
+            if s.bus.smpc.pads[0].is_some() {
+                s.bus.smpc.pads[0] = Some(if (700..720).contains(&next) { peach_core::smpc::pad::START } else { 0 });
+            }
             s.run_frame();
         }
-        assert!(stalled(&s), "{dir}: no 0600026Ch by frame 1200 under {sync:?}: new contact sheet");
-        let calls: Vec<(u32, u32)> = s
-            .log
-            .iter()
-            .filter_map(|l| {
-                let (_, rest) = l.split_once("BUP entry +")?;
-                let offset = u32::from_str_radix(rest.get(..2)?, 16).ok()?;
-                let r4 = u32::from_str_radix(rest.split_once("(r4 ")?.1.get(..8)?, 16).ok()?;
-                Some((offset, r4))
-            })
-            .collect();
-        eprintln!("{dir} under {sync:?}: 0600026Ch at frame {}, calls {calls:X?}", s.frame());
-        assert_eq!(calls, want, "{dir}'s backup calls changed under {sync:?}: new contact sheet");
-        if let Some(name) = written {
-            assert!(s.log.iter().any(|l| l.contains(&format!("BUP file \"{name}\": write, result 0"))), "{dir}: {name} not written");
-        }
-        assert_eq!(s.frame() as u32, at, "{dir} reached 0600026Ch at another frame under {sync:?}: new contact sheet");
+        let pic = s.picture();
+        let hash = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
+        assert_eq!(format!("{hash:016x}"), "5a9b5ff30217738a", "PDZ2's title changed under {sync:?}: new contact sheet");
     }
 }
+
+/// Panzer Dragoon Saga (USA) (Disc 1), with no input, calls the priority change right after its own
+/// all-masked 06000340h (BFFFh), so its masks come back (`bios::service::PRIORITY_CHANGE`); its
+/// V-blank-in function then runs again and the flag its main loop polls (0604BC84h) cycles. The
+/// picture stays black (group A's next stall, PROGRESS), so this pins the behaviour, not a black
+/// hash (2026-10-28; it was a tripwire on the stall at 0600026Ch). Slow in debug.
+#[test]
+fn panzer_dragoon_saga_resumes_after_the_priority_change() {
+    let Some(roms) = peach_test::roms_dir() else {
+        eprintln!("PEACH_ROMS unset: skipped");
+        return;
+    };
+    let dir = "Panzer Dragoon Saga (USA) (Disc 1)";
+    for sync in [peach_core::Sync::Slices(64), peach_core::Sync::Exact] {
+        let mut s = peach_test::open(&roms.join(dir).join(format!("{dir}.cue"))).unwrap();
+        s.sync = sync;
+        let restored = |s: &peach_core::Saturn| s.log.iter().any(|l| l.contains("priority change restores"));
+        while !restored(&s) && s.frame() < 1200 {
+            s.run_frame();
+        }
+        assert!(restored(&s), "{dir}: no restoring priority change by frame 1200 under {sync:?}");
+        let at = s.frame();
+        assert_eq!(at, PDS1_RESTORE, "{dir} restored at another frame under {sync:?}: new contact sheet");
+        let vblank_in = s.dispatched[0x40];
+        let flag = |s: &peach_core::Saturn| s.bus.wram_h[0x4_BC84..0x4_BC88].to_vec();
+        let (mut last, mut changes) = (flag(&s), 0);
+        while s.frame() < at + PDS1_FRAMES {
+            s.run_frame();
+            let now = flag(&s);
+            changes += (now != last) as u32;
+            last = now;
+        }
+        let runs = s.dispatched[0x40] - vblank_in;
+        eprintln!("{dir} under {sync:?}: restored at frame {at}; V-blank-in ran {runs} times and the flag changed {changes} times in {PDS1_FRAMES} frames");
+        assert_eq!((runs, changes), (PDS1_RUNS, PDS1_CHANGES), "{dir}'s resumption changed under {sync:?}: new contact sheet");
+    }
+}
+
+/// PDS1's tripwire (measured 2026-10-28, the same under both schedules): the restoring call's
+/// frame, the frames watched after it, V-blank-in's runs and the flag's changes in them. Any change
+/// (the next stall fixed, or a regression) fails it and asks for a new contact sheet.
+const PDS1_RESTORE: u64 = 296;
+const PDS1_FRAMES: u64 = 600;
+const PDS1_RUNS: u64 = 21;
+const PDS1_CHANGES: u32 = 5;
 
 /// Daytona USA (USA), run with no input, stops on its own backup-memory warning (blue text; it
 /// never calls +0Ch without the start call's device flag) and holds it to frame 1800 at least; the
