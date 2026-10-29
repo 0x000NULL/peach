@@ -84,7 +84,7 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f33 | P.T.O. - Pacific Theater of Operations II (USA) | running (still changing) (f3600, 44) | running (still changing) (f3600, 44) | 0284h 0304h 0314h 0320h 0358h | +0C +14 | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it.  |
 | f34 | Quarterback Attack (USA) | exception (return PC 0603C100) (f180, 2) | exception (return PC 0603C100) (f180, 2) | 0284h 0330h | - | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it. 06000330h answered by the semaphore model (2026-10-28): its poll ends; still one colour by f60, now at 06000304h/06000314h **Group Z (2026-10-28):** its vector-0 exception was the FRT compare match with the vector number our boot left at 0; with the boot's on-chip vectors (HLE-BIOS.md) the census has no input static picture (f420, 6), Start run static picture (f420, 6) **CD-a (2026-10-28, parked after iteration 2):** its last load completes, then 48h + 11h FFFFFFh and no further CD command; STANDBY (provisional), DCHG, DRDY and BFUL at that point varied, none moved it |
 | f35 | Radiant Silvergun (Japan) | static picture (f180, 2) | running (still changing) (f3480, 37) | 0280h 0284h 0320h 0358h | +0C +10 +14 +20 +28 | row above |
-| f36 | Rayman (USA) (R2) | running (still changing) (f3600, 31) | static picture (f1680, 7) | 0284h 0320h 0358h | +0C |  |
+| f36 | Rayman (USA) (R2) | running (still changing) (f3600, 31) | static picture (f1680, 7) | 0284h 0320h 0358h | +0C | **Not a stall (census group R, 2026-10-28):** the Start run stops at "CHOOSE THE SAVE FORMAT: MEMORY / CARTRIDGE", which wants A. With the `rayman-play` schedule (Pad schedules below) it shows "YOUR MEMORY IS FULL" (a save-memory lead, below), the world map and the first level's gameplay. The presses are input, not a hack |
 | f37 | Robo Pit (USA) | static, one colour (f180, 2) | static, one colour (f180, 2) | 0284h 0320h | - | **CD-b (2026-10-28, parked after iteration 2):** it plays N sectors, disconnects the drive itself (30h FF00h) and then polls 51h forever without reading; the awaited event is unnamed (the count, BFUL, DRDY and 51h's other fields varied, none moved it). Reopened under M8 item 7 (CD timing) |
 | f38 | Shellshock (USA) | static, one colour (f2760, 4) | static, one colour (f2760, 4) | 0284h 0304h 0314h 0358h | +0C +14 | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it. **CD-c (2026-10-28):** not stalled on the CD: its stream continues at about the 1x rate (52h/61h of 20 sectors, partial reads, 06h answering 0 'interrupted', 3-6 sectors deleted a pass) with the buffer at our 200-sector limit; the static picture is the consumer's question, a case for M8 item 7 (CD timing and pacing) |
 | f39 | Shining Wisdom (USA) | running (still changing) (f3300, 16) | running (still changing) (f3600, 29) | 0284h 0304h 0314h 0320h 0330h 0334h | - | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it. **Waits on something other than the semaphore** (2026-10-28): its slave alternates acquire/release of 0Ah; its master releases 0Ah once and never acquires it. One colour by f60 |
@@ -96,6 +96,33 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 | f45 | Virtua Fighter Remix (USA) | running (still changing) (f3420, 3) | running (still changing) (f3600, 34) | 0284h 0320h 0358h | - |  |
 | f46 | VR Soccer (USA) | running (still changing) (f3480, 9) | running (still changing) (f3600, 18) | 0280h 0284h 0320h 0358h | +0C +14 |  |
 | f47 | X-Men vs. Street Fighter (Japan) (3M) | exception (return PC 06022AB8) (f960, 7) | exception (return PC 06022AB8) (f960, 7) | 0280h 0284h 0304h 0314h 0320h 0358h | +0C +1C | row above Group I (2026-10-28, observation only, MMPACK parked): the routine at 06022AB8h that V-blank-in's function calls is swept by a later write from the label that first wrote it: Bug Too!'s shape **M8 item 5 (2026-10-28, the MMPACK unparked):** it detects our 4 MB cart as TB#47 says (ID 5Ch), tests all 4 MB (20,000 read-backs match) and never uses it again. Without a cart it shows its own 4 MB warning at f240; with our 1 MB cart it takes the 4 MB path. Its fault is its own unpack (input byte-exact from the disc) writing over a routine its V-blank-in function still calls; the cart isn't the cause |
+
+## Pad schedules
+
+Named input paths for titles that wait on the pad (`--press FRAME+N:BUTTON`; frames are the machine's). The presses
+are input, not a hack.
+
+| Name | Disc | Presses | Reaches |
+|---|---|---|---|
+| `daytona-press` | Daytona USA (USA) | Start 700+20 | its title and Ranking screen (probe) |
+| Daytona's race | Daytona USA (USA) | Start 700, 960, 1050; C 1110, 1170, 1500 | the race's countdown (M8 item 3, a documented stall) |
+| `pdz2-press` | Panzer Dragoon II Zwei (USA) | Start 700+20 | its title (f960 golden; probe) |
+| Radiant Silvergun's title | Radiant Silvergun (Japan) | Start 700-719, 1000-1019 | its title (golden) |
+| `gh-play` | Guardian Heroes (USA) | Start 8800-10000 (every 300), C every 90 from 10500 | stage 1's gameplay (probe) |
+| `rayman-play` | Rayman (USA) (R2) | Start 700/1000/1300/1600+20 (the census's), A 1900+20, A 2200+20, C 2500/2900/3300+20 | the save-format menu (A: MEMORY), "memory full" (A: continue), the world map (C), the first level from about f3400 (census group R, 2026-10-28) |
+
+## Save-memory leads
+
+Titles whose save path shows something the backup HLE may answer wrongly. Observations only. Each is input to the
+backup work (06000358h's answer, BUP +0Ch), not a change on its own.
+
+- **Battle Arena Toshinden Remix (USA):** "An additional one block of free memory is required to save a game" with
+  R6 + 14h = 1FFh (a choice); it may read another field or unit (census, 2026-10-28).
+- **Rayman (USA) (R2):** "YOUR MEMORY IS FULL / NO SAVES WILL BE POSSIBLE" after choosing MEMORY, following 8 calls
+  of 06000358h (answered 0) and **no** access to the library's table (06000354h). 06000358h's iteration 1 (device 0
+  present, R0 = 1) couldn't reach the message: its runs used the census's Start-only presses (census group R,
+  2026-10-28).
+- **Highway 2000:** asks which memory device to use (the start call's device halfwords, unset; census, 2026-10-28).
 
 ## First-read fallback
 
@@ -154,6 +181,12 @@ and memory manager screens, exact BIOS boot timing.
 
   Each was varied on its held titles (CD-a, Shellshock, VF2, Robo Pit, PDS1) and released none, so they stay as
   recorded, with no observed effect.
+- **The periodic report's refresh during CD-DA play (T2, open; 2026-10-28):** Peach refreshes it
+  every 6.7 ms in every <PLAY>, CD-DA included. TB#8 §3.3(3) gives 13.3 ms for standard-speed play, but no document
+  says CD-DA play is standard-speed play. Our CD-DA position advances at 75 sectors a second (a choice, CD-BLOCK.md),
+  so the reported FAD changes on every other report. Nothing observed depends on it (Rayman's CD-DA, census group R,
+  `_reports/peach-R-result.md`). Recorded, not changed. The rest of a host's view during audio play (the current FAD,
+  end of play, repeats, PEND) agrees with TB#8 §4.2.
 
 ## Known limits of the dual-CPU schedule
 
