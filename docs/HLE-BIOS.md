@@ -131,7 +131,15 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
 
   Seen, not identified, logged and returning 0:
   - 06000284h (R4 = 200h, R5 = 25F00000h; every IP);
-  - 06000320h (R4 = 1; a clock change, SYS_CHGSYSCK named in TB#47, is a candidate);
+  - 06000320h (R4 = 1; tested as the clock change on 2026-10-20, not supported);
+  - 06000280h (2026-10-28, `_reports/peach-0280-result.md`): called once by about 17 discs, with arguments that
+    vary widely (VDP1's registers and VRAM in 9). Its answer (1, FFFFFFFFh, R4) changes nothing on its 7 stalled
+    callers, and a clock change at the call makes four of them worse with no SSHON after it. It stays unknown and
+    answers 0.
+  - **The clock change, by shape, has been tested on three slots, 0600026Ch, 06000320h and 06000280h, and none was
+    supported** (2026-10-28). **Don't re-test a slot as the clock change by shape alone without
+    new evidence** (a title's own behaviour that only a clock change explains: its dot-clock-dependent timing, or
+    SSHON after the call as ST-202 §3.0 implies).
   - 0600026Ch: **its return state** (2026-10-28, the ruling; an observed hypothesis,
     mechanism unknown; `bios::service::PRIORITY_CHANGE`, `_reports/peach-026c-return-model.md`): only
     when the caller's most recent service call was 06000340h and R4 equals the IMS that call wrote,
