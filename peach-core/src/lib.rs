@@ -598,6 +598,13 @@ impl Saturn {
                     None => "no vector".to_string(),
                 };
                 self.log.push(format!("cpu {c}: unhandled exception, {vector}, return PC {ret:08X}, SR {sr:08X}"));
+                // a CPU address error: the access it rejected
+                if bios::unhandled_vector(self.cpu[c].pc) == Some(sh2::vector::CPU_ADDRESS_ERROR)
+                    && let Some(r) = self.cpu[c].rejected
+                {
+                    let kind = if r.fetch { "fetch" } else if r.write { "write" } else { "read" };
+                    self.log.push(format!("cpu {c}:   address error: {kind} of {} bytes at {:08X}", r.size, r.addr));
+                }
                 // vector 0 is no exception: an on-chip source whose vector register holds 0
                 if bios::unhandled_vector(self.cpu[c].pc) == Some(0) {
                     let sources = self.cpu[c].onchip.describe_sources();

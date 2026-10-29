@@ -51,7 +51,7 @@ last CD commands too). Observation only (main e7af817); unknown services as Peac
 |---|---|---|---|---|---|---|
 | f01 | 3D Baseball (USA) | running (still changing) (f3600, 53) | running (still changing) (f3600, 23) | 0280h 0284h 0320h | - |  |
 | f02 | Alone in the Dark - One-Eyed Jack's Revenge (USA) | static, one colour (f360, 4) | static, one colour (f360, 4) | 0280h 0284h 0304h 0314h 0320h 0358h | +0C +1C |  |
-| f03 | Amok (USA) | running (still changing) (f3360, 30) | exception (return PC 06009004) (f3060, 11) | 0284h | - |  |
+| f03 | Amok (USA) | running (still changing) (f3360, 30) | exception (return PC 06009004) (f3060, 11) | 0284h | - | **A documented stall (group A, 2026-10-28):** after a Start press enters the main menu and the menu times out, the attract sequence's job (both CPUs) reads a long at 06077F72h (2 mod 4) in O_FAST.GFX: the disc's bytes and a 4-aligned load base, the offset the title's own. With no input there is no fault. **Open question:** why that offset is misaligned on this path (PROGRESS). Its title screen shows two short bars of coloured noise at the top (an open rendering item) |
 | f04 | Batman Forever - The Arcade Game (USA) | static picture (f720, 6) | static, one colour (f960, 6) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 |  |
 | f05 | Battle Arena Toshinden Remix (USA) | static picture (f240, 3) | static picture (f240, 3) | 0280h 0284h 0320h 0358h | +0C +14 | **Lead against the R6 + 14h choice:** "An additional one block of free memory is required to save a game" with R6 + 14h = 1FFh; it may read another field or unit |
 | f06 | Battle Arena Toshinden URA - Ultimate Revenge Attack (USA) | running (still changing) (f3600, 28) | static, one colour (f1380, 16) | 0280h 0284h 0320h | - |  |

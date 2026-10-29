@@ -92,6 +92,15 @@ pub enum Step {
     Yield,
 }
 
+/// An access a CPU address error rejected (diagnostics).
+#[derive(Clone, Copy, Debug)]
+pub struct Rejected {
+    pub addr: u32,
+    pub size: u8,
+    pub write: bool,
+    pub fetch: bool,
+}
+
 /// A data access in the watched range (diagnostics).
 #[derive(Clone, Copy, Debug)]
 pub struct Watched {
@@ -135,6 +144,9 @@ pub struct Sh2 {
     slot_target: Option<u32>,
     /// A CPU address error raised by the current instruction.
     address_error: bool,
+    /// Diagnostics: the last access a CPU address error rejected (Table 4.6), for the log at the
+    /// unhandled trap. Not saved in states.
+    pub rejected: Option<Rejected>,
     /// Instructions executed (for MIPS numbers and traces).
     pub instructions: u64,
     /// Set by the scheduler while the other CPU is behind this one in time: an access to the
@@ -178,6 +190,7 @@ impl Sh2 {
             int_block: false,
             slot_target: None,
             address_error: false,
+            rejected: None,
             instructions: 0,
             yield_shared: false,
             reference: false,
@@ -218,9 +231,10 @@ impl Sh2 {
 
     // ---- memory ------------------------------------------------------------------------------
 
-    fn misaligned(&mut self, addr: u32, size: u32) -> bool {
+    fn misaligned(&mut self, addr: u32, size: u32, write: bool) -> bool {
         if addr & (size - 1) != 0 {
             self.address_error = true;
+            self.rejected = Some(Rejected { addr, size: size as u8, write, fetch: false });
             return true;
         }
         false
@@ -304,7 +318,7 @@ impl Sh2 {
     }
 
     fn read16_raw<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
-        if self.misaligned(addr, 2) {
+        if self.misaligned(addr, 2, false) {
             return 0;
         }
         match addr >> 29 {
@@ -326,7 +340,7 @@ impl Sh2 {
     }
 
     fn read32_raw<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
-        if self.misaligned(addr, 4) {
+        if self.misaligned(addr, 4, false) {
             return 0;
         }
         match addr >> 29 {
@@ -353,6 +367,7 @@ impl Sh2 {
     fn fetch<B: Sh2Bus>(&mut self, bus: &mut B, addr: u32) -> u16 {
         if addr & 1 != 0 || addr >> 29 == 7 {
             self.address_error = true;
+            self.rejected = Some(Rejected { addr, size: 2, write: false, fetch: true });
             return 0x0009; // NOP; the address error is taken after it
         }
         if addr >> 29 == 0
@@ -438,7 +453,7 @@ impl Sh2 {
         if self.watch.is_some() {
             self.watched_access(addr, 2, v as u32, true);
         }
-        if self.misaligned(addr, 2) {
+        if self.misaligned(addr, 2, true) {
             return;
         }
         match addr >> 29 {
@@ -470,7 +485,7 @@ impl Sh2 {
         if self.watch.is_some() {
             self.watched_access(addr, 4, v, true);
         }
-        if self.misaligned(addr, 4) {
+        if self.misaligned(addr, 4, true) {
             return;
         }
         match addr >> 29 {
@@ -505,6 +520,7 @@ impl Sh2 {
         }
         if (addr >= 0xFFFF_FF00 && size == 1) || (addr < 0xFFFF_FF00 && size == 4) {
             self.address_error = true;
+            self.rejected = Some(Rejected { addr, size: size as u8, write: false, fetch: false });
             return 0;
         }
         if addr == 0xFFFF_FE92 {
@@ -522,6 +538,7 @@ impl Sh2 {
         }
         if (addr >= 0xFFFF_FF00 && size == 1) || (addr < 0xFFFF_FF00 && size == 4) {
             self.address_error = true;
+            self.rejected = Some(Rejected { addr, size: size as u8, write: true, fetch: false });
             return;
         }
         if addr == 0xFFFF_FE92 {
