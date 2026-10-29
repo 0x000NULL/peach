@@ -321,6 +321,27 @@ impl OnChip {
         best
     }
 
+    /// Every on-chip source and its interrupt settings, for the log when a vector 0 is taken
+    /// (diagnostics: the source, whether it requests now, its level and its vector number).
+    pub fn describe_sources(&self) -> String {
+        let f = &self.frt;
+        let frt_lvl = self.iprb >> 8 & 15;
+        let mut out = format!("IPRA {:04X} IPRB {:04X}", self.ipra, self.iprb);
+        let mut src = |name: &str, on: bool, lvl: u16, vec: u32| {
+            out += &format!("; {name} {}lvl {lvl:X} vec {vec:02X}h", if on { "REQUESTING " } else { "" });
+        };
+        src("divu", self.divu.dvcr & (OVF | OVFIE) == (OVF | OVFIE), self.ipra >> 12 & 15, self.divu.vcrdiv);
+        for (n, ch) in self.dma.iter().enumerate() {
+            src(&format!("dma{n} (chcr {:X})", ch.chcr), ch.chcr & (TE | IE) == (TE | IE), self.ipra >> 8 & 15, ch.vcr);
+        }
+        src(&format!("wdt (wtcsr {:02X})", self.wdt.wtcsr), self.wdt.wtcsr & 0x80 != 0, self.ipra >> 4 & 15, (self.vcrwdt >> 8) as u32);
+        let ftcsr = format!("frt (tier {:02X} ftcsr {:02X})", f.tier, f.ftcsr);
+        src(&format!("{ftcsr} ici"), f.ftcsr & ICF != 0 && f.tier & ICF != 0, frt_lvl, (self.vcrc >> 8) as u32);
+        src("oci", (f.ftcsr & OCFA != 0 && f.tier & 0x08 != 0) || (f.ftcsr & OCFB != 0 && f.tier & 0x04 != 0), frt_lvl, self.vcrc as u32 & 0x7F);
+        src("ovi", f.ftcsr & FOVF != 0 && f.tier & 0x02 != 0, frt_lvl, (self.vcrd >> 8) as u32);
+        out
+    }
+
     /// Reads an on-chip register. Returns the value and the cycles the access stalls (a DIVU
     /// access while it divides waits for it, p309). Sizes the CPU already rejected never come.
     pub fn read(&mut self, addr: u32, size: u32, now: u64) -> (u32, u64) {

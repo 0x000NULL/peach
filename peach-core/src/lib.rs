@@ -597,6 +597,11 @@ impl Saturn {
                     None => "no vector".to_string(),
                 };
                 self.log.push(format!("cpu {c}: unhandled exception, {vector}, return PC {ret:08X}, SR {sr:08X}"));
+                // vector 0 is no exception: an on-chip source whose vector register holds 0
+                if bios::unhandled_vector(self.cpu[c].pc) == Some(0) {
+                    let sources = self.cpu[c].onchip.describe_sources();
+                    self.log.push(format!("cpu {c}:   on-chip at vector 0: {sources}"));
+                }
                 self.halted[c] = true;
                 // the instruction trace keeps what led here (an idle CPU would push it out)
                 self.insn_limit = 0;
@@ -1141,6 +1146,8 @@ impl Saturn {
                 s.reference = self.engine_step;
                 s.cycles = at;
                 s.power_on(&mut self.bus);
+                // a data watch (diagnostics) goes on across the reset, with what it recorded
+                s.watch = self.cpu[1].watch.take();
                 self.cpu[1] = s;
                 self.slave_on = true;
                 self.halted[1] = false;
