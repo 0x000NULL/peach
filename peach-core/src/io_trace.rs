@@ -36,13 +36,36 @@ impl Device {
     }
 }
 
+/// Who drives a bus access (diagnostics): a CPU, a CPU's DMAC, the SCU's DMA or the SCU DSP's DMA.
+/// The bus knows; the CPU-side watch sees only the first two, the bus watch the SCU's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Master {
+    #[default]
+    Cpu,
+    Dmac,
+    ScuDma,
+    ScuDsp,
+}
+
+impl Master {
+    /// The prefix of a watch line's access kind ("" for a CPU's own: `read32`, `dma-read32`, ...).
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Master::Cpu => "",
+            Master::Dmac => "dma-",
+            Master::ScuDma => "scu-dma-",
+            Master::ScuDsp => "dsp-dma-",
+        }
+    }
+}
+
 /// One register's counts.
 #[derive(Default, Debug)]
 pub struct Register {
     pub reads: u64,
     pub writes: u64,
     pub last_read: u32,
-    /// Reads by PC (the reading CPU's PC as a location).
+    /// Reads by who read: (CPU 0/1, its PC as a location), or a DMA master's code ([`IoTrace::label`]).
     pub read_pcs: HashMap<(u8, u32), u64>,
 }
 
@@ -71,20 +94,31 @@ pub fn is_work_ram(addr: u32) -> bool {
 
 impl IoTrace {
     pub fn note(&mut self, cpu: usize, addr: u32, width: u8, write: bool, value: u32) {
+        self.note_by(cpu, Master::Cpu, addr, width, write, value);
+    }
+
+    /// An access by `master`; a DMA's reads are booked to the master, not to CPU `cpu`'s PC.
+    pub fn note_by(&mut self, cpu: usize, master: Master, addr: u32, width: u8, write: bool, value: u32) {
         if !self.on {
             return;
         }
+        let who = match master {
+            Master::Cpu => (cpu as u8 & 1, self.pc[cpu & 1]),
+            Master::Dmac => (2 + (cpu as u8 & 1), 0),
+            Master::ScuDma => (4, 0),
+            Master::ScuDsp => (5, 0),
+        };
         // an instruction fetch (at the PC, or PC + 2 for a delay slot) is not a data read
         let pc = self.pc[cpu & 1] & 0x07FF_FFFF;
-        let fetch = !write && width == 2 && matches!((addr & 0x07FF_FFFF).wrapping_sub(pc), 0 | 2);
+        let fetch = master == Master::Cpu && !write && width == 2 && matches!((addr & 0x07FF_FFFF).wrapping_sub(pc), 0 | 2);
         if self.ram && !write && !fetch && is_work_ram(addr) {
-            if self.vector[cpu & 1] {
+            if master == Master::Cpu && self.vector[cpu & 1] {
                 return;
             }
             let r = self.ram_reads.entry(addr & 0x07FF_FFFF).or_default();
             r.reads += 1;
             r.last_read = value;
-            *r.read_pcs.entry((cpu as u8, self.pc[cpu & 1])).or_default() += 1;
+            *r.read_pcs.entry(who).or_default() += 1;
             return;
         }
         if Device::of(addr).is_none() {
@@ -96,7 +130,17 @@ impl IoTrace {
         } else {
             r.reads += 1;
             r.last_read = value;
-            *r.read_pcs.entry((cpu as u8, self.pc[cpu & 1])).or_default() += 1;
+            *r.read_pcs.entry(who).or_default() += 1;
+        }
+    }
+
+    /// A reader's label: "cpu0@06004000" for a CPU at its PC, "dmac0"/"dmac1", "scu-dma", "dsp-dma".
+    pub fn label(&self, (c, pc): (u8, u32)) -> String {
+        match c {
+            0 | 1 => format!("cpu{c}@{pc:08X}"),
+            2 | 3 => format!("dmac{}", c - 2),
+            4 => "scu-dma".into(),
+            _ => "dsp-dma".into(),
         }
     }
 
@@ -116,7 +160,7 @@ impl IoTrace {
         for ((addr, width), r) in rs.into_iter().take(regs) {
             let mut by: Vec<_> = r.read_pcs.iter().collect();
             by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-            let labels: Vec<String> = by.iter().take(3).map(|((c, pc), n)| format!("cpu{c}@{pc:08X}:{n}")).collect();
+            let labels: Vec<String> = by.iter().take(3).map(|(k, n)| format!("{}:{n}", self.label(**k))).collect();
             out.push(format!(
                 "io {:?} {addr:08X}.{width} reads {} writes {} last-read {:X} {}",
                 Device::of(*addr).unwrap(),
@@ -144,7 +188,7 @@ impl IoTrace {
                 for (addr, r, n) in polled.into_iter().take(8) {
                     let mut by: Vec<_> = r.read_pcs.iter().collect();
                     by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-                    let labels: Vec<String> = by.iter().take(3).map(|((c, pc), k)| format!("cpu{c}@{pc:08X}:{k}")).collect();
+                    let labels: Vec<String> = by.iter().take(3).map(|(w, k)| format!("{}:{k}", self.label(**w))).collect();
                     out.push(format!("{tag} {addr:08X} loop-reads {n} reads {} last-read {:X} {}", r.reads, r.last_read, labels.join(" ")));
                 }
             }

@@ -77,6 +77,9 @@ pub trait Sh2Bus {
     /// Diagnostics: CPU `cpu`'s reads from now until `false` are its exception vector fetch,
     /// not data reads (the device summary leaves them out).
     fn vector_fetch(&mut self, _cpu: usize, _on: bool) {}
+    /// Diagnostics: CPU `cpu`'s DMAC drives the accesses from now until `false` (the io trace
+    /// books them to it, not to the CPU's PC).
+    fn dmac(&mut self, _cpu: usize, _on: bool) {}
 }
 
 /// What a step ended with, for the scheduler.
@@ -595,6 +598,7 @@ impl Sh2 {
             };
             let (mut sar, mut dar) = (c.sar, c.dar);
             let mut tcr = if c.tcr == 0 { 0x100_0000 } else { c.tcr };
+            bus.dmac(self.id, true);
             let (dm, sm) = (c.chcr >> 14 & 3, c.chcr >> 12 & 3);
             while tcr > 0 {
                 if sar >> 29 >= 2 || dar >> 29 >= 2 {
@@ -654,6 +658,7 @@ impl Sh2 {
                 dar = dar.wrapping_add(step(dm, unit));
                 tcr -= if ts == 3 { tcr.min(4) } else { 1 };
             }
+            bus.dmac(self.id, false);
             let c = &mut self.onchip.dma[ch];
             c.sar = sar;
             c.dar = dar;

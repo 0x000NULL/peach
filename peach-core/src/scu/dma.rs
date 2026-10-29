@@ -47,6 +47,14 @@ impl Bus {
             self.scu.dma[l].held = true;
             return;
         }
+        // its accesses are SCU DMA's, for the diagnostics (a start can come in the middle of a
+        // CPU's write)
+        let master = std::mem::replace(&mut self.master, crate::io_trace::Master::ScuDma);
+        self.scu_dma_run(l, now);
+        self.master = master;
+    }
+
+    fn scu_dma_run(&mut self, l: usize, now: u64) {
         let d = self.scu.dma[l];
         if let Some(log) = self.dma_log.as_mut() {
             let kind = if d.indirect() { "indirect, table" } else { "direct" };
@@ -228,27 +236,75 @@ struct DspPort<'a> {
     now: u64,
 }
 
+impl DspPort<'_> {
+    /// Runs `f` with the DSP's DMA as the bus master (diagnostics).
+    fn as_dsp<T>(&mut self, f: impl FnOnce(&mut Bus, u64) -> T) -> T {
+        let master = std::mem::replace(&mut self.bus.master, crate::io_trace::Master::ScuDsp);
+        let v = f(self.bus, self.now);
+        self.bus.master = master;
+        v
+    }
+}
+
 impl super::dsp::DspBus for DspPort<'_> {
     fn read32(&mut self, addr: u32) -> u32 {
-        self.bus.read32(0, addr & 0x07FF_FFFC, self.now)
+        self.as_dsp(|bus, now| bus.read32(0, addr & 0x07FF_FFFC, now))
     }
     fn write32(&mut self, addr: u32, v: u32) {
         let a = addr & 0x07FF_FFFC;
-        if b_bus(area(a)) {
-            self.bus.write16(0, a, (v >> 16) as u16, self.now);
-            self.bus.write16(0, a + 2, v as u16, self.now);
-        } else {
-            self.bus.write32(0, a, v, self.now);
-        }
+        self.as_dsp(|bus, now| {
+            if b_bus(area(a)) {
+                bus.write16(0, a, (v >> 16) as u16, now);
+                bus.write16(0, a + 2, v as u16, now);
+            } else {
+                bus.write32(0, a, v, now);
+            }
+        })
     }
     fn write16(&mut self, addr: u32, v: u16) {
-        self.bus.write16(0, addr & 0x07FF_FFFE, v, self.now);
+        self.as_dsp(|bus, now| bus.write16(0, addr & 0x07FF_FFFE, v, now))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Diagnostics: one access by each bus master (a CPU, its DMAC, SCU DMA, the SCU DSP's DMA)
+    /// is seen by the data watch and labelled by its master in the io trace, not booked to
+    /// cpu0's PC (the watchgap item, 2026-10-29).
+    #[test]
+    fn every_bus_master_is_watched_and_labelled() {
+        use super::super::dsp::DspBus;
+        use crate::io_trace::{IoTrace, Master};
+        use crate::sh2::Sh2Bus;
+        let mut bus = Bus::default();
+        bus.io_trace = Some(Box::new(IoTrace { on: true, ram: true, ..Default::default() }));
+        bus.watch = Some((0x0600_1000, 0x10, Vec::new()));
+        bus.io_trace.as_mut().unwrap().step(0, 0x0600_4000);
+        // the CPU's own read (the CPU-side watch records it; the bus watch leaves it to that)
+        bus.read32(0, 0x0600_1000, 10);
+        // its DMAC's read
+        bus.dmac(0, true);
+        bus.read32(0, 0x0600_1004, 20);
+        bus.dmac(0, false);
+        // SCU DMA level 0, direct, four bytes from 06001008h to 06002000h
+        bus.scu.dma[0] = crate::scu::DmaLevel { r: 0x0600_1008, w: 0x0600_2000, c: 4, ad: 0x102, ..Default::default() };
+        bus.scu_dma_start(0, 30);
+        // the DSP's DMA reading 0600100Ch
+        DspPort { bus: &mut bus, now: 40 }.read32(0x0600_100C);
+        assert_eq!(bus.master, Master::Cpu, "the master goes back to the CPU after each transfer");
+        let t = bus.io_trace.as_ref().unwrap();
+        let by = |a: u32| t.ram_reads[&a].read_pcs.keys().map(|k| t.label(*k)).collect::<Vec<_>>();
+        assert_eq!(by(0x0600_1000), ["cpu0@06004000"]);
+        assert_eq!(by(0x0600_1004), ["dmac0"]);
+        assert_eq!(by(0x0600_1008), ["scu-dma"]);
+        assert_eq!(by(0x0600_100C), ["dsp-dma"]);
+        // the SCU's DMA reads its source a byte at a time with a read add of 4 (`dma_copy`)
+        let seen: Vec<_> = bus.watch.as_ref().unwrap().2.iter().map(|w| (w.master, w.write, w.addr, w.size, w.cycles)).collect();
+        let scu = |a| (Master::ScuDma, false, a, 1, 30);
+        assert_eq!(seen, [scu(0x0600_1008), scu(0x0600_1009), scu(0x0600_100A), scu(0x0600_100B), (Master::ScuDsp, false, 0x0600_100C, 4, 40)]);
+    }
 
     #[test]
     fn table_counts_are_20_bits_at_every_level() {

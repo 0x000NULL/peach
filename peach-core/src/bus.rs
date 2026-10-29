@@ -67,6 +67,23 @@ pub struct Bus {
     /// FRT input captures signalled to each CPU (SINIT to the master, MINIT to the slave), for
     /// diagnostics.
     pub init_writes: [u64; 2],
+    /// Who drives the access now: a CPU, its DMAC, SCU DMA or the SCU DSP's DMA (diagnostics; the
+    /// io trace books a DMA's accesses to it). Not saved.
+    pub master: crate::io_trace::Master,
+    /// Diagnostics, off when None: the SCU's DMA and DSP-DMA accesses of (start, length) (addresses
+    /// without partition bits). The CPUs' and their DMACs' are in each `Sh2::watch`. Not saved.
+    pub watch: Option<(u32, u32, Vec<BusWatched>)>,
+}
+
+/// An SCU DMA or SCU DSP DMA access in the bus watch's range (diagnostics).
+#[derive(Clone, Copy, Debug)]
+pub struct BusWatched {
+    pub master: crate::io_trace::Master,
+    pub write: bool,
+    pub addr: u32,
+    pub size: u8,
+    pub value: u32,
+    pub cycles: u64,
 }
 
 fn mem(n: usize) -> Box<[u8]> {
@@ -98,6 +115,8 @@ impl Default for Bus {
             unmapped: 0,
             backup_accesses: [0; 2],
             init_writes: [0; 2],
+            master: crate::io_trace::Master::Cpu,
+            watch: None,
         }
     }
 }
@@ -452,11 +471,17 @@ impl Bus {
         }
     }
 
-    /// Notes a device-register access in the summary, when it is on.
+    /// Notes an access in the summary and, for the SCU's DMA masters, the bus watch, when on.
     #[inline]
-    fn io_note(&mut self, cpu: usize, a: u32, width: u8, write: bool, v: u32) {
+    fn io_note(&mut self, cpu: usize, a: u32, width: u8, write: bool, v: u32, now: u64) {
         if let Some(t) = self.io_trace.as_mut() {
-            t.note(cpu, a, width, write, v);
+            t.note_by(cpu, self.master, a, width, write, v);
+        }
+        if let Some((start, len, log)) = self.watch.as_mut() {
+            use crate::io_trace::Master;
+            if matches!(self.master, Master::ScuDma | Master::ScuDsp) && (a & 0x07FF_FFFF).wrapping_sub(*start) < *len {
+                log.push(BusWatched { master: self.master, write, addr: a, size: width, value: v, cycles: now });
+            }
         }
     }
 }
@@ -467,31 +492,34 @@ impl Sh2Bus for Bus {
             t.vector[cpu & 1] = on;
         }
     }
+    fn dmac(&mut self, _cpu: usize, on: bool) {
+        self.master = if on { crate::io_trace::Master::Dmac } else { crate::io_trace::Master::Cpu };
+    }
     fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
         let v = self.read8_raw(cpu, a, now);
-        self.io_note(cpu, a, 1, false, v as u32);
+        self.io_note(cpu, a, 1, false, v as u32, now);
         v
     }
     fn read16(&mut self, cpu: usize, a: u32, now: u64) -> u16 {
         let v = self.read16_raw(cpu, a, now);
-        self.io_note(cpu, a, 2, false, v as u32);
+        self.io_note(cpu, a, 2, false, v as u32, now);
         v
     }
     fn read32(&mut self, cpu: usize, a: u32, now: u64) -> u32 {
         let v = self.read32_raw(cpu, a, now);
-        self.io_note(cpu, a, 4, false, v);
+        self.io_note(cpu, a, 4, false, v, now);
         v
     }
     fn write8(&mut self, cpu: usize, a: u32, v: u8, now: u64) {
-        self.io_note(cpu, a, 1, true, v as u32);
+        self.io_note(cpu, a, 1, true, v as u32, now);
         self.write8_raw(cpu, a, v, now)
     }
     fn write16(&mut self, cpu: usize, a: u32, v: u16, now: u64) {
-        self.io_note(cpu, a, 2, true, v as u32);
+        self.io_note(cpu, a, 2, true, v as u32, now);
         self.write16_raw(cpu, a, v, now)
     }
     fn write32(&mut self, cpu: usize, a: u32, v: u32, now: u64) {
-        self.io_note(cpu, a, 4, true, v);
+        self.io_note(cpu, a, 4, true, v, now);
         self.write32_raw(cpu, a, v, now)
     }
     /// Approximate wait states per region (see the module note).

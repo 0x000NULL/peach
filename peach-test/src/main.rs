@@ -95,7 +95,7 @@ struct Args {
     /// fields, 2026-10-29).
     #[arg(long, requires = "hash_every")]
     hash_odd: bool,
-    /// Record both CPUs' data reads and writes of START,LEN[,FRAME] (hex, addresses without partition
+    /// Record every bus master's data reads and writes (both CPUs, their DMACs, SCU DMA and the SCU DSP's DMA, each line marked: read32, dma-read32, scu-dma-read8, dsp-dma-read32, ...) of START,LEN[,FRAME] (hex, addresses without partition
     /// bits; from FRAME on, decimal) and print them at the end (at most 4000 writes, then 4000 reads).
     #[arg(long)]
     watch: Option<String>,
@@ -238,6 +238,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         if let Some((s, l, _)) = watch.filter(|w| w.2 <= next) {
             for c in saturn.cpu.iter_mut().filter(|c| c.watch.is_none()) {
                 c.watch = Some((s, l, Vec::new()));
+            }
+            if saturn.bus.watch.is_none() {
+                saturn.bus.watch = Some((s, l, Vec::new()));
             }
         }
         if saturn.bus.smpc.pads[0].is_some() {
@@ -401,6 +404,19 @@ fn run(args: &Args) -> anyhow::Result<bool> {
                 };
                 println!("watch cpu {i}: {} pc {:08X} {rw}{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
             }
+        }
+    }
+    // the SCU's DMA and its DSP's DMA, in the same columns ("watch scu -:", no PC: no CPU drives them)
+    if let Some((_, _, log)) = &saturn.bus.watch {
+        let pick = |write: bool| -> Vec<&peach_core::bus::BusWatched> {
+            let all: Vec<_> = log.iter().filter(|w| w.write == write).collect();
+            let max = std::env::var("PEACH_WATCH_MAX").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
+            let n = all.len().min(max);
+            if std::env::var("PEACH_WATCH_LAST").is_ok() { all[all.len() - n..].to_vec() } else { all[..n].to_vec() }
+        };
+        for w in pick(true).into_iter().chain(pick(false)) {
+            let rw = if w.write { "write" } else { "read" };
+            println!("watch scu -: {} pc -------- {}{rw}{} {:08X} = {:0v$X}", w.cycles, w.master.prefix(), w.size * 8, w.addr, w.value, v = w.size as usize * 2);
         }
     }
     if args.tty {
