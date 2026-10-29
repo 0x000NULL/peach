@@ -366,10 +366,12 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     for (i, c) in saturn.cpu.iter().enumerate() {
         if let Some((_, _, log)) = &c.watch {
             // writes first, so a polling loop's reads can't crowd them out; the first 4000 of each,
-            // or with PEACH_WATCH_LAST=1 the last 4000 (what led up to the end of the run)
+            // or with PEACH_WATCH_LAST=1 the last 4000 (what led up to the end of the run); PEACH_WATCH_MAX
+            // sets another count
             let pick = |write: bool| -> Vec<&peach_core::sh2::Watched> {
                 let all: Vec<_> = log.iter().filter(|w| w.write == write).collect();
-                let n = all.len().min(4000);
+                let max = std::env::var("PEACH_WATCH_MAX").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
+                let n = all.len().min(max);
                 if std::env::var("PEACH_WATCH_LAST").is_ok() { all[all.len() - n..].to_vec() } else { all[..n].to_vec() }
             };
             for w in pick(true).into_iter().chain(pick(false)) {
