@@ -365,8 +365,14 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     for (i, c) in saturn.cpu.iter().enumerate() {
         if let Some((_, _, log)) = &c.watch {
-            // writes first, so a polling loop's reads can't crowd them out
-            for w in log.iter().filter(|w| w.write).take(4000).chain(log.iter().filter(|w| !w.write).take(4000)) {
+            // writes first, so a polling loop's reads can't crowd them out; the first 4000 of each,
+            // or with PEACH_WATCH_LAST=1 the last 4000 (what led up to the end of the run)
+            let pick = |write: bool| -> Vec<&peach_core::sh2::Watched> {
+                let all: Vec<_> = log.iter().filter(|w| w.write == write).collect();
+                let n = all.len().min(4000);
+                if std::env::var("PEACH_WATCH_LAST").is_ok() { all[all.len() - n..].to_vec() } else { all[..n].to_vec() }
+            };
+            for w in pick(true).into_iter().chain(pick(false)) {
                 let rw = if w.write { "write" } else { "read" };
                 println!("watch cpu {i}: {} pc {:08X} {rw}{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
             }
