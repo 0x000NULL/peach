@@ -30,7 +30,7 @@ d41b662018350dedad3ea7d28b0ccca352409deb  tests/roms/rotatetest/main.c
 356d737746c52930f980f07028eb3365888fa5f2  tests/roms/rotatetest/rot.h
 571ca3fa4ad0157abf6f7b8c42a856d2fe8bf05d  tests/roms/scutest/irq.S
 26ad69cb22859b015e6d5b4fdb5c61014306b832  tests/roms/scutest/main.c
-1a5c476d9f6e1781cafbf6313594c5b22735e9db  tests/roms/smpctest/main.c
+733c18b0f5a9525b08bb599cff693133d5c65311  tests/roms/smpctest/main.c
 5e59c8db56f5d226dcdf1c23eca525f7b22934d2  tests/roms/sndtest/irq.S
 b0250d6e663a2c7852a9067b91da27c6f9731810  tests/roms/sndtest/main.c
 9dcd1147e2db8068e2db19ce613e91cc77165b49  tests/roms/sndtest/snd.h
@@ -84,7 +84,7 @@ b5498e1193a3a704b1a120265e9f50e95b545b39  tests/roms/bin/rastertest.cue
 81e27fdcb27e36b6accd45b14d71f05af76d0820  tests/roms/bin/rotatetest.cue
 046fbf5090d98b70660ae3dfe21559e96b9bae12  tests/roms/bin/scutest.bin
 1312893e81bb8691ea712af7e508d35a2c925417  tests/roms/bin/scutest.cue
-0e2c55d0fde55cc7971d0be8b18f786cf278deb0  tests/roms/bin/smpctest.bin
+220db5f2bf5c65af7852cbdedb130cbc97f90f78  tests/roms/bin/smpctest.bin
 6899109a0311e6e9cdb14bda3e9e178c17ddf57e  tests/roms/bin/smpctest.cue
 fd62837f1172a0a64a35f682863a63309e39d7b3  tests/roms/bin/sndtest.bin
 182cbfe90e324efc7ab0cb109a433bf52e7aac8b  tests/roms/bin/sndtest.cue

@@ -4,6 +4,8 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- A title that sets the Saturn's clock now reads back the time it set (SMPC SETTIME).
+
 - Battle Arena Toshinden Remix no longer asks for one more block of free backup memory.
 
 - Titles see the Saturn's internal backup memory: Daytona USA saves and goes straight to its title

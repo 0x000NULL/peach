@@ -79,6 +79,39 @@ int main(void)
     /* a block would come 300 us (about 8000 clocks) after a continue: wait well past that */
     check("no pad block after break", wait_smpc_irq(20000), 0);
 
+    /* SETTIME (ST-169 p.56): IREG0-6 = year (BCD, two bytes), day-of-week and month (hex), day,
+       hour, minute, second (BCD). OREG31 holds the command code from when it begins (p.12);
+       STE is set; the next status block reads the time back (a second may tick) */
+    while (SMPC_SF & 1)
+        ;
+    SMPC_SF = 1;
+    SMPC_IREG(0) = 0x20;
+    SMPC_IREG(1) = 0x26;
+    SMPC_IREG(2) = 0x4A; /* Thursday, October */
+    SMPC_IREG(3) = 0x29;
+    SMPC_IREG(4) = 0x12;
+    SMPC_IREG(5) = 0x34;
+    SMPC_IREG(6) = 0x56;
+    SMPC_COMREG = 0x16;
+    check("SETTIME's code in OREG31 while it runs", SMPC_OREG(31), 0x16);
+    while (SMPC_SF & 1)
+        ;
+    SMPC_IREG(0) = 0x01;
+    SMPC_IREG(1) = 0x00; /* the status block alone */
+    SMPC_IREG(2) = 0xF0;
+    SMPC_SF = 1;
+    SMPC_COMREG = SMPC_INTBACK;
+    while (SMPC_SF & 1)
+        ;
+    check("STE after SETTIME", SMPC_OREG(0) & 0x80, 0x80);
+    check("year", SMPC_OREG(1) << 8 | SMPC_OREG(2), 0x2026);
+    check("weekday and month", SMPC_OREG(3), 0x4A);
+    check("day", SMPC_OREG(4), 0x29);
+    check("hour", SMPC_OREG(5), 0x12);
+    check("minute", SMPC_OREG(6), 0x34);
+    if (SMPC_OREG(7) != 0x56 && SMPC_OREG(7) != 0x57)
+        check("second", SMPC_OREG(7), 0x56);
+
     tty_print(failures ? "FAILED\n" : "PASS\n");
     tty_done(failures == 0);
     for (;;)

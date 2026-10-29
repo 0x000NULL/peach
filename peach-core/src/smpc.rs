@@ -166,6 +166,8 @@ impl Smpc {
             }
             0x1F => {
                 self.comreg = v;
+                // OREG31 is set when the SMPC begins command processing (p.12)
+                self.oreg[31] = v;
                 self.pending = Some((v, now));
                 return true;
             }
@@ -197,14 +199,18 @@ impl Smpc {
         match c {
             cmd::INTBACK => self.intback(seconds),
             cmd::SETSMEM => self.smem.copy_from_slice(&self.ireg[..4]),
-            cmd::SETTIME => self.ste = true,
+            cmd::SETTIME => {
+                self.ste = true;
+                if let Some(t) = settime_seconds(&self.ireg) {
+                    self.rtc_base = t.saturating_sub(seconds);
+                }
+            }
             cmd::RESENAB => self.resd = false,
             cmd::RESDISA => self.resd = true,
             cmd::CKCHG352 => self.dotsel = true,
             cmd::CKCHG320 => self.dotsel = false,
             _ => {}
         }
-        self.oreg[31] = c;
         if c != cmd::INTBACK || self.sr & 0x20 == 0 {
             self.sf = false;
         }
@@ -269,6 +275,26 @@ impl Smpc {
     }
 }
 
+/// SETTIME's parameters (p.56: IREG0-1 the year in BCD, IREG2 the day of the week in its high
+/// nibble and the month in hex in its low one, IREG3-6 day, hour, minute and second in BCD) as
+/// seconds after the cold-reset time, or None for a date before it. Choice: the day of the week
+/// follows the date (p.56 calls data that doesn't exist "undefined").
+fn settime_seconds(ireg: &[u8]) -> Option<u64> {
+    let bcd = |b: u8| (b >> 4) as i64 * 10 + (b & 15) as i64;
+    let (y, mo, d) = (bcd(ireg[0]) * 100 + bcd(ireg[1]), (ireg[2] & 15) as i64, bcd(ireg[3]));
+    let secs = bcd(ireg[4]) * 3600 + bcd(ireg[5]) * 60 + bcd(ireg[6]);
+    // days since 1970-01-01 of a proleptic Gregorian date
+    let days = |y: i64, m: i64, d: i64| {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+        era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+    };
+    let t = (days(y, mo, d) - days(1993, 12, 31)) * 86400 + secs - (23 * 3600 + 59 * 60 + 59);
+    u64::try_from(t).ok()
+}
+
 /// Date and time from seconds after 1993-12-31 23:59:59 (a Friday): (year, month, day, weekday
 /// 0 = Sunday, hour, minute, second).
 fn civil(t: u64) -> (u32, u32, u32, u32, u32, u32, u32) {
@@ -316,6 +342,28 @@ crate::fields!(Smpc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settime_sets_the_clock() {
+        // 2026-10-29 (a Thursday) 12:34:56, set at 100 s after power-on; read back 5 s later
+        let mut s = Smpc::default();
+        s.ireg[..7].copy_from_slice(&[0x20, 0x26, 0x4A, 0x29, 0x12, 0x34, 0x56]);
+        s.write(0x1F, cmd::SETTIME, 0);
+        assert_eq!(s.oreg[31], cmd::SETTIME, "OREG31 from the start of processing");
+        s.complete(100);
+        assert!(s.ste);
+        assert_eq!(civil(s.rtc_base + 105), (2026, 10, 29, 4, 12, 35, 1));
+        // the cold-reset time itself, and a date before it is ignored
+        let mut s = Smpc::default();
+        s.ireg[..7].copy_from_slice(&[0x19, 0x93, 0x5C, 0x31, 0x23, 0x59, 0x59]);
+        s.write(0x1F, cmd::SETTIME, 0);
+        s.complete(0);
+        assert_eq!(s.rtc_base, 0);
+        s.ireg[..7].copy_from_slice(&[0x19, 0x90, 0x01, 0x01, 0, 0, 0]);
+        s.write(0x1F, cmd::SETTIME, 0);
+        s.complete(0);
+        assert_eq!(s.rtc_base, 0);
+    }
 
     #[test]
     fn the_cold_reset_clock_and_a_day_later() {
