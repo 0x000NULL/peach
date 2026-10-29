@@ -4,6 +4,10 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- Titles that use the CPUs' compare-match or watchdog timer interrupts without setting their
+  vector numbers no longer stop with an exception (Corpse Killer, Daytona USA C.C.E., Quarterback
+  Attack, Custom Web Browser, PGA Tour 97 and Olympic Soccer).
+
 - A title that saves an interrupt's handler and sets it back while none was set no longer
   crashes on that interrupt (Olympic Soccer reaches its menus).
 

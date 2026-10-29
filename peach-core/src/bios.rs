@@ -182,6 +182,22 @@ pub const IP_ADDR: u32 = 0x0600_2000;
 pub const IP_ENTRY: u32 = IP_ADDR + 0x100;
 /// The FRT input-capture vector both CPUs' boots enable (ST-202 p8-10).
 pub const FRT_IC_VECTOR: u32 = 0x64;
+/// The FRT output-compare vector the boot leaves in VCRC's low half, on both CPUs. Observed from
+/// titles (the ruling, 2026-10-28; runtime trace, their vector use): five titles (one on its
+/// slave) install
+/// their compare-match handler at 65h and enable it without writing VCRC.
+pub const FRT_OC_VECTOR: u32 = 0x65;
+/// The WDT interval-timer vector the boot leaves in VCRWDT's WITV, on both CPUs. Observed from
+/// titles on the master (two titles install their handler at 68h and never
+/// write VCRWDT); the slave's is a choice (unobserved, 2026-10-28). BCMV stays 0.
+pub const WDT_IT_VECTOR: u32 = 0x68;
+
+/// The on-chip vector registers as the boot leaves them on both CPUs (VCRD, VCRDIV and VCRDMA
+/// keep the manual's reset value 0: no title has shown one).
+pub fn boot_vectors(o: &mut crate::sh2::onchip::OnChip) {
+    o.vcrc = (FRT_IC_VECTOR << 8 | FRT_OC_VECTOR) as u16;
+    o.vcrwdt = (WDT_IT_VECTOR << 8) as u16;
+}
 
 /// Titles whose boot enters the first-read program directly instead of the IP (the first-read
 /// fallback; CONTRIBUTING.md, COMPAT "First-read fallback"). Empty: since the BIOS ROM's pointer page

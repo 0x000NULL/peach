@@ -74,6 +74,18 @@ fn disptest_passes_under_both_schedules() {
     }
 }
 
+/// The boot's on-chip vectors (HLE-BIOS.md): VCRC 6465h and VCRWDT 6800h on both CPUs, and an
+/// FRT compare-match and a WDT interval interrupt taken at 65h and 68h with only their level and
+/// enable bits written.
+#[test]
+fn vcrtest_passes_under_both_schedules() {
+    for sync in [Sync::Exact, Sync::Slices(64)] {
+        let s = run_to_done("vcrtest", sync, 120);
+        assert_pass(&s, "vcrtest");
+        assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+}
+
 #[test]
 fn dsptest_passes() {
     for sync in [Sync::Exact, Sync::Slices(64)] {

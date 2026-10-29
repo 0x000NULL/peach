@@ -39,11 +39,28 @@ FFFFFh.
 the boot animation, the BIOS's checksum of itself, its CD player and its memory manager. Our test
 discs carry our own IP code at 100h, never Sega's security code bytes.
 
+## The on-chip vectors (both CPUs)
+
+The boot leaves VCRC = 6465h and VCRWDT = 6800h on both CPUs (`bios::boot_vectors`):
+- **FRT input capture 64h:** ST-202 p8-10.
+- **FRT output compare 65h:** observed from titles (the ruling, 2026-10-28; runtime trace, their
+  vector use). Five titles (one on its slave)
+  install their compare-match handler at 65h and enable it without ever writing VCRC. With 0 there, the
+  interrupt took vector 0 (exceptions group Z).
+- **WDT interval timer 68h:** observed from titles on the master the same way. On the
+  slave it is a CHOICE (unobserved): the same end state as the master.
+- **Not set:** VCRD (FRT overflow), VCRWDT's BCMV, VCRDIV and VCRDMA0/1 keep the SH7604's reset value 0, since no
+  title has shown one. The levels (IPRA/IPRB) are the titles' own, except the slave's FRT level 1 from its start
+  (ST-202).
+- **Checked by** `tests/roms/vcrtest` under both schedules: the values read back on both CPUs, and both interrupts
+  taken.
+
 ## The slave's start (SSHON)
 
 When the SMPC's SSHON completes (its documented duration after the write to COMREG), the slave
 powers on at that emulated time and traps to 01h in the ROM. The HLE sets VBR 06000400h, SP =
-STACK-S or 06001000h, the FRT input capture on (TIER 81h, vector 64h, level 1, IPRB 0100h),
+STACK-S or 06001000h, the FRT input capture on (TIER 81h, vector 64h, level 1, IPRB 0100h), the
+on-chip vectors below,
 SR = 0, and enters the slave's entry. It is entered directly rather than through an interrupt
 (CLEAN-ROOM "Choices on ambiguities"). The entry, in order:
 1. **The long at 06000250h** when a title set it (`bios::SLAVE_ENTRY_SLOT`). Observed at

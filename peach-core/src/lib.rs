@@ -453,8 +453,9 @@ impl Saturn {
         } else {
             bios::IP_ENTRY
         };
-        // the boot enables the FRT input capture on the master too (ST-202 p10)
-        m.onchip_mut().vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        // the boot enables the FRT input capture on the master too (ST-202 p10); the other
+        // on-chip vectors as observed (bios::boot_vectors)
+        bios::boot_vectors(m.onchip_mut());
         // SCU RSEL = 1: the boot ROM sets the SDRAM size (ST-210 No.34)
         self.bus.scu.rsel = 1;
         // NBG0/NBG1 coordinate increments 1.0 (ZMXIN/ZMYIN): their power-on 0 shows one
@@ -499,7 +500,7 @@ impl Saturn {
         s.r[15] = if sp != 0 { sp } else { bios::SLAVE_SP };
         let o = s.onchip_mut();
         o.iprb = 0x0100;
-        o.vcrc = (bios::FRT_IC_VECTOR as u16) << 8;
+        bios::boot_vectors(o);
         o.frt.tier = 0x81;
         s.sr = 0;
         // no entry set yet: idle until one is (bios::SLAVE_IDLE)
