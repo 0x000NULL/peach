@@ -122,22 +122,26 @@ impl IoTrace {
             ));
         }
         if self.ram {
-            // the RAM words the master's most frequent PCs read: what its loop polls
-            let mut hot: Vec<_> = self.pcs[0].iter().collect();
-            hot.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-            let hot: Vec<u32> = hot.iter().take(32).map(|(pc, _)| **pc).collect();
-            let mut polled: Vec<_> = self
-                .ram_reads
-                .iter()
-                .map(|(a, r)| (a, r, r.read_pcs.iter().filter(|((c, pc), _)| *c == 0 && hot.contains(pc)).map(|(_, n)| n).sum::<u64>()))
-                .filter(|(_, _, n)| *n > 0)
-                .collect();
-            polled.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)));
-            for (addr, r, n) in polled.into_iter().take(8) {
-                let mut by: Vec<_> = r.read_pcs.iter().collect();
-                by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-                let labels: Vec<String> = by.iter().take(3).map(|((c, pc), k)| format!("cpu{c}@{pc:08X}:{k}")).collect();
-                out.push(format!("ram {addr:08X} loop-reads {n} reads {} last-read {:X} {}", r.reads, r.last_read, labels.join(" ")));
+            // the RAM words each CPU's most frequent PCs read: what its loop polls ("ram" the
+            // master's, "ram1" the slave's)
+            for cpu in 0..2usize {
+                let mut hot: Vec<_> = self.pcs[cpu].iter().collect();
+                hot.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+                let hot: Vec<u32> = hot.iter().take(32).map(|(pc, _)| **pc).collect();
+                let mut polled: Vec<_> = self
+                    .ram_reads
+                    .iter()
+                    .map(|(a, r)| (a, r, r.read_pcs.iter().filter(|((c, pc), _)| *c as usize == cpu && hot.contains(pc)).map(|(_, n)| n).sum::<u64>()))
+                    .filter(|(_, _, n)| *n > 0)
+                    .collect();
+                polled.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)));
+                let tag = if cpu == 0 { "ram" } else { "ram1" };
+                for (addr, r, n) in polled.into_iter().take(8) {
+                    let mut by: Vec<_> = r.read_pcs.iter().collect();
+                    by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+                    let labels: Vec<String> = by.iter().take(3).map(|((c, pc), k)| format!("cpu{c}@{pc:08X}:{k}")).collect();
+                    out.push(format!("{tag} {addr:08X} loop-reads {n} reads {} last-read {:X} {}", r.reads, r.last_read, labels.join(" ")));
+                }
             }
         }
         for (c, m) in self.pcs.iter().enumerate() {
