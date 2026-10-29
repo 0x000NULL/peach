@@ -47,6 +47,9 @@ Each disc, 3600 frames: with no input, and with Start held at 700/1000/1300/1600
 one colour, a static picture, still running (changing after f3000), an unhandled exception (its return PC),
 0600026Ch, display off. `_reports/peach-m8-census` has the contact sheet (tile fNN) and the full table (the
 last CD commands too). Observation only (main e7af817); unknown services as Peach logs them (it answers 0).
+Since 2026-10-29 the census also hashes the field after each sample (`peach-test
+--hash-every 60 --hash-odd`: "odd frames"), so a title that changes its framebuffer every other field is seen in
+both fields.
 
 | Tile | Disc | No input | Start run | Unknown services | BUP entries | Notes |
 |---|---|---|---|---|---|---|

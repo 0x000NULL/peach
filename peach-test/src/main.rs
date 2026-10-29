@@ -91,6 +91,10 @@ struct Args {
     /// Print the picture's hash every N frames (a run of the same hash as one line).
     #[arg(long)]
     hash_every: Option<u32>,
+    /// With --hash-every, also hash the frame after each sample ("odd frames", the census's odd
+    /// fields, 2026-10-29).
+    #[arg(long, requires = "hash_every")]
+    hash_odd: bool,
     /// Record both CPUs' data reads and writes of START,LEN[,FRAME] (hex, addresses without partition
     /// bits; from FRAME on, decimal) and print them at the end (at most 4000 writes, then 4000 reads).
     #[arg(long)]
@@ -227,6 +231,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     let presses = args.press.iter().map(|p| parse_press(p)).collect::<anyhow::Result<Vec<_>>>()?;
     let mut pcm = Vec::new();
     let mut last: Option<(u64, u32)> = None;
+    let mut last_odd: Option<(u64, u32)> = None;
     let end = saturn.frame() as u32 + args.frames;
     for _ in 0..args.frames {
         let next = saturn.frame() as u32 + 1;
@@ -253,20 +258,20 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         }
         if let Some(n) = args.hash_every.filter(|&n| n > 0 && f % n == 0) {
             let pic = saturn.picture();
-            let h = peach_test::frame_hash(pic.width, pic.height, &pic.rgba);
-            match last {
-                Some((l, _)) if l == h => {}
-                _ => {
-                    if let Some((l, since)) = last {
-                        println!("frames {since}-{}: {l:016x}", f - n);
-                    }
-                    last = Some((h, f));
-                }
-            }
+            note_hash(&mut last, "frames", peach_test::frame_hash(pic.width, pic.height, &pic.rgba), f, n);
+        }
+        // the field after each sample: a title that changes its framebuffer every other field
+        // shows a different picture in each
+        if let Some(n) = args.hash_every.filter(|&n| args.hash_odd && n > 0 && f > n && (f - 1) % n == 0) {
+            let pic = saturn.picture();
+            note_hash(&mut last_odd, "odd frames", peach_test::frame_hash(pic.width, pic.height, &pic.rgba), f, n);
         }
     }
     if let Some((l, since)) = last {
         println!("frames {since}-{end}: {l:016x}");
+    }
+    if let Some((l, since)) = last_odd {
+        println!("odd frames {since}-{}: {l:016x}", end - (end - 1) % args.hash_every.unwrap_or(1));
     }
     if let Some(p) = &args.bup {
         let data: Vec<u8> = saturn.bus.backup.iter().skip(1).step_by(2).copied().collect();
@@ -423,6 +428,19 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         }
     }
     Ok(true)
+}
+
+/// --hash-every's sample `h` at frame `f`: prints the run that ends when the hash changes.
+fn note_hash(last: &mut Option<(u64, u32)>, what: &str, h: u64, f: u32, n: u32) {
+    match *last {
+        Some((l, _)) if l == h => {}
+        _ => {
+            if let Some((l, since)) = *last {
+                println!("{what} {since}-{}: {l:016x}", f - n);
+            }
+            *last = Some((h, f));
+        }
+    }
 }
 
 /// One --press: FRAME[+N]:BTN[+BTN...] -> (first frame, frames held, pad bits).
