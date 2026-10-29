@@ -4,6 +4,10 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- Titles that draw their sprites at 30 or 20 frames a second in VDP1's manual mode no longer lose them
+  on every other field: logos, intros and menus that showed black now show (Virtua Fighter Remix's player
+  select shows the fighter's profile).
+
 - A title that sets the Saturn's clock now reads back the time it set (SMPC SETTIME).
 
 - Battle Arena Toshinden Remix no longer asks for one more block of free backup memory.

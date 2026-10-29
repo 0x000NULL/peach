@@ -5,7 +5,10 @@
 //! end of V-blank: "erase/write is interrupted and the frame is changed", p40; FCM/FCT written
 //! after V-blank-out take effect at the next change, p38). At a change the buffer that stops
 //! being displayed is erased with EWDR over the EWLR/EWRR area in 1-cycle mode (it was "display
-//! and erase/write" during its field, Table 4.3) and in the manual erase modes; then drawing
+//! and erase/write" during its field, Table 4.3) and in erase & change (VBE, in V-blank, p40).
+//! A manual erase (FCM FCT = 1 0) latched at one change erases the displayed buffer at the next:
+//! it is "Display and erase/write" in the field between (Table 4.3(a) p.41; p.39 alone doesn't
+//! say before or during the display: a CHOICE, 2026-10-29). Then drawing
 //! starts if PTM = 10b. A drawing runs to its end at once; its end (CEF, the sprite-draw-end
 //! interrupt) comes after the cycles `draw::execute` estimates.
 
@@ -158,10 +161,13 @@ impl Vdp1 {
         let vbe = self.tvmr & 8 != 0;
         let one_cycle = mode & 2 == 0;
         let change = one_cycle || mode == 3;
-        let erase = one_cycle || mode == 2 || (vbe && mode == 3);
+        // a manual erase latched at the last change was done in the field just ended, while that
+        // buffer was shown ("Display and erase/write", Table 4.3(a) p.41)
+        let manual_erase = self.fcm_fct == 2;
+        let erase = one_cycle || manual_erase || (vbe && mode == 3);
         self.fcm_fct = mode;
         if erase {
-            // the displayed buffer was erased while shown (1-cycle) or is erased now (manual)
+            // the displayed buffer was erased while shown (1-cycle, manual), or in V-blank (VBE)
             let shown = self.draw_fb ^ 1;
             self.erase(shown);
         }
