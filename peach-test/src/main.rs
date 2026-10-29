@@ -373,7 +373,12 @@ fn run(args: &Args) -> anyhow::Result<bool> {
                 if std::env::var("PEACH_WATCH_LAST").is_ok() { all[all.len() - n..].to_vec() } else { all[..n].to_vec() }
             };
             for w in pick(true).into_iter().chain(pick(false)) {
-                let rw = if w.write { "write" } else { "read" };
+                let rw = match (w.dma, w.write) {
+                    (false, true) => "write",
+                    (false, false) => "read",
+                    (true, true) => "dma-write",
+                    (true, false) => "dma-read",
+                };
                 println!("watch cpu {i}: {} pc {:08X} {rw}{} {:08X} = {:0w$X}", w.cycles, w.pc, w.size * 8, w.addr, w.value, w = w.size as usize * 2);
             }
         }

@@ -110,6 +110,9 @@ pub struct Watched {
     pub size: u8,
     pub value: u32,
     pub cycles: u64,
+    /// The on-chip DMAC's access (its channel's transfer), not the CPU's own; `pc` is then the
+    /// instruction the CPU was at.
+    pub dma: bool,
 }
 
 pub struct Sh2 {
@@ -275,7 +278,16 @@ impl Sh2 {
     fn watched_access(&mut self, addr: u32, size: u8, v: u32, write: bool) {
         if let Some((start, len, log)) = self.watch.as_mut() {
             if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
-                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles });
+                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: false });
+            }
+        }
+    }
+
+    /// Records a DMAC access in the watched range (diagnostics; `watch`).
+    fn watched_dma(&mut self, addr: u32, size: u8, v: u32, write: bool) {
+        if let Some((start, len, log)) = self.watch.as_mut() {
+            if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
+                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: true });
             }
         }
     }
@@ -586,14 +598,26 @@ impl Sh2 {
                     0 => {
                         let v = bus.read8(self.id, s, now);
                         bus.write8(self.id, d, v, now);
+                        if self.watch.is_some() {
+                            self.watched_dma(s, 1, v as u32, false);
+                            self.watched_dma(d, 1, v as u32, true);
+                        }
                     }
                     1 => {
                         let v = bus.read16(self.id, s, now);
                         bus.write16(self.id, d, v, now);
+                        if self.watch.is_some() {
+                            self.watched_dma(s, 2, v as u32, false);
+                            self.watched_dma(d, 2, v as u32, true);
+                        }
                     }
                     2 => {
                         let v = bus.read32(self.id, s, now);
                         bus.write32(self.id, d, v, now);
+                        if self.watch.is_some() {
+                            self.watched_dma(s, 4, v, false);
+                            self.watched_dma(d, 4, v, true);
+                        }
                     }
                     _ => {
                         // 16 bytes: four longword reads then four writes; TCR counts longwords
@@ -604,6 +628,14 @@ impl Sh2 {
                         let writes = tcr.min(4);
                         for (i, x) in b.iter().take(writes as usize).enumerate() {
                             bus.write32(self.id, d + 4 * i as u32, *x, now);
+                        }
+                        if self.watch.is_some() {
+                            for (i, x) in b.iter().enumerate() {
+                                self.watched_dma(s + 4 * i as u32, 4, *x, false);
+                            }
+                            for (i, x) in b.iter().take(writes as usize).enumerate() {
+                                self.watched_dma(d + 4 * i as u32, 4, *x, true);
+                            }
                         }
                     }
                 }

@@ -411,3 +411,29 @@ fn the_yield_judges_table_matches_the_function_over_every_opcode() {
     // are the rest
     assert!((24576..40960).contains(&judged), "{judged} opcodes take the judge");
 }
+
+#[test]
+fn a_watch_records_the_dmacs_accesses_too() {
+    // the DMAC's reads and writes in a watched range are logged, marked as DMA (a data port read
+    // by the DMAC is not the CPU's own access, but a watch on it must still see it)
+    let (mut c, mut r) = machine(&[0x0009]);
+    for i in 0..4u32 {
+        r.write32(0, 0x2000 + 4 * i, 0x1111_0000 + i, 0);
+    }
+    c.watch = Some((0x2000, 0x1000, Vec::new()));
+    let ch = &mut c.onchip.dma[0];
+    ch.sar = 0x2000;
+    ch.dar = 0x2800;
+    ch.tcr = 4;
+    // longword units (TS 2), both addresses incrementing, auto-request, enabled
+    ch.chcr = 1 << 14 | 1 << 12 | 2 << 10 | 0x201;
+    c.onchip.dmaor = 1;
+    c.run_dma(&mut r);
+    let log = &c.watch.as_ref().unwrap().2;
+    let reads: Vec<_> = log.iter().filter(|w| w.dma && !w.write).map(|w| (w.addr, w.value)).collect();
+    let writes: Vec<_> = log.iter().filter(|w| w.dma && w.write).map(|w| (w.addr, w.value)).collect();
+    assert_eq!(reads, (0..4).map(|i| (0x2000 + 4 * i, 0x1111_0000 + i)).collect::<Vec<_>>());
+    assert_eq!(writes, (0..4).map(|i| (0x2800 + 4 * i, 0x1111_0000 + i)).collect::<Vec<_>>());
+    assert!(log.iter().all(|w| w.dma), "no CPU access in this transfer");
+    assert_eq!(r.read32(0, 0x280C, 0), 0x1111_0003);
+}
