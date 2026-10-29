@@ -180,6 +180,13 @@ mod tests {
         assert!(!t.ram_reads.contains_key(&0x0600_4000) && !t.ram_reads.contains_key(&0x0600_4002), "fetches at PC and PC + 2 are not data reads");
         assert_eq!((t.ram_reads[&0x0600_1000].reads, t.ram_reads[&0x0600_1000].last_read), (1, 7));
         assert!(t.summary(10, 3).iter().any(|l| l.starts_with("ram 06001000 loop-reads 1 ")), "{:?}", t.summary(10, 3));
+        // the slave's loop words get their own "ram1" lines, and the master's stay apart
+        t.step(1, 0x0600_8000);
+        t.note(1, 0x260F_FC48, 4, false, 0x260F_A16C);
+        t.note(1, 0x260F_FC48, 4, false, 0x260F_A16C);
+        let s = t.summary(10, 3);
+        assert!(s.iter().any(|l| l.starts_with("ram1 060FFC48 loop-reads 2 ") && l.contains("cpu1@06008000:2")), "{s:?}");
+        assert!(!s.iter().any(|l| l.starts_with("ram 060FFC48")), "{s:?}");
         t.on = false;
         t.note(0, 0x25F8_0004, 2, false, 1);
         assert_eq!(t.regs[&(0x05F8_0004, 2)].reads, 2, "nothing counted while off");
