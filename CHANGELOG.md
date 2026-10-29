@@ -4,6 +4,9 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- A title that saves an interrupt's handler and sets it back while none was set no longer
+  crashes on that interrupt (Olympic Soccer reaches its menus).
+
 - An exception with no handler is logged with its vector number (an illegal instruction, an
   address error, a TRAPA, ...) before the CPU halts.
 

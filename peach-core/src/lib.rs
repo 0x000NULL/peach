@@ -544,6 +544,16 @@ impl Saturn {
                 cpu.sr = cpu.read32(&mut self.bus, sp.wrapping_add(4)) & sh2::SR_MASK;
                 cpu.r[15] = sp.wrapping_add(8);
             }
+            bios::trap::INTERRUPT_STUB => {
+                // called as a function (through the dispatcher, or directly): returns to PR like
+                // the services
+                let v = bios::stub_vector(self.cpu[c].pc);
+                let n = &mut self.ignored[c][(v - bios::FIRST_INTERRUPT_VECTOR) as usize];
+                *n += 1;
+                if *n == 1 {
+                    self.log.push(format!("cpu {c}: interrupt vector {v:02X}h has no handler: its stub returned (logged once)"));
+                }
+            }
             bios::trap::BUP => {
                 let offset = bup::entry_offset(self.cpu[c].pc);
                 let cpu = &self.cpu[c];
@@ -698,6 +708,12 @@ impl Saturn {
                     0 => self.read_long(vbr + (r4 & 0x7F) * 4),
                     f => f,
                 };
+                // an interrupt with no function: its callable stub, not the RTE-style trap
+                // the vector holds (bios::INTERRUPT_STUB_ROM, an observed contract)
+                let n = r4 & 0x7F;
+                if (bios::FIRST_INTERRUPT_VECTOR..0x80).contains(&n) && result == bios::default_vector(n) {
+                    result = bios::interrupt_stub(n);
+                }
             }
             bios::service::SYS_SETSINT => {
                 let vbr = if r4 & 0x100 != 0 { bios::SLAVE_VBR } else { bios::MASTER_VBR };
@@ -1641,13 +1657,22 @@ mod tests {
             s.cpu[0].r[0]
         };
         use bios::service::{SINT_REFERENCE as REF, SYS_SETSINT as SET};
-        let default = s.read_long(bios::MASTER_VBR + 0x41 * 4);
-        assert_ne!(default, 0);
-        assert_eq!(call(&mut s, REF, 0x41, 0), default, "nothing set: the vector table's entry");
+        let stub = bios::interrupt_stub(0x41);
+        assert_eq!(call(&mut s, REF, 0x41, 0), stub, "nothing set: the callable stub, not the RTE trap");
         call(&mut s, SET, 0x41, 0x0607_122E);
         assert_eq!(call(&mut s, REF, 0x41, 0), 0x0607_122E, "the function SYS_SETSINT set");
         call(&mut s, SET, 0x41, 0);
-        assert_eq!(call(&mut s, REF, 0x41, 0), default, "restored to the default");
+        assert_eq!(call(&mut s, REF, 0x41, 0), stub, "restored to the default");
+        // a handler written straight into the vector (06000310h) is the answer
+        call(&mut s, bios::service::CPU_VECTOR_SET, 0x42, 0x0607_2000);
+        assert_eq!(call(&mut s, REF, 0x42, 0), 0x0607_2000, "the vector table's entry");
+        // the stub set back as a function runs and returns to PR (Olympic Soccer's order)
+        call(&mut s, SET, 0x41, stub);
+        s.cpu[0].pc = stub;
+        s.cpu[0].pr = 0x0600_4000;
+        s.hle(0, bios::trap::INTERRUPT_STUB);
+        assert!(s.log.iter().any(|l| l.contains("vector 41h has no handler: its stub returned")), "{:?}", s.log);
+        assert!(!s.halted[0]);
     }
 
     #[test]

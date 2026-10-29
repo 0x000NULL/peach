@@ -26,6 +26,9 @@ pub mod trap {
     pub const BUP: u8 = 0x07;
     /// The default target of an interrupt vector (40h on): logged once, then RTE.
     pub const IGNORED: u8 = 0x08;
+    /// The callable stub of an interrupt with no function ([`super::INTERRUPT_STUB_ROM`]):
+    /// logged once, then a return to PR.
+    pub const INTERRUPT_STUB: u8 = 0x09;
 }
 
 /// ROM addresses of Peach's code.
@@ -46,6 +49,13 @@ pub const UNHANDLED_ROM: u32 = 0x0000_3B00;
 pub const FIRST_INTERRUPT_VECTOR: u32 = 0x40;
 /// `IGNORED` traps, one per interrupt vector (`IGNORED_ROM + 2 * (v - 40h)`).
 pub const IGNORED_ROM: u32 = 0x0000_3A00;
+/// `INTERRUPT_STUB` traps, one per interrupt vector (`INTERRUPT_STUB_ROM + 2 * (v - 40h)`):
+/// what [`service::SINT_REFERENCE`] answers for an interrupt that has no function, so the answer
+/// is callable as a function. An observed contract (the ruling 2026-10-28; no
+/// allowed document gives the BIOS's own answer): observed at run time from a
+/// title that reads 06000304h(4Bh), sets the answer back with SYS_SETSINT and is then called
+/// through the dispatcher; ten discs in the census re-install that answer the same way.
+pub const INTERRUPT_STUB_ROM: u32 = 0x0000_3C00;
 /// The service trampolines: slot `n` of the service page points at `SERVICE_ROM + 2n`.
 pub const SERVICE_ROM: u32 = 0x0000_1000;
 /// The dispatcher's entries, one per interrupt number SYS_SETSINT takes (the master's 0-7Fh,
@@ -217,6 +227,9 @@ pub fn image() -> Box<[u8]> {
         put32(&mut rom, v * 4, default_vector(v));
         put16(&mut rom, default_vector(v), 0xF000 | trap::IGNORED as u16);
     }
+    for v in FIRST_INTERRUPT_VECTOR..128 {
+        put16(&mut rom, interrupt_stub(v), 0xF000 | trap::INTERRUPT_STUB as u16);
+    }
     // the "Sega Saturn" string a ROM identifies itself with is not reproduced; ours says PEACH
     rom[0x800..0x810].copy_from_slice(b"PEACH HLE BIOS  ");
     rom
@@ -243,6 +256,15 @@ pub fn is_default_vector(entry: u32) -> bool {
 /// The CPU vector an `UNHANDLED` trap at `pc` stands for (none for [`UNHANDLED_ENTRY`]).
 pub fn unhandled_vector(pc: u32) -> Option<u32> {
     (UNHANDLED_ROM..UNHANDLED_ROM + 2 * FIRST_INTERRUPT_VECTOR).contains(&pc).then(|| (pc - UNHANDLED_ROM) / 2)
+}
+
+/// The callable stub of interrupt vector `v` (40h-7Fh), and back.
+pub fn interrupt_stub(v: u32) -> u32 {
+    INTERRUPT_STUB_ROM + 2 * (v - FIRST_INTERRUPT_VECTOR)
+}
+
+pub fn stub_vector(pc: u32) -> u32 {
+    FIRST_INTERRUPT_VECTOR + (pc - INTERRUPT_STUB_ROM) / 2
 }
 
 /// The interrupt vector an `IGNORED` trap at `pc` stands for.
@@ -322,6 +344,10 @@ mod tests {
         // the traps stay clear of the backup library's area
         assert!(IGNORED_ROM >= crate::bup::TRAPS + 2 * crate::bup::ENTRIES);
         assert!(UNHANDLED_ROM >= IGNORED_ROM + 2 * (128 - FIRST_INTERRUPT_VECTOR));
+        assert!(INTERRUPT_STUB_ROM >= UNHANDLED_ROM + 2 * FIRST_INTERRUPT_VECTOR);
+        assert!(interrupt_stub(128) <= BIOS_SIZE as u32);
+        assert_eq!(op(interrupt_stub(0x4B)), 0xF000 | trap::INTERRUPT_STUB as u16);
+        assert_eq!(stub_vector(interrupt_stub(0x4B)), 0x4B);
         assert!(UNHANDLED_ROM + 2 * FIRST_INTERRUPT_VECTOR <= BIOS_SIZE as u32);
     }
 }

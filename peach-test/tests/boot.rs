@@ -62,6 +62,18 @@ fn scutest_passes_under_both_schedules_alike() {
     assert_eq!(sliced.frame(), exact.frame());
 }
 
+/// The dispatcher's observed contract (HLE-BIOS.md): a SYS_SETSINT function returns by RTS with
+/// the interrupted registers kept, and 06000304h's answer for an interrupt with no function runs
+/// as one when it is set back.
+#[test]
+fn disptest_passes_under_both_schedules() {
+    for sync in [Sync::Exact, Sync::Slices(64)] {
+        let s = run_to_done("disptest", sync, 120);
+        assert_pass(&s, "disptest");
+        assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+}
+
 #[test]
 fn dsptest_passes() {
     for sync in [Sync::Exact, Sync::Slices(64)] {

@@ -9,6 +9,8 @@
 c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 813103c2b4032654075b9871b8f1a0aba1e31515  tests/roms/cputest/main.c
 5077d1ca2fc5503cfb598cb01026dc83c947f80c  tests/roms/cputest/ops.S
+803d1c6c3ad1efc0a523df17947a9a56ab317b2c  tests/roms/disptest/main.c
+751fe35706b7a58b07c4e664084c653a22c41ef6  tests/roms/disptest/regs.S
 7bd0c52ba3ae06f9edab4cc73129d5d08345b372  tests/roms/dsptest/main.c
 4ad0e04f52442e80cf49f0a2c011c7881e8c015b  tests/roms/dualcpu/main.c
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
@@ -56,6 +58,8 @@ a4767cc3a47cdfbe69ff4ce02e33688b59be39f9  tests/roms/vdp2test/vdp2.h
 16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
 2bb7965996ed36f181be22c8baa008de7968c2f5  tests/roms/bin/cputest.bin
 b87aaaee71811ec5c85ce0993081e977407cde6c  tests/roms/bin/cputest.cue
+35794d9603a0d3b6884375bdd7eda29494c1cf56  tests/roms/bin/disptest.bin
+0f7bae0858f3b19d35c697ae11db1bbbdc939b46  tests/roms/bin/disptest.cue
 0e46be3f72767195f835dc7ba1494bd89a0c9cf5  tests/roms/bin/dsptest.bin
 6d5db11c7bdb6a9e6196735b98fb5294a87f8ea2  tests/roms/bin/dsptest.cue
 c35d3b7305abf49706dc6471eced64270c211f87  tests/roms/bin/dualcpu.bin
