@@ -146,6 +146,14 @@ and memory manager screens, exact BIOS boot timing.
   with 20h). **OPEN = 6 and NODISC = 7 are PROVISIONAL**: ST-38's list order only, never exercised
   (no exit title opens the tray on its path). basket's disc-probe cases (no disc, tray open) may
   exercise them later (2026-10-28: proposal only, not now).
+- **Known divergences from TB#8's drive timing, not modelled** (2026-10-28; M8 item 7 iteration 1,
+  `_reports/peach-item7-it1-result.md`):
+  - no <BUSY> or <SEEK> status during transitions (ST-038 §4.1 Fig 4.1; no durations documented);
+  - no PEND after a seek without repeat (TB#8, Table 4.5);
+  - the status stays <PLAY> when the buffer fills (TB#8 §4.2(7) says <PAUSE>).
+
+  Each was varied on its held titles (CD-a, Shellshock, VF2, Robo Pit, PDS1) and released none, so they stay as
+  recorded, with no observed effect.
 
 ## Known limits of the dual-CPU schedule
 
