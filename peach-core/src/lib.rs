@@ -67,9 +67,33 @@ impl Sync {
     }
 }
 
-/// CPU clocks (SMPC p13): the 320 and 352 modes, NTSC.
+/// CPU clocks (SMPC p13): the 320 and 352 modes, NTSC and PAL.
 pub const CLOCK_320_NTSC: u64 = 26_874_100;
 pub const CLOCK_352_NTSC: u64 = 28_636_400;
+pub const CLOCK_320_PAL: u64 = 26_687_500;
+pub const CLOCK_352_PAL: u64 = 28_437_500;
+
+/// The machine's TV standard: a PAL Saturn has the PAL clocks (SMPC p13), TVSTAT's PAL flag and
+/// 313-line fields (`vdp2::LINES_PAL`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tv {
+    Ntsc,
+    Pal,
+}
+
+impl Tv {
+    /// For a disc's IP.BIN area symbols (ST-040): PAL only for a disc that lists E and none of J,
+    /// T and U (a CHOICE, 2026-10-28; the disc can't say which machine it's in),
+    /// unless `PEACH_REGION=pal` or `ntsc` says otherwise.
+    pub fn for_areas(areas: &str) -> Tv {
+        match std::env::var("PEACH_REGION").as_deref() {
+            Ok("pal") => return Tv::Pal,
+            Ok("ntsc") => return Tv::Ntsc,
+            _ => {}
+        }
+        if areas.contains('E') && !areas.contains(['J', 'T', 'U']) { Tv::Pal } else { Tv::Ntsc }
+    }
+}
 
 /// The TTY mailbox our test programs write (tests/roms/common/mrt.h).
 pub const TTY_ADDR: u32 = 0x060F_F000;
@@ -370,14 +394,34 @@ impl Saturn {
 
     /// A machine with the disc in the tray, booted through the HLE BIOS: the disc's IP.BIN and
     /// first-read file are loaded and the master enters the IP code.
-    pub fn with_disc(mut disc: disc::Disc) -> Result<Saturn, disc::DiscError> {
+    pub fn with_disc(disc: disc::Disc) -> Result<Saturn, disc::DiscError> {
+        Saturn::with_disc_tv(disc, None)
+    }
+
+    /// `with_disc` in the machine `tv`, or the one the disc's areas pick (`Tv::for_areas`).
+    pub fn with_disc_tv(mut disc: disc::Disc, tv: Option<Tv>) -> Result<Saturn, disc::DiscError> {
         let ip = disc::ip::read_header(&mut disc)?;
         let mut s = Saturn::new();
+        s.set_tv(tv.unwrap_or_else(|| Tv::for_areas(&ip.areas)));
         s.bus.cart = cart::Cart::new(cart::CartKind::for_peripherals(&ip.peripherals));
         s.bus.cd = cdb::Cdb::with_disc(disc, s.clock);
         s.ip = Some(ip);
         s.boot_master()?;
         Ok(s)
+    }
+
+    /// Makes this a `tv` machine, at power-on (time 0, before the first field).
+    fn set_tv(&mut self, tv: Tv) {
+        let pal = tv == Tv::Pal;
+        self.bus.vdp2.pal = pal;
+        self.clock = if pal { CLOCK_320_PAL } else { CLOCK_320_NTSC };
+        self.bus.cd.clock = self.clock;
+        self.frame_end = self.bus.vdp2.field_start + self.bus.vdp2.field_cycles();
+    }
+
+    /// The machine's TV standard.
+    pub fn tv(&self) -> Tv {
+        if self.bus.vdp2.pal { Tv::Pal } else { Tv::Ntsc }
     }
 
     /// A machine with no disc (the tray empty): the master parks in Peach's BIOS.
@@ -1169,7 +1213,12 @@ impl Saturn {
                 // the sample clock carries on from the last sample in the new clock
                 self.sound_base += self.sound_n * self.clock / scsp::SAMPLE_RATE;
                 self.sound_n = 0;
-                self.clock = if wide { CLOCK_352_NTSC } else { CLOCK_320_NTSC };
+                self.clock = match (wide, self.bus.vdp2.pal) {
+                    (false, false) => CLOCK_320_NTSC,
+                    (true, false) => CLOCK_352_NTSC,
+                    (false, true) => CLOCK_320_PAL,
+                    (true, true) => CLOCK_352_PAL,
+                };
                 // the CD block keeps its time in SH-2 cycles too
                 self.bus.cd.clock = self.clock;
                 // a clock change resets the slave (ST-202 p7); the field restarts in the new
@@ -1204,7 +1253,7 @@ impl Saturn {
         }
     }
 
-    /// Runs one frame: one field of the screen timing (263 lines).
+    /// Runs one frame: one field of the screen timing (263 lines; PAL 313).
     ///
     /// Both schedules order every cache-through access (shared memory, MINIT/SINIT, the SMPC,
     /// the SCU) after everything the other CPU did before it, and fire every device event when

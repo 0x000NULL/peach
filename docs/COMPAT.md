@@ -12,6 +12,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | scutest | scutest.cue | PASS under both schedules: TVSTAT V-blank, 263 H-blank-ins a field, V-blank-in at line 224, taking an interrupt clears IST, Timer 0 at its line, Timer 1 on the Timer 0 line / every line / never when too long, DMA levels 0-2 (GO, B-bus, write add 32, indirect, update bits, V-blank-in start), DMA-illegal, the SMPC interrupt | `boot.rs` |
 | dsptest | dsptest.cue | PASS: a DSP program loaded through PPAF/PPD sums work RAM it fetched by DMA in an LPS loop and writes the sum back by DMA; ENDI's status, E cleared on read, PDA/PDD read-back | `boot.rs` |
 | disptest | disptest.cue | PASS under both schedules: the dispatcher's observed contract (HLE-BIOS.md): a SYS_SETSINT function in C returns by RTS with the interrupted R0-R7, PR, MACH and MACL kept; 06000304h's answer for V-blank-out (no function) set back with SYS_SETSINT runs as a function. It fails (an address error) on the RTE-trap answer it replaces | `boot.rs` |
+| paltest | paltest.cue | PASS under both schedules (its disc lists area E only: a PAL machine): TVSTAT's PAL flag, the area code Ch, 313 H-blank-ins a field, V-blank-in at line 224 and, in the PAL-only 256-line mode, at 256; 249-250 fields in 5 seconds of the SMPC's RTC (ST-169's PAL clock over 1708 x 313) in the 320 mode and again after CKCHG352 (28.4375 MHz over 1820 x 313). It fails on the NTSC-only machine (263 lines, 300 fields) | `boot.rs` |
 | vcrtest | vcrtest.cue | PASS under both schedules: the boot's on-chip vectors read back on both CPUs (VCRC 6465h, VCRWDT 6800h; VCRD, VCRDIV, VCRDMA0/1 0), then an FRT compare-match A interrupt at 65h and a WDT interval interrupt at 68h, with only their level and enable bits written, as the titles do. It fails on the boot that left VCRC 6400h and VCRWDT 0 (the compare match took vector 0) | `boot.rs` |
 | vdp1test | vdp1test.cue | PASS: one of every part each frame (normal/scaled/distorted sprites in each color mode, polygon, polyline, line, Gouraud, half-transparency, clipping, local coordinates), EDSR CEF polled, MODR/COPR; 30 framebuffer pixels checked; golden `2af0a197e70cd5fc` (approved 2026-10-18) | `vdp1.rs` |
 | vdp1cover | vdp1cover.cue | PASS: eleven distorted sprites (convex, concave, bow-tie, triangle, line, point, slivers, off the edges, large), each its own color; every pixel of the 320 x 224 clip equals docs/VDP1.md's rule for its shape; golden `3205aa7fb7e29286` (approved 2026-10-20) | `vdp1.rs` |
@@ -146,6 +147,15 @@ and memory manager screens, exact BIOS boot timing.
 | Title | What it needs |
 |---|---|
 | Madden NFL 98 (USA) | **Needs an undocumented BIOS entry (TRAPA #21h)** (2026-10-28; group T). At about f440 (boot/attract, both census runs) it executes TRAPA #21h, a vector that neither its own code nor any BIOS service ever sets (watched from boot on both CPUs). So it relies on the boot ROM's own vector-21h code, which no allowed document describes. Unlike the services we model (named in ST-079B's list, only the slot observed), it has no documented function at all, so it is not HLE'd. Peach halts there with the vector logged. |
+
+## PAL (M8 item 6, 2026-10-29)
+
+PEACH_ROMS has no PAL disc. A disc whose IP.BIN lists area E and none of J, T, U runs on a PAL machine:
+ST-169's PAL clocks (26.6875 MHz, 28.4375 MHz after CKCHG352), ST-058's TVSTAT PAL flag and 256-line mode, and
+313-line fields (a choice, CLEAN-ROOM "Choices on ambiguities"). `PEACH_REGION=pal|ntsc`
+overrides. **Checked by our own `paltest`** (above) only, under both schedules. Through peach-ffi (the apps and
+`peach`) a disc still runs NTSC: CORE-ABI v1.8 is frozen and reports the NTSC field rate; PAL there waits on a new
+revision.
 
 ## Known limits of the system clock (open question)
 

@@ -39,8 +39,12 @@ mkdisc() {
 for b in "$ROMS"/build/*.bin; do
     name="$(basename "$b" .bin)"
     upper="$(echo "$name" | tr '[:lower:]' '[:upper:]')"
+    # a program's areas file gives its IP.BIN area symbols (paltest: "E", a PAL machine), else
+    # mkdisc's default
+    areas=()
+    [ -f "$ROMS/$name/areas" ] && areas=(--areas "$(tr -d '[:space:]' < "$ROMS/$name/areas")")
     mkdisc --first "tests/roms/build/$name.bin" --ip-code tests/roms/build/ip.code --name "$upper.BIN" --title "PEACH $upper" \
-        --product "PEACH-TEST" --out "tests/roms/bin/$name"
+        --product "PEACH-TEST" "${areas[@]}" --out "tests/roms/bin/$name"
 done
 compiler="$(cat "$ROMS/build/compiler.txt")"
 rm -rf "$ROMS/build"

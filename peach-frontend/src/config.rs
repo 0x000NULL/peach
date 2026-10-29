@@ -20,8 +20,9 @@ pub const FIELD_SECS: f64 =
     (peach_core::vdp2::LINES_NTSC as u64 * peach_core::vdp2::LINE_CYCLES_320) as f64 / peach_core::CLOCK_320_NTSC as f64;
 
 /// The display's field rate: about 59.83 Hz. `Saturn::run_frame` runs one field, so this is also
-/// the emulated frame rate. Peach's screen timing is NTSC only (a European region code changes
-/// the SMPC's area, not the timing).
+/// the emulated frame rate. Through peach-ffi (CORE-ABI v1.8) the machine is always NTSC, so a
+/// European disc changes the SMPC's area, not the timing (the core's PAL machine waits on a new
+/// ABI revision).
 pub fn fps() -> f64 {
     1.0 / FIELD_SECS
 }

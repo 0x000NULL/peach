@@ -34,7 +34,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use peach_core::Saturn;
+use peach_core::{Saturn, Tv};
 use peach_core::disc::{DATA, Disc, DiscError, LEAD_IN, SectorSource, cue, ip};
 use peach_core::smpc::pad;
 
@@ -631,7 +631,7 @@ impl FbCore {
             Tray::Open => None,
             Tray::Closed => self.saturn.open_tray(),
         };
-        let mut fresh = match disc.map(Saturn::with_disc) {
+        let mut fresh = match disc.map(|d| Saturn::with_disc_tv(d, Some(Tv::Ntsc))) {
             Some(Ok(s)) => s,
             // the disc read at create; a boot that now fails leaves the machine parked in the BIOS
             Some(Err(_)) | None => {
@@ -836,7 +836,9 @@ pub unsafe extern "C" fn fb_peach_create_disc(files: *const FbFile, count: usize
     };
     let core = catch_unwind(AssertUnwindSafe(|| {
         let (disc, info) = open_disc(&files)?;
-        let saturn = Saturn::with_disc(disc).map_err(|_| if files.failed() { FbStatus::ErrIo } else { FbStatus::ErrRom })?;
+        // v1.8 is NTSC whatever the disc's area (docs/ffi-v1.8.md); a PAL machine through the ABI
+        // waits on a new revision
+        let saturn = Saturn::with_disc_tv(disc, Some(Tv::Ntsc)).map_err(|_| if files.failed() { FbStatus::ErrIo } else { FbStatus::ErrRom })?;
         Ok(FbCore::new(saturn, info))
     }));
     match core {

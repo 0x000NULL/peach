@@ -32,7 +32,10 @@ FFFFFh.
 4. Set the master's end state: VBR 06000000h (inferred, see CLEAN-ROOM), SP = STACK-M or
    06002000h, SR interrupt mask 15, FRT input-capture vector 64h, SCU RSEL = 1.
 5. Set the SMPC's area code from the IP's area symbols (U = 4, J = 1, T = 2, E = Ch; the
-   first symbol wins). Peach plays the disc in its own region; the area check is not made.
+   first symbol wins). Peach plays the disc in its own region; the area check is not made. The
+   machine is PAL (its clocks, TVSTAT's flag, 313-line fields) for a disc listing E and none of J, T,
+   U, else NTSC (`Tv::for_areas`; `PEACH_REGION=pal|ntsc` overrides). Through peach-ffi it stays
+   NTSC (v1.8 is frozen), until a new ABI revision.
 6. Enter the IP at 06002100h, after the 256-byte system ID.
 
 **Not done:** the security code check and the ring (the CD block HLE answers "authenticated"),

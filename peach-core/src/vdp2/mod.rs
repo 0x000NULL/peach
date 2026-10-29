@@ -2,7 +2,8 @@
 //! interrupts and timers (VDP2 User's Manual ST-058 §2; SCU Precautions ST-210 No.30-31).
 //! The renderer arrives at M2.
 //!
-//! Timing: an NTSC field is 263 lines of 1708 clocks in the 320/640 modes (VDP1 User's Manual
+//! Timing (PAL: 313 lines, a choice, `LINES_PAL`, with the same line lengths):
+//! an NTSC field is 263 lines of 1708 clocks in the 320/640 modes (VDP1 User's Manual
 //! ST-013 Table 4.4; ST-210 No.30), 1820 in the 352/704 modes (Table 4.4's 352 row; ST-210
 //! No.31's Timer 1 range, 1C6h counts at a quarter of the clock, agrees). Choices (CLEAN-ROOM
 //! "Choices on ambiguities"): H-blank begins after the active dots (4 clocks a dot, 2 in
@@ -19,6 +20,11 @@ pub const REGS_SIZE: usize = 0x200;
 
 /// Lines in an NTSC field (ST-210 No.30).
 pub const LINES_NTSC: u32 = 263;
+/// Lines in a PAL field: a CHOICE (2026-10-28), no document gives it. Its basis
+/// is ST-169's own arithmetic: the PAL clock, 26 687 500 Hz, over 1708 x 312.5 is exactly
+/// 50.00 Hz, rounded up as NTSC's 262.5 is 263 here (the 625-line PAL broadcast standard agrees,
+/// corroboration only).
+pub const LINES_PAL: u32 = 313;
 
 /// Register offsets (ST-058 p16-24).
 pub mod reg {
@@ -46,6 +52,8 @@ pub struct Vdp2 {
     /// Every write to VRAM, CRAM and the registers since the render worker was last sent them,
     /// when a worker draws the lines (`worker`); None when lines are drawn here.
     pub log: Option<Vec<Write>>,
+    /// A PAL machine (TVSTAT's PAL flag, p.23): `LINES_PAL` a field and the 256-line mode.
+    pub pal: bool,
 }
 
 /// Which of VDP2's memories a write went to.
@@ -76,6 +84,7 @@ impl Default for Vdp2 {
             latch: (0, 0),
             odd: true,
             log: None,
+            pal: false,
         }
     }
 }
@@ -98,10 +107,12 @@ impl Vdp2 {
         }
     }
 
-    /// Visible lines (TVMD VRESO, p17; 256 is PAL only and 11b not allowed: taken as 240).
+    /// Visible lines (TVMD VRESO, p17): 256 is PAL only (taken as 240 on NTSC); 11b is not
+    /// allowed (taken as 240).
     pub fn vres(&self) -> u32 {
         match self.reg16(reg::TVMD) >> 4 & 3 {
             0 => 224,
+            2 if self.pal => 256,
             _ => 240,
         }
     }
@@ -118,13 +129,13 @@ impl Vdp2 {
     }
 
     /// A field begins: ODD alternates in either interlace mode and is 1 without (p23).
-    /// Choice: every field is 263 lines, interlaced or not.
+    /// Choice: every field is 263 lines (PAL: 313), interlaced or not.
     pub fn new_field(&mut self) {
         self.odd = if self.reg16(reg::TVMD) & 0x80 != 0 { !self.odd } else { true };
     }
 
     pub fn lines(&self) -> u32 {
-        LINES_NTSC
+        if self.pal { LINES_PAL } else { LINES_NTSC }
     }
 
     /// The clock in the line at which H-blank begins.
@@ -157,8 +168,8 @@ impl Vdp2 {
                 let (line, x) = self.position(now);
                 let vblank = line >= self.vres() && line + 1 < self.lines();
                 let hblank = x >= self.hblank_at();
-                // ODD (p23); NTSC
-                (vblank as u16) << 3 | (hblank as u16) << 2 | (self.odd as u16) << 1
+                // ODD and PAL (p23)
+                (vblank as u16) << 3 | (hblank as u16) << 2 | (self.odd as u16) << 1 | self.pal as u16
             }
             reg::HCNT => self.latch.0,
             reg::VCNT => self.latch.1,
@@ -228,7 +239,7 @@ impl Vdp2 {
 }
 
 // the write log is the render worker's, rebuilt on load (Saturn::load_state)
-crate::fields!(Vdp2 { vram, cram, regs, field_start, line_cycles, latch, odd });
+crate::fields!(Vdp2 { vram, cram, regs, field_start, line_cycles, latch, odd, pal });
 
 #[cfg(test)]
 mod tests {

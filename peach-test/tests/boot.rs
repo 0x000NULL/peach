@@ -86,6 +86,19 @@ fn vcrtest_passes_under_both_schedules() {
     }
 }
 
+/// paltest's disc lists area E only, so it runs on a PAL machine (`Tv::for_areas`): the PAL flag,
+/// 313 lines, the 256-line mode and the PAL clocks against the RTC, in 320 and 352 modes.
+#[test]
+fn paltest_passes_under_both_schedules() {
+    for sync in [Sync::Exact, Sync::Slices(64)] {
+        let s = run_to_done("paltest", sync, 1500);
+        assert_eq!(s.tv(), peach_core::Tv::Pal);
+        assert_pass(&s, "paltest");
+    }
+    // every other own program lists JTUE: NTSC, as before
+    assert_eq!(boot("hello", Sync::Slices(64)).tv(), peach_core::Tv::Ntsc);
+}
+
 #[test]
 fn dsptest_passes() {
     for sync in [Sync::Exact, Sync::Slices(64)] {
