@@ -40,3 +40,7 @@ pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).c
 # frames through the opening dialogue; gameplay from about frame 13000. Floor from the baseline at
 # 0b1ca6b on the Linux box (approved path)
 gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhandled=0 screens>=357 | | 8800+10:START 9100+10:START 9400+10:START 9700+10:START 10000+10:START 10500+10:C 10590+10:C 10680+10:C 10770+10:C 10860+10:C 10950+10:C 11040+10:C 11130+10:C 11220+10:C 11310+10:C 11400+10:C 11490+10:C 11580+10:C 11670+10:C 11760+10:C 11850+10:C 11940+10:C 12030+10:C 12120+10:C 12210+10:C 12300+10:C 12390+10:C 12480+10:C 12570+10:C 12660+10:C 12750+10:C 12840+10:C 12930+10:C 13020+10:C 13110+10:C 13200+10:C 13290+10:C 13380+10:C 13470+10:C 13560+10:C 13650+10:C 13740+10:C 13830+10:C
+# rayman-play: past the census's Start-only stop (its save-format menu wants A) to the first level: A (MEMORY), A
+# (past "memory full"), C on the world map; gameplay from about f3400 (census group R, 2026-10-28; COMPAT "Pad
+# schedules"). The contact-sheet review, 2026-10-28: a probe, not a golden. Floor 59 from PROBE_BASELINE at 6616594 on the Linux box.
+rayman-play | Rayman (USA) (R2)/Rayman (USA) (R2).cue | 4200 | exit=0 unhandled=0 screens>=59 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START 1900+20:A 2200+20:A 2500+20:C 2900+20:C 3300+20:C
