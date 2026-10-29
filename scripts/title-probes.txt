@@ -13,13 +13,13 @@
 # gh: 227 at the baseline; 219 since 28bbfdd (the CD block's periodic report on the drive's own
 # cycle) moved the intro's load timing, so the 30-frame samples land on other pictures. Checked
 # densely (every frame, 9000 frames): 8b50d7d and 28bbfdd draw the same 1679 distinct pictures
-gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0 screens>=219
+gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0 screens>=275
 pdz2   | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0 unhandled=0 screens>=3
 pdz2-press | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0 unhandled=0 screens>=21 | | 700+20:START
 # vf2: unhandled was 1 at the baseline (an SCU interrupt with no handler parked the master);
 # 0 since interrupts nobody set up are ignored (bios::FIRST_INTERRUPT_VECTOR)
 vf2    | Virtua Fighter 2 (USA) (RE)/Virtua Fighter 2 (USA) (RE).cue | 3600 | exit=0 unhandled=0 screens>=1
-xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 950 | exit=0 unhandled=0 screens>=8
+xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 950 | exit=0 unhandled=0 screens>=15
 # daytona: 3 -> 79 (2026-10-29, the start call's device 0 present, a choice and sheet review): it no
 # longer holds its save warning; it shows its title from f526 and runs its attract to f3600.
 daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=79
@@ -44,12 +44,15 @@ pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).c
 # (Story), Player Select (Han) and STAGE-01, then C (GH's attack and dialogue button) every 90
 # frames through the opening dialogue; gameplay from about frame 13000. Floor from the baseline at
 # 0b1ca6b on the Linux box (approved path)
-gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhandled=0 screens>=357 | | 8800+10:START 9100+10:START 9400+10:START 9700+10:START 10000+10:START 10500+10:C 10590+10:C 10680+10:C 10770+10:C 10860+10:C 10950+10:C 11040+10:C 11130+10:C 11220+10:C 11310+10:C 11400+10:C 11490+10:C 11580+10:C 11670+10:C 11760+10:C 11850+10:C 11940+10:C 12030+10:C 12120+10:C 12210+10:C 12300+10:C 12390+10:C 12480+10:C 12570+10:C 12660+10:C 12750+10:C 12840+10:C 12930+10:C 13020+10:C 13110+10:C 13200+10:C 13290+10:C 13380+10:C 13470+10:C 13560+10:C 13650+10:C 13740+10:C 13830+10:C
+gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhandled=0 screens>=413 | | 8800+10:START 9100+10:START 9400+10:START 9700+10:START 10000+10:START 10500+10:C 10590+10:C 10680+10:C 10770+10:C 10860+10:C 10950+10:C 11040+10:C 11130+10:C 11220+10:C 11310+10:C 11400+10:C 11490+10:C 11580+10:C 11670+10:C 11760+10:C 11850+10:C 11940+10:C 12030+10:C 12120+10:C 12210+10:C 12300+10:C 12390+10:C 12480+10:C 12570+10:C 12660+10:C 12750+10:C 12840+10:C 12930+10:C 13020+10:C 13110+10:C 13200+10:C 13290+10:C 13380+10:C 13470+10:C 13560+10:C 13650+10:C 13740+10:C 13830+10:C
 # rayman-play: past the census's Start-only stop (its save-format menu wants A) to the first level: A (MEMORY), A
 # (past "memory full"), C on the world map; gameplay from about f3400 (census group R, 2026-10-28; COMPAT "Pad
 # schedules"). The contact-sheet review, 2026-10-28: a probe, not a golden. Floor 59 from PROBE_BASELINE at 6616594 on the Linux box.
-rayman-play | Rayman (USA) (R2)/Rayman (USA) (R2).cue | 4200 | exit=0 unhandled=0 screens>=59 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START 1900+20:A 2200+20:A 2500+20:C 2900+20:C 3300+20:C
+rayman-play | Rayman (USA) (R2)/Rayman (USA) (R2).cue | 4200 | exit=0 unhandled=0 screens>=62 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START 1900+20:A 2200+20:A 2500+20:C 2900+20:C 3300+20:C
 # toshinden-press: Battle Arena Toshinden Remix with the census's Start presses, past "The file could not be loaded
 # properly" (its +14h missing file; Yes) to its title and attract (2026-10-29, after +0Ch's R6 + 10h = free blocks, the
 # choice and sheet review; a probe, not a golden). Floor 23 from PROBE_BASELINE at 715e776.
-toshinden-press | Battle Arena Toshinden Remix (USA)/Battle Arena Toshinden Remix (USA).cue | 3600 | exit=0 unhandled=0 screens>=23 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START
+# 2026-10-29: gh 219->275, gh-play 357->413, xvsf 8->15, rayman-play 59->62, toshinden-press
+# 23->24 after 48274ba (VDP1's manual erase at the end of the following field: sprites shown in both fields of a
+# manual-mode frame); floors raised to the counts measured on the Linux box at 48274ba.
+toshinden-press | Battle Arena Toshinden Remix (USA)/Battle Arena Toshinden Remix (USA).cue | 3600 | exit=0 unhandled=0 screens>=24 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START
