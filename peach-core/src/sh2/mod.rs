@@ -74,6 +74,9 @@ pub trait Sh2Bus {
     fn wait(&self, addr: u32) -> u32;
     /// A 16-bit read with no side effects, to look at an instruction before running it.
     fn peek16(&mut self, addr: u32) -> u16;
+    /// Diagnostics: CPU `cpu`'s reads from now until `false` are its exception vector fetch,
+    /// not data reads (the device summary leaves them out).
+    fn vector_fetch(&mut self, _cpu: usize, _on: bool) {}
 }
 
 /// What a step ended with, for the scheduler.
@@ -673,7 +676,9 @@ impl Sh2 {
         // no further address errors are accepted during the sequence (§4.8)
         self.address_error = false;
         self.fetching_vector = true;
+        bus.vector_fetch(self.id, true);
         self.pc = self.read32(bus, self.vbr.wrapping_add(vec * 4));
+        bus.vector_fetch(self.id, false);
         self.fetching_vector = false;
         self.address_error = false;
         self.cycles += 8;

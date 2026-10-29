@@ -60,6 +60,8 @@ pub struct IoTrace {
     pub ram: bool,
     /// Work RAM reads while counting was on, by address (without partition bits).
     pub ram_reads: HashMap<u32, Register>,
+    /// Per CPU, its reads now are an exception's vector fetch (VBR + 4n), not data reads.
+    pub vector: [bool; 2],
 }
 
 /// Whether `addr` (any partition) is in work RAM (low: 00200000h-002FFFFFh, high: 06000000h-06FFFFFFh).
@@ -76,6 +78,9 @@ impl IoTrace {
         let pc = self.pc[cpu & 1] & 0x07FF_FFFF;
         let fetch = !write && width == 2 && matches!((addr & 0x07FF_FFFF).wrapping_sub(pc), 0 | 2);
         if self.ram && !write && !fetch && is_work_ram(addr) {
+            if self.vector[cpu & 1] {
+                return;
+            }
             let r = self.ram_reads.entry(addr & 0x07FF_FFFF).or_default();
             r.reads += 1;
             r.last_read = value;
@@ -179,6 +184,11 @@ mod tests {
         t.note(0, 0x0600_4002, 2, false, 0x0009);
         assert!(!t.ram_reads.contains_key(&0x0600_4000) && !t.ram_reads.contains_key(&0x0600_4002), "fetches at PC and PC + 2 are not data reads");
         assert_eq!((t.ram_reads[&0x0600_1000].reads, t.ram_reads[&0x0600_1000].last_read), (1, 7));
+        // an interrupt's vector fetch (VBR + 4n) is the CPU's, not the loop's data read
+        t.vector[0] = true;
+        t.note(0, 0x0600_0100, 4, false, 0x2080);
+        t.vector[0] = false;
+        assert!(!t.ram_reads.contains_key(&0x0600_0100), "a vector fetch is not a data read");
         assert!(t.summary(10, 3).iter().any(|l| l.starts_with("ram 06001000 loop-reads 1 ")), "{:?}", t.summary(10, 3));
         // the slave's loop words get their own "ram1" lines, and the master's stay apart
         t.step(1, 0x0600_8000);

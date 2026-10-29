@@ -462,6 +462,11 @@ impl Bus {
 }
 
 impl Sh2Bus for Bus {
+    fn vector_fetch(&mut self, cpu: usize, on: bool) {
+        if let Some(t) = self.io_trace.as_mut() {
+            t.vector[cpu & 1] = on;
+        }
+    }
     fn read8(&mut self, cpu: usize, a: u32, now: u64) -> u8 {
         let v = self.read8_raw(cpu, a, now);
         self.io_note(cpu, a, 1, false, v as u32);
