@@ -99,6 +99,16 @@ fn paltest_passes_under_both_schedules() {
     assert_eq!(boot("hello", Sync::Slices(64)).tv(), peach_core::Tv::Ntsc);
 }
 
+/// The backup library's start call leaves device 0 present (bup::DEVICE_PRESENT), and +0Ch's
+/// free bytes and blocks for an empty store.
+#[test]
+fn buptest_passes_under_both_schedules() {
+    for sync in [Sync::Exact, Sync::Slices(64)] {
+        let s = run_to_done("buptest", sync, 60);
+        assert_pass(&s, "buptest");
+    }
+}
+
 #[test]
 fn dsptest_passes() {
     for sync in [Sync::Exact, Sync::Slices(64)] {

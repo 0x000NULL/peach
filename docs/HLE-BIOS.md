@@ -318,9 +318,13 @@ answers 0. Devices 1 and 2 answer 0 and nothing is written. The record's fields,
 Measured before landing: with only R6 + 0Ch set, every title probe is unchanged (pdz2 19, pds1
 4, xvsf 4, daytona 3 screens; GH 219, frame 9000 still 3758ef1979fd3e3d).
 
-**The start call (06000358h)'s halfwords at R6 + 4n** (device n): **left as they were** (0).
-Guardian Heroes (n = 0, 1) and Daytona USA (n = 0-2) test them only against zero, as "device
-present" flags; non-zero makes Daytona use that device. The value's meaning is not observed.
+**The start call (06000358h)'s halfwords at R6 + 4n** (device n): **device 0's is set to 1**
+(`bup::DEVICE_PRESENT`, 2026-10-29), "device 0 present", the internal backup RAM; devices 1 and 2
+are left as they were. Guardian Heroes and High Velocity (n = 0, 1) and Daytona USA (n = 0-2) read
+them (markers, method 2) and act only on zero or non-zero; 1, FFFFh and 8000h behave alike, so **the
+value 1 is a CHOICE**. With it, Daytona finds room and writes `DAYTONA__00`
+instead of warning, and Christmas NiGHTS opens its backup path (`_reports/peach-savemem-result.md`;
+12 other discs unchanged). `buptest` (MIT) checks it.
 
 **The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
 its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1

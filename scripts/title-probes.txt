@@ -20,11 +20,16 @@ pdz2-press | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 360
 # 0 since interrupts nobody set up are ignored (bios::FIRST_INTERRUPT_VECTOR)
 vf2    | Virtua Fighter 2 (USA) (RE)/Virtua Fighter 2 (USA) (RE).cue | 3600 | exit=0 unhandled=0 screens>=1
 xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) (3M).cue | 950 | exit=0 unhandled=0 screens>=8
-daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=3
-# daytona-press: Start at its save-memory warning (frame 600 on), so the probe covers its title
-# path (the Ranking screen); floor 77 from the baseline dispatch 39498243780 at 46a1ea2,
+# daytona: 3 -> 79 (2026-10-29, the start call's device 0 present, a choice and sheet review): it no
+# longer holds its save warning; it shows its title from f526 and runs its attract to f3600.
+daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=79
+# daytona-press: Start at 700. Until 2026-10-29 that dismissed its save-memory warning; with device 0 present it lands
+# on the title (see below); the probe covers its title path (the Ranking screen); floor 77 from the baseline dispatch 39498243780 at 46a1ea2,
 # raised to 81 at 53be597 (data reads at 2x, TB#8)
-daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=81 | | 700+20:START
+# 81 -> 65 (2026-10-29, device 0 present; the move was approved as explained): Start at 700 used to
+# dismiss the warning; now it lands on the title, so the path is the DAYTONA USA logo (f760-900), a white screen (about
+# f1500), then back to the attract title (f2400) and Ranking (f3600). Its long static stretches give fewer samples.
+daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=65 | | 700+20:START
 pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0 unhandled=0 screens>=3
 # Re-baselined at 083a523 (2026-10-28; bisect in _reports/peach-probes-bisect.md): all three moved
 # at 4167b4c (BUP +0Ch's R6 + 14h = free TB#9 blocks, a choice), nothing before or after.

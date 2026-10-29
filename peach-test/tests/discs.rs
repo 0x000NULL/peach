@@ -183,14 +183,14 @@ const PDS1_FRAMES: u64 = 600;
 const PDS1_RUNS: u64 = 21;
 const PDS1_CHANGES: u32 = 5;
 
-/// Daytona USA (USA), run with no input, stops on its own backup-memory warning (blue text; it
-/// never calls +0Ch without the start call's device flag) and holds it to frame 1800 at least; the
-/// first stable frame, 348, is pinned under both schedules as a regression golden (the
-/// backup-RAM-unavailable path, COMPAT). Pinned after the contact-sheet review
-/// (2026-10-28), kept under the R6 + 14h choice. Slow in debug.
+/// Daytona USA (USA), run with no input: with the start call's device 0 present (bup::DEVICE_PRESENT,
+/// a choice, 2026-10-29) it finds room (+0Ch), writes `DAYTONA__00` and shows its
+/// title, PRESS START BUTTON, from frame 526 (black from 136; the same picture under both schedules
+/// on every frame to 1800). Frame 600 is pinned under both schedules (the sheet
+/// review, 2026-10-29; was its save warning, f348 6768bdd94ff0de26, 2026-10-28). Slow in debug.
 #[test]
-fn daytona_usa_save_warning() {
-    pinned_under_both_schedules("Daytona USA (USA)", 348, "6768bdd94ff0de26");
+fn daytona_usa_title() {
+    pinned_under_both_schedules("Daytona USA (USA)", 600, "de063f9f610c3ca5");
 }
 
 /// X-Men vs. Street Fighter (Japan) (3M), given room by +0Ch's R6 + 14h (a

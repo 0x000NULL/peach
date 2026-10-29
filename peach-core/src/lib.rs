@@ -809,6 +809,11 @@ impl Saturn {
                     "cpu {c}: unknown BIOS service {slot:08X} (r4 {r4:08X} r5 {r5:08X} r6 {r6:08X} r7 {r7:08X}) from {:08X}",
                     self.cpu[c].pr
                 ));
+                // the backup library's start: device 0 (the internal backup RAM) present
+                // (bup::DEVICE_PRESENT); the rest of the call is still unknown
+                if slot == bup::INIT {
+                    self.cpu[c].write16(&mut self.bus, r6, bup::DEVICE_PRESENT);
+                }
                 // EXPERIMENT (diagnostics only, off by default): PEACH_SERVICE_DUMP=1 logs 32
                 // bytes at R4-R7 of an unknown service, to see what a title hands it
                 if std::env::var_os("PEACH_SERVICE_DUMP").is_some() {

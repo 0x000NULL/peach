@@ -17,6 +17,14 @@
 /// on its stack that it walks after the call).
 pub const INIT: u32 = 0x0600_0358;
 
+/// What the start call leaves in device 0's halfword at R6 + 0 (R6 + 4n is device n): non-zero,
+/// "device 0 present", the internal backup RAM, which every Saturn has. Observed: titles
+/// read the halfwords at R6 + 4n and act only on zero or
+/// non-zero (a title uses a device whose halfword is non-zero; 1, FFFFh and 8000h alike). **The
+/// value 1 is a CHOICE (2026-10-29)**; devices 1 and 2 stay as the caller had
+/// them (no cartridge or other backup device modelled).
+pub const DEVICE_PRESENT: u16 = 1;
+
 /// The service-page slot holding the library's function table, a data pointer, not a service.
 /// Observed at run time, not from disassembly (re-derived
 /// 2026-10-28): after INIT it reads the long here as data and reaches the trap at table + 1Ch;

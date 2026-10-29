@@ -4,6 +4,9 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- Titles see the Saturn's internal backup memory: Daytona USA saves and goes straight to its title
+  instead of warning that its data can't be saved.
+
 - A disc made for Europe only (area E) runs on a PAL Saturn: 50 Hz fields of 313 lines, the PAL
   clocks and the 256-line display modes. (peach-test and the core; the apps stay NTSC for now.)
 
