@@ -208,3 +208,69 @@ fn vdp1cover_matches_the_written_rule() {
 
 /// Pinned after the contact-sheet review (approved 2026-10-20).
 const COVER_GOLDEN: Option<&str> = Some("3205aa7fb7e29286");
+
+/// vdp1fb's three modes (tests/roms/vdp1fb/main.c), field by field: what each field shows
+/// (the program's phase, then the lit slot, if exactly one polygon is whole and alone).
+fn vdp1fb_fields(sync: peach_core::Sync) -> Vec<(u32, Option<usize>)> {
+    let disc = peach_test::own_roms().join("vdp1fb.cue");
+    let mut s = peach_test::open(&disc).unwrap();
+    s.sync = sync;
+    let mut fields = Vec::new();
+    for _ in 0..300 {
+        s.run_frame();
+        if s.tty().is_some_and(|t| t.status != 0) {
+            break;
+        }
+        let w = &s.bus.wram_h;
+        let phase = u32::from_be_bytes(w[0xF_F800..0xF_F804].try_into().unwrap());
+        let p = s.shown();
+        let red = |x: usize, y: usize| {
+            let i = (y * p.width as usize + x) * 4;
+            p.rgba[i..i + 3] == [31 << 3, 0, 0]
+        };
+        let count = (0..p.height as usize).flat_map(|y| (0..p.width as usize).map(move |x| (x, y))).filter(|&(x, y)| red(x, y)).count();
+        let lit: Vec<usize> = (0..3).filter(|&k| red(40 + 100 * k + 20, 100)).collect();
+        fields.push((phase, (count == 40 * 40 && lit.len() == 1).then(|| lit[0])));
+    }
+    let tty = s.tty().unwrap_or_else(|| panic!("no TTY; log: {:?}", s.log));
+    assert_eq!(tty.status, 1, "{}", tty.text);
+    fields
+}
+
+/// Each phase's steady fields (its first 4 and its last are skipped: the changes between modes)
+/// show one whole polygon, each drawing in the slot after the last; a drawing shows for `run`
+/// fields (1-cycle and erase & change: 1; manual change then erase: 2, the frame's both fields).
+/// Under both schedules.
+#[test]
+fn vdp1fb_every_field_shows_its_drawing() {
+    for sync in [peach_core::Sync::Exact, peach_core::Sync::Slices(64)] {
+        vdp1fb_check(&vdp1fb_fields(sync));
+    }
+}
+
+fn vdp1fb_check(fields: &[(u32, Option<usize>)]) {
+    for (phase, run) in [(1, 1), (2, 1), (3, 2)] {
+        let f: Vec<Option<usize>> = fields.iter().filter(|x| x.0 == phase).map(|x| x.1).collect();
+        assert!(f.len() > 8, "phase {phase}: {} fields", f.len());
+        let steady = &f[4..f.len() - 1];
+        let slots: Vec<usize> = steady
+            .iter()
+            .enumerate()
+            .map(|(i, s)| s.unwrap_or_else(|| panic!("phase {phase}, steady field {i}: not one whole polygon alone ({steady:?})")))
+            .collect();
+        // runs of the same slot, the first and last cut short by the window
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for s in slots {
+            match runs.last_mut() {
+                Some((l, n)) if *l == s => *n += 1,
+                _ => runs.push((s, 1)),
+            }
+        }
+        for w in runs.windows(2) {
+            assert_eq!(w[1].0, (w[0].0 + 1) % 3, "phase {phase}: slot {} after {} ({runs:?})", w[1].0, w[0].0);
+        }
+        for r in &runs[1..runs.len() - 1] {
+            assert_eq!(r.1, run, "phase {phase}: a drawing shown for {} fields, not {run} ({runs:?})", r.1);
+        }
+    }
+}
