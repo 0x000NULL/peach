@@ -603,8 +603,8 @@ impl Saturn {
                 let offset = bup::entry_offset(self.cpu[c].pc);
                 let cpu = &self.cpu[c];
                 self.log.push(format!(
-                    "cpu {c}: BUP entry +{offset:02X}h (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X}",
-                    cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr
+                    "cpu {c}: BUP entry +{offset:02X}h (r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X}) from {:08X} at frame {}",
+                    cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7], cpu.pr, self.frame
                 ));
                 // EXPERIMENT (diagnostics only, off by default): PEACH_BUP_DUMP=1 logs 32 bytes at
                 // R5, R6 and R7; PEACH_BUP_RET_<offset> = a result for one entry, to observe what
