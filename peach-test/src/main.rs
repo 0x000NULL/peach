@@ -72,6 +72,10 @@ struct Args {
     /// loaded before the run when the file exists, written after it.
     #[arg(long)]
     bup: Option<PathBuf>,
+    /// The cartridge in the slot instead of the disc's choice: none, 1m or 4m (the Extended RAM
+    /// cart, TB#47).
+    #[arg(long)]
+    cart: Option<String>,
     /// Load a save state (peach-core's format) before running.
     #[arg(long)]
     load_state: Option<PathBuf>,
@@ -178,6 +182,14 @@ fn run(args: &Args) -> anyhow::Result<bool> {
         println!("{}", peach_test::describe(&mut disc)?);
     }
     let mut saturn = peach_test::open(&args.disc)?;
+    if let Some(c) = &args.cart {
+        saturn.set_cart(match c.as_str() {
+            "none" => peach_core::cart::CartKind::None,
+            "1m" => peach_core::cart::CartKind::Ram1M,
+            "4m" => peach_core::cart::CartKind::Ram4M,
+            other => anyhow::bail!("--cart {other}: none, 1m or 4m"),
+        });
+    }
     if args.trace_io.is_some() {
         saturn.bus.io_trace = Some(Box::new(peach_core::io_trace::IoTrace { ram: args.trace_io_ram, ..Default::default() }));
     }
