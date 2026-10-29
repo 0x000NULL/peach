@@ -675,6 +675,7 @@ impl Saturn {
             let blocks = bup::free_blocks(&data) as u32;
             self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BYTES_AT, free);
             self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BLOCKS_AT, blocks);
+            self.cpu[c].write32(&mut self.bus, r6 + bup::FREE_BLOCKS_10_AT, blocks);
             self.log.push(format!("cpu {c}:   BUP space: {free:X}h bytes free, {blocks:X}h blocks"));
             return 0;
         }

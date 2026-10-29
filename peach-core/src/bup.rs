@@ -61,6 +61,12 @@ pub const FREE_BYTES_AT: u32 = 0x0C;
 /// Bulletin #9's 64-byte blocks ([`free_blocks`]; 1FFh in an empty store).
 pub const FREE_BLOCKS_AT: u32 = 0x14;
 
+/// The record's long at 10h: **the same free TB#9 blocks, a CHOICE (2026-10-29)**,
+/// consistent with [`FREE_BLOCKS_AT`]. Observed (method 2, value variation and a marker read):
+/// a title reads it once after +0Ch (R5 = 0) and warns "an additional one block of free
+/// memory is required" below 2; 2 and above pass. The unit is not observed. Another title reads it too.
+pub const FREE_BLOCKS_10_AT: u32 = 0x10;
+
 /// The size's offset in +10h's record (observed: 488h there, the options' length).
 pub const SIZE_AT: u32 = 0x1C;
 /// The longest name, with its terminating zero (observed: `GUARDIAN_HE` and its zero fill the

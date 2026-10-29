@@ -1,7 +1,7 @@
 # tests/roms: sources, then outputs (scripts/build-test-roms.sh)
 # image peach-roms:a17e11704cf6
 # compiler sh-elf-gcc (GCC) 15.2.0; sound: m68k-linux-gnu-gcc (Debian 12.2.0-13) 12.2.0
-51066af55ee385b74566101780644c0d02d53334  tests/roms/buptest/main.c
+8ce3eb31a68835ec9c506a4f23f976cc4799e7b5  tests/roms/buptest/main.c
 3c42efee226e801c1cc0fb7b33651dd1174d5865  tests/roms/common/crt0.S
 38fd2c9c3b3fd7066d6956c5da053d0c5c7f98c9  tests/roms/common/ip.S
 16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
@@ -62,7 +62,7 @@ a4767cc3a47cdfbe69ff4ce02e33688b59be39f9  tests/roms/vdp2test/vdp2.h
 9719bb1a3cb847281545048e0ae43286d1a4dccd  scripts/rom-compile.sh
 765f3bfed03a0352ec1a8b507aea037048e24d2a  scripts/rom-toolchain-pin.txt
 16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
-dfe2bb8cd56d2810d77249759789939b7b1494d9  tests/roms/bin/buptest.bin
+8bbec20ec7ce9aa1f4716e5ad57175e0b17ce4fa  tests/roms/bin/buptest.bin
 fd46a778f722a4868bff2ba38c59c63c53ebd499  tests/roms/bin/buptest.cue
 2bb7965996ed36f181be22c8baa008de7968c2f5  tests/roms/bin/cputest.bin
 b87aaaee71811ec5c85ce0993081e977407cde6c  tests/roms/bin/cputest.cue

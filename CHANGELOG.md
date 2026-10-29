@@ -4,6 +4,8 @@
 
 Peach's first release will be v1.0.0; there is no public v0.x.
 
+- Battle Arena Toshinden Remix no longer asks for one more block of free backup memory.
+
 - Titles see the Saturn's internal backup memory: Daytona USA saves and goes straight to its title
   instead of warning that its data can't be saved.
 

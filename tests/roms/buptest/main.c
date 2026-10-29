@@ -6,7 +6,8 @@
    at run time), and devices 1 and 2 zero (no cartridge
    or other device). Then the table at 06000354h: +0Ch for device 0 leaves the free bytes at
    R6 + 0Ch (7FF0h, an empty store) and a choice of
-   free TB#9 blocks at R6 + 14h (1FFh). MIT. */
+   free TB#9 blocks at R6 + 14h (1FFh), and the same at R6 + 10h (a CHOICE,
+   2026-10-29: a title reads it and needs at least 2). MIT. */
 #include "saturn.h"
 
 typedef u32 (*bup_fn)(u32, u32, u32);
@@ -48,6 +49,7 @@ int main(void)
     check("space result", space(0, 0x100, (u32)record), 0);
     check("free bytes", record[0x0C / 4], 0x7FF0);
     check("free blocks", record[0x14 / 4], 0x1FF);
+    check("free blocks at +10h", record[0x10 / 4], 0x1FF);
 
     tty_print(failures ? "FAILED\n" : "PASS\n");
     tty_done(failures == 0);
