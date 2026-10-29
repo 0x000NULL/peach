@@ -1632,6 +1632,35 @@ mod tests {
         }
     }
 
+    /// An interrupt nobody set a handler for is taken once per raise: H-blank-in unmasked with
+    /// vector 42h left at Peach's default (the ignored trap) costs one take per line, never more
+    /// (the no-handler path scutest's handlers don't cover; 2026-10-28).
+    #[test]
+    fn an_ignored_h_blank_in_is_taken_once_per_line() {
+        let mut s = Saturn::empty();
+        bios::fill_vectors(&mut s.bus, bios::MASTER_VBR);
+        // bra .; nop
+        s.bus.wram_h[0x4000..0x4004].copy_from_slice(&[0xAF, 0xFE, 0x00, 0x09]);
+        s.bus.scu.write(0xA0, 0xBFFF & !(1 << scu::irq::HBLANK_IN));
+        let m = &mut s.cpu[0];
+        m.vbr = bios::MASTER_VBR;
+        m.sr = 0;
+        m.r[15] = 0x0600_2000;
+        m.pc = 0x0600_4000;
+        s.halted[0] = false;
+        s.run_frame();
+        s.bus.event_log = Some(Vec::new());
+        for _ in 0..3 {
+            let before = s.ignored[0][scu::irq::HBLANK_IN as usize];
+            s.run_frame();
+            let log = s.bus.event_log.replace(Vec::new()).unwrap_or_default();
+            let raised = log.iter().filter(|(bit, _)| *bit == scu::irq::HBLANK_IN).count() as u64;
+            let taken = s.ignored[0][scu::irq::HBLANK_IN as usize] - before;
+            assert_eq!((raised, taken), (263, 263), "one take per line");
+        }
+        assert!(s.log.iter().all(|l| !l.contains("unhandled")), "{:?}", s.log);
+    }
+
     #[test]
     fn a_cpu_vector_reset_keeps_the_scu_dispatcher_for_a_function_set() {
         let mut s = Saturn::empty();
