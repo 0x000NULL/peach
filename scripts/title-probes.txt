@@ -49,3 +49,7 @@ gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhan
 # (past "memory full"), C on the world map; gameplay from about f3400 (census group R, 2026-10-28; COMPAT "Pad
 # schedules"). The contact-sheet review, 2026-10-28: a probe, not a golden. Floor 59 from PROBE_BASELINE at 6616594 on the Linux box.
 rayman-play | Rayman (USA) (R2)/Rayman (USA) (R2).cue | 4200 | exit=0 unhandled=0 screens>=59 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START 1900+20:A 2200+20:A 2500+20:C 2900+20:C 3300+20:C
+# toshinden-press: Battle Arena Toshinden Remix with the census's Start presses, past "The file could not be loaded
+# properly" (its +14h missing file; Yes) to its title and attract (2026-10-29, after +0Ch's R6 + 10h = free blocks, the
+# choice and sheet review; a probe, not a golden). Floor 23 from PROBE_BASELINE at 715e776.
+toshinden-press | Battle Arena Toshinden Remix (USA)/Battle Arena Toshinden Remix (USA).cue | 3600 | exit=0 unhandled=0 screens>=23 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START
