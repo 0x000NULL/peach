@@ -437,3 +437,16 @@ fn a_watch_records_the_dmacs_accesses_too() {
     assert!(log.iter().all(|w| w.dma), "no CPU access in this transfer");
     assert_eq!(r.read32(0, 0x280C, 0), 0x1111_0003);
 }
+
+#[test]
+fn a_watch_marks_the_cpus_vector_fetch() {
+    // an illegal instruction's exception fetches vector 4 (VBR + 10h): the watch records that
+    // read as the CPU's vector fetch, not a data read by the program
+    let (mut c, mut r) = machine(&[0xFFFF]);
+    c.watch = Some((0, 0x100, Vec::new()));
+    run(&mut c, &mut r, 1);
+    let log = &c.watch.as_ref().unwrap().2;
+    let fetch: Vec<_> = log.iter().filter(|w| w.vector).map(|w| (w.addr, w.value, w.write)).collect();
+    assert_eq!(fetch, vec![(4 * 4, 0x8000 + 4 * 4, false)], "{:?}", log.iter().map(|w| (w.addr, w.vector)).collect::<Vec<_>>());
+    assert!(log.iter().filter(|w| !w.vector).all(|w| w.write), "the stack pushes are writes, nothing else");
+}

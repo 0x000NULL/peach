@@ -113,6 +113,9 @@ pub struct Watched {
     /// The on-chip DMAC's access (its channel's transfer), not the CPU's own; `pc` is then the
     /// instruction the CPU was at.
     pub dma: bool,
+    /// The CPU's own vector fetch on taking an exception or interrupt (VBR + 4 x vector), not a
+    /// data read by the program; `pc` is then the instruction it interrupted.
+    pub vector: bool,
 }
 
 pub struct Sh2 {
@@ -150,6 +153,8 @@ pub struct Sh2 {
     /// Diagnostics: the last access a CPU address error rejected (Table 4.6), for the log at the
     /// unhandled trap. Not saved in states.
     pub rejected: Option<Rejected>,
+    /// Diagnostics: the next watched read is the exception's vector fetch (`Watched::vector`).
+    fetching_vector: bool,
     /// Instructions executed (for MIPS numbers and traces).
     pub instructions: u64,
     /// Set by the scheduler while the other CPU is behind this one in time: an access to the
@@ -194,6 +199,7 @@ impl Sh2 {
             slot_target: None,
             address_error: false,
             rejected: None,
+            fetching_vector: false,
             instructions: 0,
             yield_shared: false,
             reference: false,
@@ -278,7 +284,7 @@ impl Sh2 {
     fn watched_access(&mut self, addr: u32, size: u8, v: u32, write: bool) {
         if let Some((start, len, log)) = self.watch.as_mut() {
             if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
-                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: false });
+                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: false, vector: self.fetching_vector });
             }
         }
     }
@@ -287,7 +293,7 @@ impl Sh2 {
     fn watched_dma(&mut self, addr: u32, size: u8, v: u32, write: bool) {
         if let Some((start, len, log)) = self.watch.as_mut() {
             if (addr & 0x07FF_FFFF).wrapping_sub(*start) < *len {
-                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: true });
+                log.push(Watched { pc: self.pc, write, addr, size, value: v, cycles: self.cycles, dma: true, vector: false });
             }
         }
     }
@@ -666,7 +672,9 @@ impl Sh2 {
         self.r[15] = sp;
         // no further address errors are accepted during the sequence (§4.8)
         self.address_error = false;
+        self.fetching_vector = true;
         self.pc = self.read32(bus, self.vbr.wrapping_add(vec * 4));
+        self.fetching_vector = false;
         self.address_error = false;
         self.cycles += 8;
     }
