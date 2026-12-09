@@ -118,7 +118,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   | 06000334h | release semaphore R4 | R4 = number | clears the bit, answers 0 |
   | 06000304h | reference interrupt R4's routine (an observed hypothesis: ST-079B p8's "Setting up and referencing the interrupt processing routine") | R4 = interrupt number (100h = slave) | the function SYS_SETSINT set for R4, else the vector table's entry for it (the ruling, 2026-10-28); for an interrupt with no function, its callable stub (`F009` at ROM 3C00h + 2 x (v - 40h)), not the RTE trap the vector holds (the observed contract below) |
 
-  Basis for 06000304h (2026-10-28, PROGRESS "06000304h", value variation at the service boundary):
+  Basis for 06000304h (2026-10-28, value variation at the service boundary):
   One title calls it once (R4 = 41h) and later calls the answer: 0 jumps to 0, 1 faults at 3,
   the function it set (0607122Eh) runs on into its intro. 14 other discs call it with R4 = 4Bh and
   nothing they reach uses the answer.
@@ -126,7 +126,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   CPU vector R4's handler, but no title separates its answer yet (V0/V1/V2 identical everywhere), so
   it stays logged and answers 0 until one does (2026-10-28).
 
-  Basis for 06000330h/06000334h (2026-10-28, PROGRESS "06000330h", value variation at the service
+  Basis for 06000330h/06000334h (2026-10-28, value variation at the service
   boundary only): three titles poll 06000330h until it answers
   non-zero and then call 06000334h with the same R4; with a table they make one acquire per release
   when a clear semaphore answers 1, and two when it answers 0 ("C0"), as predicted. Another title's
@@ -135,7 +135,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   Seen, not identified, logged and returning 0:
   - 06000284h (R4 = 200h, R5 = 25F00000h; every IP);
   - 06000320h (R4 = 1; tested as the clock change on 2026-10-20, not supported);
-  - 06000280h (2026-10-28, `_reports/peach-0280-result.md`): called once by about 17 discs, with arguments that
+  - 06000280h (2026-10-28): called once by about 17 discs, with arguments that
     vary widely (VDP1's registers and VRAM in 9). Its answer (1, FFFFFFFFh, R4) changes nothing on its 7 stalled
     callers, and a clock change at the call makes four of them worse with no SSHON after it. It stays unknown and
     answers 0.
@@ -144,7 +144,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
     new evidence** (a title's own behaviour that only a clock change explains: its dot-clock-dependent timing, or
     SSHON after the call as ST-202 §3.0 implies).
   - 0600026Ch: **its return state** (2026-10-28, the ruling; an observed hypothesis,
-    mechanism unknown; `bios::service::PRIORITY_CHANGE`, `_reports/peach-026c-return-model.md`): only
+    mechanism unknown; `bios::service::PRIORITY_CHANGE`): only
     when the caller's most recent service call was 06000340h and R4 equals the IMS that call wrote,
     it returns with IMS as it was before that 06000340h and the caller's SR mask as it was at its most
     recent service call below Fh (each per CPU, each only if saved); otherwise as the caller left it.
@@ -153,7 +153,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
     and its result is unused, so Peach's no-op (answers 0) stands.** Callers pass R4 = BFFFh at
     interrupt mask Fh; R5 is 503h (pdz2, PDS1 after their saves), 0/5Ch/1 (Bug Too! at boot), or
     0607EE80h/1 (pdz2/PDS1 with no data track). R0 = 1, FFFFFFFFh or R5 changes nothing in any of
-    them (PROGRESS). By ST-079B p8 it reads as the "SCU interrupt routine priority change" (an
+    them. By ST-079B p8 it reads as the "SCU interrupt routine priority change" (an
     observed hypothesis only). Not a clock change, not an exit on failure (iterations 1, 2).
 
 - **The ROM's pointer page.** Every disc's IP starts with Sega's security code, which calls
@@ -182,7 +182,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   - The vector table's own default stays the `F008` RTE trap, which the CPU enters by an exception.
   - Not part of the contract: The Horde's V-blank-in function pops a word at its entry SP that our
     frame doesn't provide (group N, open). A clean stack (F1) and a return word on top (F2) were
-    tried and closed (PROGRESS).
+    tried and closed.
 - **The first-read fallback** (`bios::FIRST_READ_ENTRY`, COMPAT) would enter the first-read
   program at its load address. It is empty since the ROM's pointer page exists: every exit
   title runs its own IP.
@@ -324,8 +324,8 @@ Measured before landing: with only R6 + 0Ch set, every title probe is unchanged 
 are left as they were. Guardian Heroes and High Velocity (n = 0, 1) and Daytona USA (n = 0-2) read
 them (markers, method 2) and act only on zero or non-zero; 1, FFFFh and 8000h behave alike, so **the
 value 1 is a CHOICE**. With it, Daytona finds room and writes `DAYTONA__00`
-instead of warning, and Christmas NiGHTS opens its backup path (`_reports/peach-savemem-result.md`;
-12 other discs unchanged). `buptest` (MIT) checks it.
+instead of warning, and Christmas NiGHTS opens its backup path
+(12 other discs unchanged). `buptest` (MIT) checks it.
 
 **The pair, as built** (`bup.rs`, 2026-10-20): +10h writes the named file (the record's name,
 its size at 1Ch, the data at R6) and +14h reads it into R6; both answer 0, and +14h answers 1

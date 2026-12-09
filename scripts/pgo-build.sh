@@ -14,7 +14,7 @@
 #             own counters are dropped);
 # train:      every program in tests/roms/bin headless for PGO_FRAMES frames (default 600),
 #             except pgomix, the workload written for this (tests/roms/pgomix), for
-#             PGO_MIX_FRAMES (default 3600: the best worst window of the variants measured, PROGRESS);
+#             PGO_MIX_FRAMES (default 3600: the best worst window of the variants measured);
 # PGO_JOBS:   cargo jobs (default 4);
 # merge:      the counters into target/pgo/peach.profdata with the toolchain's llvm-profdata
 #             (`rustup component add llvm-tools`), the LLVM version beside it;
@@ -65,7 +65,7 @@ for step in "${steps[@]}"; do
     instrument)
       rm -rf target/pgo-train/raw
       mkdir -p target/pgo-train/raw
-      RUSTFLAGS="-Cprofile-generate=$raw" cargo build -j "$jobs" --profile dist -p peach-test \
+      RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Cprofile-generate=$raw" cargo build --locked -j "$jobs" --profile dist -p peach-test \
         --bin peach-test --target-dir target/pgo-train ${tflag[@]+"${tflag[@]}"}
       # the build scripts ran instrumented too (without --target): only the training runs count
       rm -f target/pgo-train/raw/*.profraw
@@ -106,7 +106,7 @@ for step in "${steps[@]}"; do
       echo "merge: target/pgo/peach.profdata ($(wc -c < target/pgo/peach.profdata) bytes, LLVM $llvm)"
       ;;
     use)
-      RUSTFLAGS="-Cprofile-use=$prof" cargo build -j "$jobs" --profile dist -p peach-test \
+      RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Cprofile-use=$prof" cargo build --locked -j "$jobs" --profile dist -p peach-test \
         -p peach-frontend --target-dir target/pgo-use ${tflag[@]+"${tflag[@]}"}
       echo "use: target/pgo-use/${sub}dist/"
       ;;

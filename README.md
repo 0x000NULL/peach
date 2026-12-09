@@ -4,11 +4,13 @@ Fruit Basket No. 13: a from-scratch Sega Saturn emulator in Rust. Disc images on
 `.chd`, `.iso`, `.m3u`), with no BIOS, CD block or SMPC ROM, ever: Peach boots the disc's own
 IP.BIN through its own high-level BIOS. VDP1 and VDP2 are drawn in software.
 
-Work in progress; see `PROGRESS.md`. Compatibility is in `docs/COMPAT.md`, and the sources Peach
-is written from are in `docs/CLEAN-ROOM.md`.
+Work in progress; see `CHANGELOG.md` and `QUICKSTART.md` (keys, files, running it). Compatibility
+is in `docs/COMPAT.md`, the sources Peach is written from are in `docs/CLEAN-ROOM.md`, and
+building, testing and the project's rules are in `CONTRIBUTING.md`.
 
 ```
 cargo run --release -p peach-frontend -- --headless --frames 60 --dump out.png <game.cue>
 ```
 
-MIT licensed.
+MIT licensed (see `LICENSE`). The Fruit Basket and Peach names, marks and icons are not covered
+by the MIT License; see `NOTICE`.

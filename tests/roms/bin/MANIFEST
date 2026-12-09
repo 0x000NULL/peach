@@ -1,7 +1,7 @@
 # tests/roms: sources, then outputs (scripts/build-test-roms.sh)
 # image peach-roms:a17e11704cf6
 # compiler sh-elf-gcc (GCC) 15.2.0; sound: m68k-linux-gnu-gcc (Debian 12.2.0-13) 12.2.0
-8ce3eb31a68835ec9c506a4f23f976cc4799e7b5  tests/roms/buptest/main.c
+054917b67b00889b9044d2725cfe2ca3c14616ed  tests/roms/buptest/main.c
 3c42efee226e801c1cc0fb7b33651dd1174d5865  tests/roms/common/crt0.S
 38fd2c9c3b3fd7066d6956c5da053d0c5c7f98c9  tests/roms/common/ip.S
 16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
@@ -10,14 +10,14 @@
 c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
 813103c2b4032654075b9871b8f1a0aba1e31515  tests/roms/cputest/main.c
 5077d1ca2fc5503cfb598cb01026dc83c947f80c  tests/roms/cputest/ops.S
-803d1c6c3ad1efc0a523df17947a9a56ab317b2c  tests/roms/disptest/main.c
+e1dc829e95393ffc5b2ca79a187a63b1f1be4dcd  tests/roms/disptest/main.c
 751fe35706b7a58b07c4e664084c653a22c41ef6  tests/roms/disptest/regs.S
 7bd0c52ba3ae06f9edab4cc73129d5d08345b372  tests/roms/dsptest/main.c
 4ad0e04f52442e80cf49f0a2c011c7881e8c015b  tests/roms/dualcpu/main.c
 6086d9ed2d7a7a2b3bb38fb1d199a7a53dce5c58  tests/roms/hello/main.c
 7acd6a2b3fe3c5ec97fa37e5a980c106367491fa  tests/roms/paltest/areas
 76bd1a8886032c0e74cc54d842fcb0eebffea45e  tests/roms/paltest/irq.S
-7a39814a5e972f67457f137cd3ca38d9ce7e7ef1  tests/roms/paltest/main.c
+48fca0ac00cd47572a83285cd68001990199e94e  tests/roms/paltest/main.c
 1dc7a23c99b249fd24bc9338432e96285bc0b72b  tests/roms/pgomix/irq.S
 a75333fc59ba13420a2ce9e7cf2ac869fb5e29f9  tests/roms/pgomix/main.c
 2d4c94eb979ce349e8e3f42078e2c4401f8e4d53  tests/roms/pgomix/mix.h
@@ -45,9 +45,9 @@ a53e7c9a007baae87bd4ed44d88f49365e33ff65  tests/roms/sndtest2/snd/crt0.S
 8ad6cd6d9f80c336fb83dc1f69fce10252897223  tests/roms/sndtest2/snd/snd.ld
 c5b73b2e8e38a029a8b3a91260181c1ec92be963  tests/roms/spritetest/main.c
 12de7cd85b8afd400f611164e9b7f6f5db9dcdb6  tests/roms/vcrtest/irq.S
-fda68415181b3a3dfdaa758e473fd2a9a26ab785  tests/roms/vcrtest/main.c
+7a6c838aa37586b060d0445db5ea0e7ca552de4a  tests/roms/vcrtest/main.c
 3e3a83cd222f86a7a55a5adef96f4cff577bb5af  tests/roms/vdp1cover/main.c
-4efbeee9ef95ed298af9c8f824244203fca8d546  tests/roms/vdp1fb/main.c
+c026fbb9ec6f29fab546e21c8f2e3aa7a84d755d  tests/roms/vdp1fb/main.c
 b739ebf0b65324f68519df0515b66830836e8a7d  tests/roms/vdp1test/main.c
 23e6ce6ec337118f19726c69804392fd0505c397  tests/roms/vdp1test/vdp1.h
 362fd05638725e5eb3cf4ff142ae3840190c4769  tests/roms/vdp2fx/fx.h

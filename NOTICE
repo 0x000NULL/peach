@@ -1,0 +1,28 @@
+Peach
+Copyright (c) 2026 Ethan Aldrich
+
+The source code in this repository is licensed under the MIT License (see LICENSE).
+
+Names and marks
+---------------
+The names "Fruit Basket" and "Peach" and the other fruit names of the Fruit Basket emulators,
+their marks and sprites, the application icons, and the artwork in docs/branding/ (and the copies
+of that artwork elsewhere in this repository, such as peach-frontend/assets/) are not licensed
+under the MIT License. You may refer to the project by name. A build you distribute from modified
+source must use a different name and icon, and must not suggest that it is the official project.
+
+Fonts
+-----
+The player draws its interface with Archivo, Source Serif 4 and IBM Plex Mono, which come with
+the basket-ui crate (https://github.com/0x000NULL/fruit-basket). They are licensed under the SIL
+Open Font License 1.1; their licence texts are in that repository's basket-ui/assets/fonts/.
+
+Test data
+---------
+The test programs in tests/roms/ and the discs built from them in tests/roms/bin/ are Peach's own
+(MIT); they carry Peach's own IP.BIN, never Sega's security code. The fixtures in
+peach-ffi/tests/disc-probe/ are the fruit-basket project's read-error CHDs (MIT) and Peach's own
+backup-RAM image. The GPL cross toolchain that builds the test programs (scripts/toolchain/) is
+not linked into them. Third-party test data (the 68000 SingleStepTests, MIT) is downloaded by
+scripts/fetch-tests.* at a pinned version and is never committed; its source and licence are
+listed in docs/CLEAN-ROOM.md. No commercial disc, BIOS or other firmware is included.

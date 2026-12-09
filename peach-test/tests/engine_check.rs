@@ -3,7 +3,7 @@
 //! show the same registers and cycles at every one of the fast engine's run exits, fire the same
 //! events at the same times in the same order, and show the same pictures and save states every
 //! frame (`peach_test::engine_check`). CI sets SH2_CHECK=1; without it the test is skipped. The
-//! titles take the same check through `peach-test --engine-check` (PROGRESS, M6).
+//! titles take the same check through `peach-test --engine-check` (M6).
 
 use std::path::PathBuf;
 

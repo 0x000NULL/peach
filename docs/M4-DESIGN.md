@@ -10,7 +10,7 @@ Peach set (`docs/branding/README.txt`): red only for the seeds, the mark only wh
 
 ## The order
 
-1. **Save states in the core: DONE** (1e90fc9). `Saturn::save_state()` / `load_state()`, using
+1. **Save states in the core: DONE** (3a38d00). `Saturn::save_state()` / `load_state()`, using
    Mango's framework.
    - Tagged, length-checked sections: both SH-2s with their caches and on-chip modules, the
      memories, the SMPC, the SCU with its DSP, VDP1, VDP2, the sound side (SCSP and 68000), the

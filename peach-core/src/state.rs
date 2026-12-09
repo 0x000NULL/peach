@@ -1,5 +1,5 @@
 //! Save states: the machine as bytes and back. Mango's framework (`mango-core/src/state.rs`
-//! at 20bf5a3, house code: CLEAN-ROOM "House code copied"), with Peach's magic and game id and
+//! at 6aadb82, house code: CLEAN-ROOM "House code copied"), with Peach's magic and game id and
 //! fixed-length boxed memories.
 //!
 //! Layout, little-endian: the magic `PEACHSAT`, the version, the game (IP.BIN's product number,

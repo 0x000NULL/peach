@@ -42,7 +42,7 @@ DIVU completion inside each CPU) are **events** on one queue in the same unit.
 **The gate for any slice setting:** for every own test program and every pinned title
 checkpoint, the frame hashes (and our programs' TTY text) under slices equal those under the
 reference schedule. CI runs the reference schedule over our programs. A slice length or
-cut-short rule is only adopted with that table green and its speed measured in PROGRESS. Starting
+cut-short rule is only adopted with that table green and its speed measured. Starting
 value: S = 64 cycles (about 2.2 us), to be measured, not assumed.
 
 ## Interrupts and the FRT capture
@@ -88,7 +88,7 @@ The same two schedules and the same equality gate cover every agent:
    every event's time), asserted in CI.
 3. **The gate is not homebrew-only.** At M1/M2 the reference schedule is run locally against at
    least one checkpoint of two titles: Virtua Fighter 2 (dual CPU) and Daytona USA (the CD path),
-   frame hash and RAM hash equal to the slice schedule's; the result goes in PROGRESS.
+   frame hash and RAM hash equal to the slice schedule's; the result is recorded.
 
 ## As built at M1 (supersedes the spin-wait cut above)
 

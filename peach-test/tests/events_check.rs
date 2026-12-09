@@ -2,7 +2,7 @@
 //! the full event pass after every instruction and one gated (`Saturn::events`), and the two
 //! must fire the same events at the same times in the same order, and show the same pictures
 //! and the same save states every frame (`peach_test::events_check`). The titles take the same
-//! check through `peach-test --events-check` (PROGRESS, M6).
+//! check through `peach-test --events-check` (M6).
 
 use std::path::PathBuf;
 

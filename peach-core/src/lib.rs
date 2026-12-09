@@ -2,7 +2,7 @@
 //!
 //! No BIOS, no CD block ROM and no SMPC ROM, ever: the boot and those firmwares are HLE'd
 //! (`docs/HLE-BIOS.md`, `docs/CD-BLOCK.md`). The machine arrives milestone by milestone
-//! (`peach-prompt.md`). The two SH-2s are scheduled as `docs/M1-SYNC.md` describes: one clock,
+//! (`CHANGELOG.md`). The two SH-2s are scheduled as `docs/M1-SYNC.md` describes: one clock,
 //! an exact reference schedule and a sliced one that must give the same results.
 
 pub mod bios;

@@ -9,10 +9,10 @@
 # the values measured on the Linux box at the commit that adds them (PROBE_BASELINE=1); runs are
 # deterministic, so a floor missed is a change in behaviour. They move only by hand, in a commit
 # that says why.
-# Floors measured by the baseline dispatch 39462927793 at 71cbbb8 (2026-10-20), approved.
-# gh: 227 at the baseline; 219 since 28bbfdd (the CD block's periodic report on the drive's own
+# Floors measured by the baseline dispatch 39462927793 at 8808184 (2026-10-20), approved.
+# gh: 227 at the baseline; 219 since c9e1629 (the CD block's periodic report on the drive's own
 # cycle) moved the intro's load timing, so the 30-frame samples land on other pictures. Checked
-# densely (every frame, 9000 frames): 8b50d7d and 28bbfdd draw the same 1679 distinct pictures
+# densely (every frame, 9000 frames): 06e397d and c9e1629 draw the same 1679 distinct pictures
 gh     | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 9000 | exit=0 unhandled=0 screens>=275
 pdz2   | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0 unhandled=0 screens>=3
 pdz2-press | Panzer Dragoon II Zwei (USA)/Panzer Dragoon II Zwei (USA).cue | 3600 | exit=0 unhandled=0 screens>=21 | | 700+20:START
@@ -24,35 +24,35 @@ xvsf   | X-Men vs. Street Fighter (Japan) (3M)/X-Men vs. Street Fighter (Japan) 
 # longer holds its save warning; it shows its title from f526 and runs its attract to f3600.
 daytona| Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=79
 # daytona-press: Start at 700. Until 2026-10-29 that dismissed its save-memory warning; with device 0 present it lands
-# on the title (see below); the probe covers its title path (the Ranking screen); floor 77 from the baseline dispatch 39498243780 at 46a1ea2,
-# raised to 81 at 53be597 (data reads at 2x, TB#8)
+# on the title (see below); the probe covers its title path (the Ranking screen); floor 77 from the baseline dispatch 39498243780 at c870a58,
+# raised to 81 at d322f4c (data reads at 2x, TB#8)
 # 81 -> 65 (2026-10-29, device 0 present; the move was approved as explained): Start at 700 used to
 # dismiss the warning; now it lands on the title, so the path is the DAYTONA USA logo (f760-900), a white screen (about
 # f1500), then back to the attract title (f2400) and Ranking (f3600). Its long static stretches give fewer samples.
 daytona-press | Daytona USA (USA)/Daytona USA (USA).cue | 3600 | exit=0 unhandled=0 screens>=65 | | 700+20:START
 pds1   | Panzer Dragoon Saga (USA) (Disc 1)/Panzer Dragoon Saga (USA) (Disc 1).cue | 3600 | exit=0 unhandled=0 screens>=3
-# Re-baselined at 083a523 (2026-10-28; bisect in _reports/peach-probes-bisect.md): all three moved
-# at 4167b4c (BUP +0Ch's R6 + 14h = free TB#9 blocks, a choice), nothing before or after.
-# pds1: 4 -> 3. No save warning since R6 + 14h; it reaches 0600026Ch at f296 (4167b4c's tripwire) and stays black.
-# pdz2: 19 -> 3. No save warning since R6 + 14h; with no input it stays black from f180 (0600026Ch at f183, 4167b4c's
+# Re-baselined at 11afd7c (2026-10-28, after a bisect): all three moved
+# at b991c82 (BUP +0Ch's R6 + 14h = free TB#9 blocks, a choice), nothing before or after.
+# pds1: 4 -> 3. No save warning since R6 + 14h; it reaches 0600026Ch at f296 (b991c82's tripwire) and stays black.
+# pdz2: 19 -> 3. No save warning since R6 + 14h; with no input it stays black from f180 (0600026Ch at f183, b991c82's
 # tripwire). Its title path is covered by pdz2-press.
-# pdz2-press: Start at 700-719, the f960 golden's path (eb2e3fb), the M8 exit checkpoint; floor 21 from its baseline.
-# xvsf: stops at f950. Since R6 + 14h it skips its warning and shows NOW LOADING from f956 (4167b4c's golden), and its
+# pdz2-press: Start at 700-719, the f960 golden's path (22e02ac), the M8 exit checkpoint; floor 21 from its baseline.
+# xvsf: stops at f950. Since R6 + 14h it skips its warning and shows NOW LOADING from f956 (b991c82's golden), and its
 # parked MMPACK fault (vector 04h at 06022AB8h) lies just past f950, so unhandled=0 still means "no fault"; floor 8
 # from its baseline at 950 frames.
 # gh-play: past the title into stage 1's gameplay (2026-10-20): Start through the title, mode menu
 # (Story), Player Select (Han) and STAGE-01, then C (GH's attack and dialogue button) every 90
 # frames through the opening dialogue; gameplay from about frame 13000. Floor from the baseline at
-# 0b1ca6b on the Linux box (approved path)
+# 6d03698 on the Linux box (approved path)
 gh-play | Guardian Heroes (USA)/Guardian Heroes (USA).cue | 14000 | exit=0 unhandled=0 screens>=413 | | 8800+10:START 9100+10:START 9400+10:START 9700+10:START 10000+10:START 10500+10:C 10590+10:C 10680+10:C 10770+10:C 10860+10:C 10950+10:C 11040+10:C 11130+10:C 11220+10:C 11310+10:C 11400+10:C 11490+10:C 11580+10:C 11670+10:C 11760+10:C 11850+10:C 11940+10:C 12030+10:C 12120+10:C 12210+10:C 12300+10:C 12390+10:C 12480+10:C 12570+10:C 12660+10:C 12750+10:C 12840+10:C 12930+10:C 13020+10:C 13110+10:C 13200+10:C 13290+10:C 13380+10:C 13470+10:C 13560+10:C 13650+10:C 13740+10:C 13830+10:C
 # rayman-play: past the census's Start-only stop (its save-format menu wants A) to the first level: A (MEMORY), A
 # (past "memory full"), C on the world map; gameplay from about f3400 (census group R, 2026-10-28; COMPAT "Pad
-# schedules"). The contact-sheet review, 2026-10-28: a probe, not a golden. Floor 59 from PROBE_BASELINE at 6616594 on the Linux box.
+# schedules"). The contact-sheet review, 2026-10-28: a probe, not a golden. Floor 59 from PROBE_BASELINE at ce72966 on the Linux box.
 rayman-play | Rayman (USA) (R2)/Rayman (USA) (R2).cue | 4200 | exit=0 unhandled=0 screens>=62 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START 1900+20:A 2200+20:A 2500+20:C 2900+20:C 3300+20:C
 # toshinden-press: Battle Arena Toshinden Remix with the census's Start presses, past "The file could not be loaded
 # properly" (its +14h missing file; Yes) to its title and attract (2026-10-29, after +0Ch's R6 + 10h = free blocks, the
-# choice and sheet review; a probe, not a golden). Floor 23 from PROBE_BASELINE at 715e776.
+# choice and sheet review; a probe, not a golden). Floor 23 from PROBE_BASELINE at b88a5aa.
 # 2026-10-29: gh 219->275, gh-play 357->413, xvsf 8->15, rayman-play 59->62, toshinden-press
-# 23->24 after 48274ba (VDP1's manual erase at the end of the following field: sprites shown in both fields of a
-# manual-mode frame); floors raised to the counts measured on the Linux box at 48274ba.
+# 23->24 after 3d73f29 (VDP1's manual erase at the end of the following field: sprites shown in both fields of a
+# manual-mode frame); floors raised to the counts measured on the Linux box at 3d73f29.
 toshinden-press | Battle Arena Toshinden Remix (USA)/Battle Arena Toshinden Remix (USA).cue | 3600 | exit=0 unhandled=0 screens>=24 | | 700+20:START 1000+20:START 1300+20:START 1600+20:START

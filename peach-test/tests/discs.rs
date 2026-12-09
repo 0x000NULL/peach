@@ -141,7 +141,7 @@ fn panzer_dragoon_ii_zwei_title() {
 /// Panzer Dragoon Saga (USA) (Disc 1), with no input, calls the priority change right after its own
 /// all-masked 06000340h (BFFFh), so its masks come back (`bios::service::PRIORITY_CHANGE`); its
 /// V-blank-in function then runs again and the flag its main loop polls (0604BC84h) cycles. The
-/// picture stays black (group A's next stall, PROGRESS), so this pins the behaviour, not a black
+/// picture stays black (group A's next stall, COMPAT), so this pins the behaviour, not a black
 /// hash (2026-10-28; it was a tripwire on the stall at 0600026Ch). Slow in debug.
 #[test]
 fn panzer_dragoon_saga_resumes_after_the_priority_change() {

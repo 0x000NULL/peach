@@ -51,7 +51,7 @@ pub mod report {
     /// The status FFh is a rejected command (ST-38 p20: "all bits 1 (0xFF) indicates REJECT").
     /// (The library's compare with FFh, a live operand: WITHDRAWN 2026-10-28; ST-38 p20 alone.)
     pub const REJECT: u8 = 0xFF;
-    /// A periodic report has this status bit set. Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling): with it clear,
+    /// A periodic report has this status bit set. Observed by value variation (2026-10-28; the ruling): with it clear,
     /// the title tested diverges and never reaches its title (black at f8745). The earlier
     /// evidence (live operands) is WITHDRAWN 2026-10-28. ST-38 p20 gives CdcRet's encoding (the
     /// library functions' return code, not CR1), with bits 7 (WAIT) and 6 (data transfer
@@ -66,7 +66,7 @@ pub mod report {
 /// The earlier evidence (live operands at 06016C04h-06016C12h and 0601730Ah) is WITHDRAWN
 /// 2026-10-28. ST-38 p20 gives CdcRet's encoding (the library functions' return code, not CR1:
 /// BUSY 00h, PAUSE 10h, STANDBY 11h, PLAY 20h, ... OPEN 30h, NODISC 31h, ... FATAL 34h); the two
-/// encodings differ. Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling): ST-38 p20's values, whole or PAUSE alone,
+/// encodings differ. Observed by value variation (2026-10-28; the ruling): ST-38 p20's values, whole or PAUSE alone,
 /// leave the title tested never drawing. Per value: PAUSE observed; PLAY not separated by
 /// variation (identical with 20h; ours kept); OPEN and NODISC PROVISIONAL (list order only, not
 /// exercised); the rest by list order.
@@ -156,7 +156,7 @@ pub mod cmd {
     /// The table of contents (ST-38 1.4). Observed at run time, not
     /// from disassembly: answered with CR2 = N, the library reads N words at the data port and
     /// later reads 4-byte entries at (track - 1) x 4 (ST-38 1.4: 102 entries, 408 bytes). The
-    /// data track's CTRL/ADR 41h: Observed by value variation (2026-10-28, PROGRESS "CD-model value variation"; the ruling) (01h instead: the title never draws); the
+    /// data track's CTRL/ADR 41h: Observed by value variation (2026-10-28; the ruling) (01h instead: the title never draws); the
     /// earlier "testing 40000000h" (a live operand) is WITHDRAWN 2026-10-28.
     pub const TOC: u8 = 0x02;
     /// Session information (ST-38 1.5): CR1's low byte is the session (0, then 1). Observed at

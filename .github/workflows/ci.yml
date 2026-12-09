@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per ref: a newer push cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: cargo test + own programs
+    # GitHub-hosted only: this repository is public and never uses self-hosted runners. CI never
+    # builds tests/roms (the discs are committed and own_programs_are_current checks them).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+        # the pin in rust-toolchain.toml; llvm-tools for scripts/pgo-build.sh's llvm-profdata
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries (ALSA, udev) for the frontend (cpal, gilrs)
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+      - name: Cache the test data
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/peach-tests
+          key: peach-tests-${{ hashFiles('scripts/fetch-tests.sh', 'scripts/sst-pin.txt') }}
+      - name: Test data (the 68000 SingleStepTests; pinned)
+        run: sh scripts/fetch-tests.sh "$RUNNER_TEMP/peach-tests"
+      - name: cargo test, debug (overflow checks)
+        env:
+          PEACH_TESTS_DIR: ${{ runner.temp }}/peach-tests
+          PEACH_TESTS_REQUIRED: "1"
+          # the SH-2 engine check on our programs (tests/engine_check.rs)
+          SH2_CHECK: "1"
+        run: cargo test --workspace --locked
+      - name: cargo test --release
+        env:
+          PEACH_TESTS_DIR: ${{ runner.temp }}/peach-tests
+          PEACH_TESTS_REQUIRED: "1"
+          SH2_CHECK: "1"
+        run: cargo test --workspace --release --locked
+      - name: The PGO build (scripts/pgo-build.sh; trained on our own programs, so CI regenerates the profile)
+        run: |
+          bash scripts/pgo-build.sh
+          test -x target/pgo-use/dist/peach-test && test -x target/pgo-use/dist/peach
+      - name: peach-ffi for iOS (device and simulator)
+        # CORE-ABI: the rlib the Fruit Basket iOS app's fbcore links must build for both.
+        run: |
+          cargo build --locked -p peach-ffi --target aarch64-apple-ios
+          cargo build --locked -p peach-ffi --target aarch64-apple-ios-sim
+      - name: peach-ffi for Android (check)
+        # A check needs no NDK linker.
+        run: cargo check --locked -p peach-ffi --target aarch64-linux-android
+      - name: peach-core's tests for ARM64 (check)
+        # The core has no architecture-specific code; its tests must keep building for phones.
+        run: cargo check --locked -p peach-core --tests --target aarch64-linux-android

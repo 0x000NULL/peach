@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Title probes (the nightly; .github/workflows/nightly.yml). Each title in scripts/title-probes.txt
+# Title probes (run by hand on a machine with the discs). Each title in scripts/title-probes.txt
 # runs headless from a temporary copy of its disc folder for its frames; the run's exit code, its
 # counts and the hashes of the pictures it drew go to <out>/<name>.log (never a frame or the
 # disc), and the probe's floors are checked. A probe below a floor is red; nothing is pinned or
@@ -9,10 +9,10 @@
 # env:   PEACH_ROMS (required: the read-only disc folder, with its MANIFEST of sha1s),
 #        PROBE_TMP (default /tmp), PROBE_JOBS (probes at once, default 1, at most 3),
 #        PROBE_BASELINE=1 (print the measured values, check nothing),
-#        HEAVY_LOCK_OWNER (when set, each probe holds a title slot from ~/work/heavy-lock.sh),
+#        HEAVY_LOCK_OWNER (when set, each probe holds a title slot from a local lock script),
 #        PROBE_SLOTS (when set, a file each slot's path is appended to as it is taken, so the
 #        caller can release exactly those after a cancelled run).
-# A probe starts only with MemAvailable >= 8 GB (HEAVY-BUILD-LOCK's title slot) and room in
+# A probe starts only with MemAvailable >= 8 GB and room in
 # PROBE_TMP for its disc folder plus 1 GB; until then it waits. Each copy is checked against
 # MANIFEST: a missing or mismatched file is red. Nothing is ever written in PEACH_ROMS.
 # exit:  0 every probe green, 1 some probe red, 2 a usage or setup error.

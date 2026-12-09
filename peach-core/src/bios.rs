@@ -127,7 +127,7 @@ pub mod service {
     pub const CPU_VECTOR_SET: u32 = 0x0600_0310;
     /// Acquires semaphore R4 (one of ST-079B p8's "Simple semaphoring" services, by observation;
     /// no allowed document gives the slot or its form). Observed (2026-10-28, value variation at
-    /// the service boundary, PROGRESS "06000330h"): three titles
+    /// the service boundary): three titles
     /// poll it until it answers non-zero, then call [`SEM_RELEASE`] with the same R4; with a
     /// table the three take exactly one call per release when a clear semaphore answers 1 (the
     /// "C1" reading, as ruled). Peach's model, a choice where nothing is
@@ -141,15 +141,15 @@ pub mod service {
     /// referencing the interrupt processing routine"; no allowed document gives the slot or its
     /// form): answers the function [`SYS_SETSINT`] set for R4, or else the vector table's entry
     /// for it (VBR by R4's 100h bit, as SYS_SETSINT). Observed (2026-10-28, value variation at the
-    /// service boundary, PROGRESS "06000304h"): a title calls it once (R4 = 41h) and later
+    /// service boundary): a title calls it once (R4 = 41h) and later
     /// calls the answer: 0 makes it jump to 0, 1 faults at 3, the function it had set runs on into
     /// its intro. The neighbouring 06000314h (by the same reading, a CPU vector's handler) is not
     /// separated by any title yet and still answers 0 (HLE-BIOS.md).
     pub const SINT_REFERENCE: u32 = 0x0600_0304;
     /// By ST-079B p8's list, read as the "SCU interrupt routine priority change" (an observed
     /// hypothesis; no allowed document gives the slot or its form). It answers 0 and its result
-    /// is unused (PROGRESS, 0600026Ch closed). Its return state, an observed hypothesis with the
-    /// mechanism unknown (the ruling 2026-10-28, `_reports/peach-026c-return-model.md`):
+    /// is unused (0600026Ch closed, HLE-BIOS.md). Its return state, an observed hypothesis with the
+    /// mechanism unknown (the ruling 2026-10-28):
     /// the caller's IMS as it was just before the caller's most recent [`SCU_MASK_SET`], and the
     /// caller's SR interrupt mask as it was at its most recent service call made below mask Fh,
     /// each only if Peach saw one. Two titles mask everything
