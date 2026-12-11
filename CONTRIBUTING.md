@@ -7,7 +7,7 @@ by copy. No sibling has a SuperH, so the SH-2 was written fresh. `docs/COMPAT.md
 program and title with its result; `docs/CLEAN-ROOM.md` records sources, crates, copies and
 exposures; `docs/HLE-BIOS.md` and `docs/CD-BLOCK.md` describe the two HLEs.
 
-Decisions that shape the code: straight to v1.0, no public v0.x. **Software rendering** (VDP1 and
+Decisions that shape the code: v0.x previews while the milestones run, then v1.0. **Software rendering** (VDP1 and
 VDP2 on the CPU, threaded) on every platform; no GPU renderer before v1.0. **No JIT:** the
 interpreter is the reference and a cached interpreter ships everywhere; full speed is a desktop
 gate, and phone rows that miss are documented "runs slow". Native resolution only; goldens at

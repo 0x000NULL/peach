@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.1.0 — 2026-12-11
 
-Peach's first release will be v1.0.0; there is no public v0.x.
+The first public build, an early preview. Several titles reach their menus, but no game has been
+finished on Peach yet, and CD music is silent. docs/COMPAT.md has each title's state. The changes
+below are those since the preview builds.
 
 - Titles that draw their sprites at 30 or 20 frames a second in VDP1's manual mode no longer lose them
   on every other field: logos, intros and menus that showed black now show (Virtua Fighter Remix's player
