@@ -1,5 +1,9 @@
 # Peach
 
+[![Download the Fruit Basket launcher](https://img.shields.io/badge/download-Fruit%20Basket%20launcher-c0392b)](https://projects.ethanaldrich.net/fruit-basket/launcher/)
+
+Or download Peach alone: https://projects.ethanaldrich.net/fruit-basket/peach/ · Compatibility list: https://projects.ethanaldrich.net/fruit-basket/peach/compat.txt.html
+
 Fruit Basket No. 13: a from-scratch Sega Saturn emulator in Rust. Disc images only (`.cue`/`.bin`,
 `.chd`, `.iso`, `.m3u`), with no BIOS, CD block or SMPC ROM, ever: Peach boots the disc's own
 IP.BIN through its own high-level BIOS. VDP1 and VDP2 are drawn in software.
