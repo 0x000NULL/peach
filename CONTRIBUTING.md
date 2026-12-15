@@ -1,21 +1,22 @@
 # Contributing to Peach
 
-Peach is a from-scratch Sega Saturn emulator in Rust, Fruit Basket No. 13. Its siblings share its
-layout: Starfruit was the template for the workspace, harness, CI, docs, release, FFI, frontend,
-PGO and bench; Durian is the model for the HLE BIOS; Fig for the disc layer. The 68000 is Plum's,
-by copy. No sibling has a SuperH, so the SH-2 was written fresh. `docs/COMPAT.md` lists every test
-program and title with its result; `docs/CLEAN-ROOM.md` records sources, crates, copies and
-exposures; `docs/HLE-BIOS.md` and `docs/CD-BLOCK.md` describe the two HLEs.
+Peach is a from-scratch Sega Saturn emulator in Rust, Fruit Basket No. 13. The other fruits share
+its layout. Starfruit was the template for the workspace, harness, CI, docs, release, FFI,
+frontend, PGO and bench, Durian is the model for the HLE BIOS, and Fig is the model for the disc
+layer. The 68000 is Plum's, by copy. No sibling has a SuperH, so the SH-2 was written fresh.
+`docs/COMPAT.md` lists every test program and title with its result, `docs/CLEAN-ROOM.md` records
+sources, crates, copies and exposures, and `docs/HLE-BIOS.md` and `docs/CD-BLOCK.md` describe the
+two HLEs.
 
-Decisions that shape the code: v0.x previews while the milestones run, then v1.0. **Software rendering** (VDP1 and
-VDP2 on the CPU, threaded) on every platform; no GPU renderer before v1.0. **No JIT:** the
-interpreter is the reference and a cached interpreter ships everywhere; full speed is a desktop
-gate, and phone rows that miss are documented "runs slow". Native resolution only; goldens at
-native.
+These decisions shape the code. There are v0.x previews while the milestones run, then v1.0.
+Rendering is in software (VDP1 and VDP2 on the CPU, threaded) on every platform, with no GPU
+renderer before v1.0. There's no JIT: the interpreter is the reference and a cached interpreter
+ships everywhere. Full speed is a desktop gate, and phone rows that miss are documented "runs
+slow". Everything is at native resolution, goldens included.
 
 ## Ground rules
 
-- **Clean room.** Allowed:
+- Peach is clean-room. Allowed:
   - Hitachi's SH-1/SH-2 Programming Manual and the SH7604 Hardware Manual; Motorola's M68000 PRM.
   - Sega's Saturn hardware user's manuals (VDP1, VDP2, SCU, SCSP, SMPC, the CD Communication
     Interface, the Overview), as reading-only reference for register-level hardware behaviour.
@@ -39,57 +40,59 @@ native.
     (licence and authorship recorded first), Plum's 68000 by copy, house code from the other
     fruits, and crates with recorded licences.
 
-  **Never:** the SBL/SGL/Program Library guides, the System Library User's Manual ST-162, the
-  sound driver and sound tool manuals, Sega's sample programs and SDK material (SGL, SBL, sound
-  driver source, sample code) or anything built on it (Jo Engine, SaturnRingLib); libyaul is not
-  used. **Off-limits** (no source, no diffs, no docs): Mednafen/Beetle Saturn, Yabause, Kronos,
+  Never use the SBL/SGL/Program Library guides, the System Library User's Manual ST-162, the sound
+  driver and sound tool manuals, Sega's sample programs and SDK material (SGL, SBL, sound driver
+  source, sample code) or anything built on it (Jo Engine, SaturnRingLib). libyaul is not used.
+  These are off-limits (no source, no diffs, no docs): Mednafen/Beetle Saturn, Yabause, Kronos,
   YabaSanshiro, uoYabause, SSF, Ymir, Satourne, Cassini, GiriGiri, MAME's Saturn/ST-V drivers and
   its SH-2/SCSP/SCU DSP cores, every BizHawk core, ares, every other Saturn/ST-V emulator, every
   SH-2 emulator (32X ones too), every SCSP/YMF292 emulator; any BIOS, CD block (SH-1) or SMPC ROM
   dump or disassembly; notes derived from any of these. The CD block's wire format and the backup
   library's interface are learned by runtime observation of titles only, never by disassembling
   their linked libraries, and each is kept in one isolated table (`cdb/regs.rs`, `bup.rs`). Linked
-  SDK libraries inside a title are not a spec. A contribution derived from an off-limits source
-  cannot be accepted.
-- **Disc images only; no BIOS, no CD block ROM, no SMPC ROM, ever.** `.cue`/`.bin`, `.chd`, `.iso`,
-  `.m3u`, streamed, never loaded whole. The HLE BIOS fills the ROM window with Peach's own vectors
-  and trampolines; the boot sets the BIOS's end state, reads IP.BIN (`SEGA SEGASATURN `), and runs
-  the disc's own IP code; the first-read fallback is per title in COMPAT. No security-code check,
-  no ring: the CD block HLE answers "authenticated". Region from IP.BIN's area codes (override in
-  settings). BUP (backup RAM), SMPC and the CD block are HLE'd at their interfaces. What can't be
-  HLE'd (BIOS ROM reads/checksums, undocumented BIOS entry points, the MPEG card, the BIOS's own
-  CD player and memory manager) is documented in COMPAT, never worked around with a dump.
-- **Our test discs carry our own IP.BIN** (our header and area codes), never Sega's security code
+  SDK libraries inside a title are not a spec. I can't accept a contribution that's derived from an
+  off-limits source.
+- Disc images only. There's no BIOS, no CD block ROM and no SMPC ROM, and there won't be. The
+  formats are `.cue`/`.bin`, `.chd`, `.iso` and `.m3u`, streamed and never loaded whole. The HLE
+  BIOS fills the ROM window with Peach's own vectors and trampolines. The boot sets the BIOS's end
+  state, reads IP.BIN (`SEGA SEGASATURN `), and runs the disc's own IP code. The first-read
+  fallback is per title in COMPAT. There's no security-code check and no ring: the CD block HLE
+  answers "authenticated". The region comes from IP.BIN's area codes (override in settings). BUP
+  (backup RAM), SMPC and the CD block are HLE'd at their interfaces. What can't be HLE'd (BIOS ROM
+  reads/checksums, undocumented BIOS entry points, the MPEG card, the BIOS's own CD player and
+  memory manager) is documented in COMPAT, never worked around with a dump.
+- Our test discs carry our own IP.BIN (our header and area codes), never Sega's security code
   bytes.
-- **Exit titles:** Guardian Heroes (USA), Panzer Dragoon II Zwei (USA), Virtua Fighter 2 (USA)
-  (RE), X-Men vs. Street Fighter (Japan) (4 MB cart), Daytona USA (USA), Panzer Dragoon Saga (USA)
-  (Disc 1).
-- **One renderer, deterministic.** VDP1 rasterises quads the hardware's way (stepped lines, not
-  triangles) into a CPU-visible framebuffer; VDP2 composites per line from a register snapshot on a
-  worker. Every golden is a hash of its output.
-- **Two CPU engines.** The interpreter (reference) and the fast engine (shipping).
-  `SH2_CHECK=1` compares the two. The cache is modelled exactly in the reference (cache-through,
-  purge, the address/data arrays, two-way RAM mode). The CPUs, the SCU DSP and the VDPs run in
-  slices with catch-up on shared accesses (`docs/M1-SYNC.md`). Measure a ceiling before building
-  speed work.
-- **Gates are gates.** A milestone is done only when its gate passes headless via `cargo test`.
-  Never weaken, skip or special-case a test. Regressions block.
-- **No per-game hacks** without a documented justification in `docs/COMPAT.md` (that includes
-  slice length, cart choice and the first-read boot fallback).
-- **Goldens are pinned only after review** of a contact sheet of the PNGs. PNGs from commercial
+- Exit titles: Guardian Heroes (USA), Panzer Dragoon II Zwei (USA), Virtua Fighter 2 (USA) (RE),
+  X-Men vs. Street Fighter (Japan) (4 MB cart), Daytona USA (USA), Panzer Dragoon Saga (USA) (Disc
+  1).
+- There's one renderer and it's deterministic. VDP1 rasterises quads the hardware's way (stepped
+  lines, not triangles) into a CPU-visible framebuffer, and VDP2 composites per line from a
+  register snapshot on a worker. Every golden is a hash of its output.
+- There are two CPU engines: the interpreter (the reference) and the fast engine (the one that
+  ships). `SH2_CHECK=1` compares the two. The cache is modelled exactly in the reference
+  (cache-through, purge, the address/data arrays, two-way RAM mode). The CPUs, the SCU DSP and the
+  VDPs run in slices with catch-up on shared accesses (`docs/M1-SYNC.md`). Measure a ceiling before
+  building speed work.
+- A milestone is done only when its gate passes headless via `cargo test`. Don't weaken, skip or
+  special-case a test. A change that causes a regression doesn't go in.
+- No per-game hacks without a documented justification in `docs/COMPAT.md` (that includes slice
+  length, cart choice and the first-read boot fallback).
+- Goldens are pinned only after a contact sheet of the PNGs has been reviewed. PNGs from commercial
   discs are never committed.
-- **Discs are never committed.** `PEACH_TESTS_DIR` holds the test data (`scripts/fetch-tests.*`);
+- Discs are never committed. `PEACH_TESTS_DIR` holds the test data (`scripts/fetch-tests.*`);
   `PEACH_ROMS` points at your own copies of the titles in `docs/COMPAT.md` (sha1s of the files in a
-  `MANIFEST` beside them). Peach reads them and never writes beside them; tests that need them skip
-  when the variable is unset. `PEACH_TESTS_REQUIRED=1` turns a skip into a failure; CI sets it.
-- **Big logs and temp disc copies stay on disk.** Logs, traces and census output go to
-  `target/logs/`, each run's output capped; temp disc copies go to `target/tmp-roms/` and are
-  deleted after the run. Both are gitignored. Never put them in a RAM-backed `/tmp`.
-- **Branding.** The Peach set lives in `docs/branding/`; read `docs/branding/README.txt` before any
-  UI, README, icon, window title or about screen: red only ever the seeds (points, never a fill),
-  the `-small` mark below 32 px, the mark only where no game is. The names and marks are not
-  MIT-licensed (see `NOTICE`).
-- **Commits** are signed.
+  `MANIFEST` beside them). Peach only reads them and never writes next to them. Tests that need
+  them are skipped when the variable isn't set. `PEACH_TESTS_REQUIRED=1` turns a skip into a
+  failure; CI sets it.
+- Big logs and temp disc copies stay on disk. Logs, traces and census output go to `target/logs/`,
+  each run's output capped; temp disc copies go to `target/tmp-roms/` and are deleted after the
+  run. Both are gitignored. Never put them in a RAM-backed `/tmp`.
+- The Peach set lives in `docs/branding/`. Read `docs/branding/README.txt` before any UI, README,
+  icon, window title or about screen: red only ever the seeds (points, never a fill), the `-small`
+  mark below 32 px, the mark only where no game is. The names and marks are not MIT-licensed (see
+  `NOTICE`).
+- Commits are signed.
 
 ## Layout
 

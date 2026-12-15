@@ -2,20 +2,20 @@
 
 Peach is a Sega Saturn emulator, Fruit Basket No. 13. It has its own library, a pause panel,
 save-state slots, fast-forward and resume where you left off. It plays disc images: `.cue` with
-its `.bin` files, `.chd` and `.iso`, and `.m3u` playlists for games on several discs. No BIOS, CD
-block or SMPC ROM is needed, ever: Peach boots the disc itself.
+its `.bin` files, `.chd` and `.iso`, and `.m3u` playlists for games on several discs. You don't
+need a BIOS, CD block or SMPC ROM, because Peach boots the disc itself.
 
 ## Run it
 
-- **Windows**: unzip, then double-click `peach.exe` or run it from a terminal.
-- **macOS** (x64 and arm64): run `tar xzf peach-*.tar.gz`, then `./peach`.
+- Windows: unzip, then double-click `peach.exe` or run it from a terminal.
+- macOS (x64 and arm64): run `tar xzf peach-*.tar.gz`, then `./peach`.
   - The binary isn't notarised, so the first launch may need *System Settings › Privacy &
     Security › Open Anyway*.
-- **Linux**: run `tar xzf peach-*.tar.gz`, then `./peach`. It needs ALSA (`libasound2`) and an X11
-  or XWayland display.
+- Linux: run `tar xzf peach-*.tar.gz`, then `./peach`. It needs ALSA (`libasound2`) and an X11 or
+  XWayland display.
 
-With no arguments the **library** opens. Add your game folder in *Settings › System*, or give it
-on the command line:
+If you run it with no arguments, the library opens. Add your game folder in *Settings › System*,
+or give it on the command line:
 
 ```
 peach --library "D:\Games\Saturn"
@@ -32,8 +32,9 @@ panel close the program instead of opening the library. The region otherwise fol
 
 ## The picture
 
-Always 4:3. *Integer* scales by whole steps of 240 lines; *Fill* makes the picture as large as
-the window allows. Games that switch to high resolution or interlace keep the same picture size.
+The picture is always 4:3. *Integer* scales by whole steps of 240 lines, and *Fill* makes the
+picture as large as the window allows. Games that switch to high resolution or interlace keep the
+same picture size.
 
 ## Controllers (defaults, rebindable in Settings)
 
@@ -61,7 +62,7 @@ screen, F6 write the backup RAM now, F4 reset, F11 full screen, F12 screenshot.
 
 The console's backup RAM, where games save, is one file for every game:
 `<data dir>/peach/internal.bup` (`%APPDATA%\peach\internal.bup` on Windows), with a `.bak` beside
-it. Save states sit beside the disc as `<game>.s<N>.state`, each with a picture; slot 9 is the
+it. Save states go next to the disc as `<game>.s<N>.state`, each with a picture. Slot 9 is the
 resume point. A save state never rolls the backup RAM back.
 
 ## What runs
