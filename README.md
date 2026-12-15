@@ -4,13 +4,13 @@
 
 Or download Peach alone: https://projects.ethanaldrich.net/fruit-basket/peach/ · Compatibility list: https://projects.ethanaldrich.net/fruit-basket/peach/compat.txt.html
 
-Fruit Basket No. 13: a from-scratch Sega Saturn emulator in Rust. Disc images only (`.cue`/`.bin`,
-`.chd`, `.iso`, `.m3u`), with no BIOS, CD block or SMPC ROM, ever: Peach boots the disc's own
+Peach is Fruit Basket No. 13. It's a from-scratch Sega Saturn emulator in Rust. It only plays disc images
+(`.cue`/`.bin`, `.chd`, `.iso`, `.m3u`), and it never uses a BIOS, CD block or SMPC ROM. Peach boots the disc's own
 IP.BIN through its own high-level BIOS. VDP1 and VDP2 are drawn in software.
 
-Work in progress; see `CHANGELOG.md` and `QUICKSTART.md` (keys, files, running it). Compatibility
-is in `docs/COMPAT.md`, the sources Peach is written from are in `docs/CLEAN-ROOM.md`, and
-building, testing and the project's rules are in `CONTRIBUTING.md`.
+It's a work in progress. `CHANGELOG.md` has what changed, and `QUICKSTART.md` has the keys, the files it opens and
+how to run it. Compatibility is in `docs/COMPAT.md`, the sources Peach is written from are in `docs/CLEAN-ROOM.md`,
+and building, testing and the project's rules are in `CONTRIBUTING.md`.
 
 ```
 cargo run --release -p peach-frontend -- --headless --frames 60 --dump out.png <game.cue>
