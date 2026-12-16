@@ -1,7 +1,7 @@
 # M1 note: keeping the two SH-2s (and everything else) in step
 
 For review before any slice is tuned (2026-10-18). Constants and register facts come
-from the manuals recorded in CLEAN-ROOM; this note is about the scheduling design only.
+from the manuals recorded in SOURCES; this note is about the scheduling design only.
 
 ## The problem
 

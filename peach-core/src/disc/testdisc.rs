@@ -2,7 +2,7 @@
 //! (`peach-mkdisc`): a Mode1/2352 data track whose first 16 sectors are the system area (IP.BIN,
 //! our own header and IP code; never Sega's security code), then an ISO9660 volume holding the
 //! given files (paths like `DIR\NAME.EXT;1`), and optionally audio tracks after it. Each
-//! directory must fit one sector. Adapted from Fig's testdisc (CLEAN-ROOM).
+//! directory must fit one sector. Adapted from Fig's testdisc (SOURCES).
 
 use super::{DATA, Disc, LEAD_IN, MemSource, SECTOR, SYNC, Track, TrackKind};
 use std::collections::BTreeMap;

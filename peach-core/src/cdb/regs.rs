@@ -1,6 +1,6 @@
 //! The CD block's wire format as observed: every value here comes from a runtime trace of a
 //! title's accesses to the CS2 window (and, before 2026-10-28, the live registers of its poll
-//! loops: those facts are marked WITHDRAWN under CLEAN-ROOM's amended line), never from
+//! loops: those facts are marked WITHDRAWN under SOURCES' amended line), never from
 //! disassembling the title's linked library (the ruling, 2026-10-18,
 //! docs/CD-BLOCK.md). This file is kept isolated: if the ruling is overturned, it is what comes
 //! out. The meanings are ST-38's (its register and report descriptions), matched by shape.

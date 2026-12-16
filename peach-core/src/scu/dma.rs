@@ -1,7 +1,7 @@
 //! The SCU's DMA transfers and the DSP's catch-up, run against the bus (SCU User's Manual ST-097
 //! §2.1 and §3.2; SCU Precautions ST-210 No.01-04, 16-25).
 //!
-//! Choices (CLEAN-ROOM "Choices on ambiguities"): a transfer moves its data at once when it
+//! Choices (SOURCES "Choices on ambiguities"): a transfer moves its data at once when it
 //! starts and its end interrupt fires after an estimated duration (each long word costs a read
 //! and a write at the bus's wait states; B-bus writes are two 16-bit writes). While a level is
 //! "running" in that window a new start factor is held once (No.22). A count of 0 is the
@@ -149,7 +149,7 @@ impl Bus {
             write_cycles = n.div_ceil(2) as u64 * wait_w;
         } else if wadd == 2 || wadd == 4 {
             // off the B-bus 001b (the manual's "normal" 101h) moves long words like 010b, the only
-            // value ST-210 No.18 allows there (CLEAN-ROOM "Choices on ambiguities")
+            // value ST-210 No.18 allows there (SOURCES "Choices on ambiguities")
             for (k, &b) in src.iter().enumerate() {
                 self.write8(0, wa.wrapping_add(k as u32), b, now);
             }
@@ -213,7 +213,7 @@ impl Bus {
 /// ST-097 gives levels 1-2 a 12-bit count register (D1C/D2C, p.42); neither it nor ST-210 No.25
 /// limits a table's count. Observed at run time: one level 1-2
 /// table entry moves a title's 320 x 224 picture (23000h bytes) into VDP1 VRAM, and with the count cut
-/// to 12 bits only its first 4 KB arrived (CLEAN-ROOM "Choices on ambiguities").
+/// to 12 bits only its first 4 KB arrived (SOURCES "Choices on ambiguities").
 fn table_count(l: usize, c: u32) -> u32 {
     match c & 0xF_FFFF {
         0 => count(l, 0),

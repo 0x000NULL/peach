@@ -49,7 +49,7 @@
 //! cycle-pattern and rotation bank restrictions (every screen reads VRAM freely here), the
 //! 8 Mbit VRAM.
 //!
-//! Choices where the manual is ambiguous are marked "Choice" and listed in CLEAN-ROOM.
+//! Choices where the manual is ambiguous are marked "Choice" and listed in SOURCES.
 
 use super::Vdp2;
 use crate::Picture;

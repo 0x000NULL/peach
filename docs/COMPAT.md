@@ -28,7 +28,7 @@ reviews a contact sheet; PNGs from commercial discs are never committed.
 | vdp2ilace | vdp2ilace.cue | PASS: double-density interlace, a woven 320 x 448 frame: the back screen's 448-line table (odd and even lines in different colors), NBG0's frame and diagonal of cells over all 448 lines, W0's vertical range in field lines (Table 8.2); TVSTAT ODD alternates field by field and VCNT's VCT0 is the field; every dot checked against the setup, the frame the same whichever field ends it; golden `87f6718cd3fc5059` (approved 2026-10-20) | `vdp2.rs` |
 | vdp2zoom | vdp2zoom.cue | PASS: NBG0 reduced to a quarter (ZMCTL N0ZMQT, increment 4), its 2 x 4-plane map showing NBG0's planes above line 112 and NBG2's below (Fig 4.16); NBG2 on but hidden (Table 5.2); NBG1 through a 5 x 4 mosaic; over 23,000 dots checked against the setup; golden `d5278ebe716bb932` (approved 2026-10-18) | `vdp2.rs` |
 | dualcpu | dualcpu.cue | PASS: SSHON starts the slave, SINIT capture, cache-through sharing, the spin test; identical results under the reference schedule and slices of 16/64/1000 | `boot.rs` |
-| pgomix | pgomix.cue | PASS at frame 300, then keeps running: the PGO workload (scripts/pgo-build.sh). Both CPUs move half of 60 objects each (sine table, MUL/MAC, the on-chip divider) into one cache-through VDP1 list, MINIT/SINIT handshakes; SCU DMA levels 0 and 1 every frame (the list to VDP1 VRAM, a map row to VDP2 VRAM), waited on their end interrupts, V-blank-in pacing; VDP1 polygons, Gouraud, normal, scaled and distorted RGB sprites over vdp2test's four scrolling screens; the 68000 keeps twelve SCSP slots playing, re-keying one each timer A tick, an SCSP DMA every 16. Checked: slave rounds, both DMA counts, V-blanks, the 68000's mailbox. No CD block traffic beyond the boot (CLEAN-ROOM: own programs never use the regs.rs table). Golden `fe26865ca53df1af` at frame 400 (approved 2026-10-21) | `pgomix.rs` |
+| pgomix | pgomix.cue | PASS at frame 300, then keeps running: the PGO workload (scripts/pgo-build.sh). Both CPUs move half of 60 objects each (sine table, MUL/MAC, the on-chip divider) into one cache-through VDP1 list, MINIT/SINIT handshakes; SCU DMA levels 0 and 1 every frame (the list to VDP1 VRAM, a map row to VDP2 VRAM), waited on their end interrupts, V-blank-in pacing; VDP1 polygons, Gouraud, normal, scaled and distorted RGB sprites over vdp2test's four scrolling screens; the 68000 keeps twelve SCSP slots playing, re-keying one each timer A tick, an SCSP DMA every 16. Checked: slave rounds, both DMA counts, V-blanks, the 68000's mailbox. No CD block traffic beyond the boot (SOURCES: own programs never use the regs.rs table). Golden `fe26865ca53df1af` at frame 400 (approved 2026-10-21) | `pgomix.rs` |
 
 ## Exit titles (`PEACH_ROMS`)
 
@@ -62,7 +62,7 @@ both fields.
 | f06 | Battle Arena Toshinden URA - Ultimate Revenge Attack (USA) | running (still changing) (f3600, 46) | static picture (f1380, 17) | 0280h 0284h 0320h | - |  |
 | f07 | Blazing Dragons (USA) | running (still changing) (f3600, 47) | running (still changing) (f3600, 47) | 0284h 0314h 0320h | - | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it.  |
 | f08 | Break Point Tennis (USA) | running (still changing) (f3600, 12) | running (still changing) (f3600, 14) | 0280h 0284h 0320h | - |  |
-| f09 | Bug Too! (USA) | running (still changing) (f3600, 46) | exception (vector 04h, return PC 0606F3DC) (f1620, 13) | 0284h 0314h 0320h | - | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it. 0600026Ch closed (returns normally, result unused, 2026-10-28): its black screen comes after the three calls (its loop keeps polling the SMPC); its own item **A documented stall (group I closed after three iterations, 2026-10-28):** with Start held during its "BUG" intro (after skipping the logos) it copies an exact block of its own BONSCORE.BFF (resident in VDP1 VRAM) over its live H-blank-in function (0606F3DCh) without first masking H-blank-in, as its four natural scene ends do, and the next H-blank-in executes data (vector 04h). With Start only at 700/1000/1300, or only at 1600, no fault: it is not a crash on every run. **Open question:** what keeps the function from running there on hardware **Known (2026-10-29):** on Peach's FCT reading, steady play shows blank fields every few fields (e.g. f781, f786 of the census no-input run); a no-erase reading removes them (FCT item). The open question is in CLEAN-ROOM. |
+| f09 | Bug Too! (USA) | running (still changing) (f3600, 46) | exception (vector 04h, return PC 0606F3DC) (f1620, 13) | 0284h 0314h 0320h | - | 2026-10-28: SYS_SETSINT(4Bh, f) then 06000310h(4Bh, 0) now keeps f on the Level-0 DMA end (the dispatcher model); the classes are after it. 0600026Ch closed (returns normally, result unused, 2026-10-28): its black screen comes after the three calls (its loop keeps polling the SMPC); its own item **A documented stall (group I closed after three iterations, 2026-10-28):** with Start held during its "BUG" intro (after skipping the logos) it copies an exact block of its own BONSCORE.BFF (resident in VDP1 VRAM) over its live H-blank-in function (0606F3DCh) without first masking H-blank-in, as its four natural scene ends do, and the next H-blank-in executes data (vector 04h). With Start only at 700/1000/1300, or only at 1600, no fault: it is not a crash on every run. **Open question:** what keeps the function from running there on hardware **Known (2026-10-29):** on Peach's FCT reading, steady play shows blank fields every few fields (e.g. f781, f786 of the census no-input run); a no-erase reading removes them (FCT item). The open question is in SOURCES. |
 | f10 | Bug! (USA) | static, one colour (f360, 2) | static, one colour (f360, 2) | 0284h 0358h | +0C +14 | **A documented stall (group W, 2026-10-28):** after the backup start it calls +0Ch and +14h ("BUG_SAVE_00", none in a fresh store) and reads the space record's +10h (which we don't otherwise fill). Varied 1, FFFFFFFFh, 7FF0h and 1FFh, it reads them, nothing changes. Its status word reaches 45h at about f400 from main code and it spins there; the event that would move it on is open |
 | f11 | Christmas NiGHTS into Dreams... (USA) | static picture (f360, 4) | static picture (f1620, 6) | 0284h 0320h 0358h | +0C +10 +1C +28 | **Lead:** "Please set the date and time" (the SMPC's RTC as Peach answers it) **Group DSTA (2026-10-28):** its DSTA polling is its normal DMA wait (no Level-0 DMA-end function is ever installed, by design); its frame loop, functions and DMAs run every field while the picture stays static. A higher-level stall, documented **2026-10-29 (device 0 present):** its backup path opens (+0Ch, +1Ch, +28h, +10h: it writes a file); it still stops at its "Set Clock" prompt (an RTC item, not the backup). **2026-10-29 (RTC item, closed: R-other):** the "Set Clock" prompt is its own and appears on every boot; it reads only the SMPC's time bytes (OREG1-7) to prefill it, never STE, and neither STE = 1 nor a current date removes it. It takes A or C (not Start). On OK it issues SETTIME (16h), then takes an illegal instruction with return PC 00000000 (a jump to 0) at about f990: the stall. **2026-10-29 (jump-to-0 item, H-cpk):** a documented stall. The call to 0 is through +2Ch = 0 of its 'cpkd_sys_start' record (label 060C6E86h; record 060C9CE0h, +20h-+28h = 04000000h/047FFFF0h/04000010h). The title builds the record itself; no device or service hands it the 0. With SETTIME fixed, the fault is unchanged. **Lead only:** 04000000h-047FFFFFh is the A-bus CS1 window (the cart area, its cached alias), which it never touches before the fault. No A-bus CS1 access (04000000h-047FFFFFh and its alias) by any bus master before the fault: reads seen by neither the watch nor trace-io; writes seen by none in the watch (trace-io's top-40 listing bounds them only). nights-cs1, 2026-10-29. |
 | f12 | College Slam (USA) | running (still changing) (f3600, 20) | running (still changing) (f3600, 20) | 0284h 029Ch 02DCh 0320h 0358h | +0C +14 +18 |  |
@@ -167,7 +167,7 @@ and memory manager screens, exact BIOS boot timing.
 
 PEACH_ROMS has no PAL disc. A disc whose IP.BIN lists area E and none of J, T, U runs on a PAL machine:
 ST-169's PAL clocks (26.6875 MHz, 28.4375 MHz after CKCHG352), ST-058's TVSTAT PAL flag and 256-line mode, and
-313-line fields (a choice, CLEAN-ROOM "Choices on ambiguities"). `PEACH_REGION=pal|ntsc`
+313-line fields (a choice, SOURCES "Choices on ambiguities"). `PEACH_REGION=pal|ntsc`
 overrides. **Checked by our own `paltest`** (above) only, under both schedules. Through peach-ffi (the apps and
 `peach`) a disc still runs NTSC: CORE-ABI v1.8 is frozen and reports the NTSC field rate; PAL there waits on a new
 revision.
@@ -237,7 +237,7 @@ revision.
   positions; 2026-10-18). Its registers are kept and CPU-visible, so titles play
   dry: no reverb, echo or chorus. A title that routes everything through the DSP (DISDL 0, sound
   only via EFREG) would be silent. Each such title is listed here when found. Route B rounds 1-2
-  (CLEAN-ROOM, 2026-10-21/26) settled no field, so the DSP stays storage-only for v1.0 and titles
+  (SOURCES, 2026-10-21/26) settled no field, so the DSP stays storage-only for v1.0 and titles
   play dry (2026-10-26); a third round may follow after the v1.0 tag, never blocking it.
 - The EG's rate law, the attack curve, key scaling, MVOL's curve, the FM shift clip and the
   timers' shared prescaler are our own arithmetic (docs/SCSP.md), to verify by ear and against
@@ -252,7 +252,7 @@ revision.
   use. A title that needs it is listed here with what it reads (docs/M4-DESIGN.md).
   If one does, runtime observation of what the title sends and expects is allowed
   (2026-10-18, on the Orange chip-ID precedent): values from the trace only, one
-  named constant, and a CLEAN-ROOM entry.
+  named constant, and a SOURCES entry.
 - **The NetLink modem** (2026-10-28; CD group, CD-d): Daytona USA C.C.E. Net Link Edition (USA)
   polls a byte at 25895019h (and 2589501Dh), outside the CD block's registers (25890000h-2589003Fh), about 10,000
   times in 600 frames from about f660, likely the NetLink modem's. No allowed document describes the modem, so
@@ -271,9 +271,9 @@ contact sheet (expected, not a regression):
 - **RPRCTL is not modelled**: the rotation parameters are re-read from the table every line
   (exact unless a title rewrites the table mid-frame or relies on RPRCTL's latch).
 - **The rotation parameters' fixed-point formats**, our reading of ST-058 Fig 6.2 (sign bits,
-  fraction widths, the low 6 bits ignored; CLEAN-ROOM "Choices").
+  fraction widths, the low 6 bits ignored; SOURCES "Choices").
 - **Quarter-reduction's map** (ST-058 Fig 4.16): read as NBG0 (NBG1) taking NBG2's (NBG3's)
-  map registers as its lower two plane rows (CLEAN-ROOM "Choices").
+  map registers as its lower two plane rows (SOURCES "Choices").
 - **Mosaic's area origin** (the display's top-left) and **the sprite framebuffer's rotated
   read** (parameter A's start and increments at 9 fractional bits, p.159).
 

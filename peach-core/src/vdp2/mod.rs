@@ -5,7 +5,7 @@
 //! Timing (PAL: 313 lines, a choice, `LINES_PAL`, with the same line lengths):
 //! an NTSC field is 263 lines of 1708 clocks in the 320/640 modes (VDP1 User's Manual
 //! ST-013 Table 4.4; ST-210 No.30), 1820 in the 352/704 modes (Table 4.4's 352 row; ST-210
-//! No.31's Timer 1 range, 1C6h counts at a quarter of the clock, agrees). Choices (CLEAN-ROOM
+//! No.31's Timer 1 range, 1C6h counts at a quarter of the clock, agrees). Choices (SOURCES
 //! "Choices on ambiguities"): H-blank begins after the active dots (4 clocks a dot, 2 in
 //! hi-res). V-blank-in is at the start of the first line past the visible height,
 //! V-blank-out at the start of the field's last line (ST-210 No.30: T0C = 1 is the H-blank-in

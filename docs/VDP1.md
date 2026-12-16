@@ -3,7 +3,7 @@
 The VDP1 User's Manual (ST-013, §1.1-1.2 pp.8-10) draws every part as lines and shows the hole
 filling of quadrangle lines (p9 Fig 1.6), but gives no arithmetic. This is Peach's rule,
 written out so it can be tested on its own (`peach-core/src/vdp1/draw.rs`, test
-`distorted_sprites_cover_by_the_written_rule`). The choices in it are recorded in CLEAN-ROOM
+`distorted_sprites_cover_by_the_written_rule`). The choices in it are recorded in SOURCES
 ("Choices on ambiguities"). It covers distorted sprites, polygons, and normal and scaled
 sprites (which are quadrangles with axis-aligned edges).
 

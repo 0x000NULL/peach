@@ -1,7 +1,7 @@
 //! VDP1: VRAM, the two framebuffers, the system registers and the frame change (VDP1 User's
 //! Manual ST-013 chapters 2-4). The command list is drawn by `draw`.
 //!
-//! Choices (CLEAN-ROOM "Choices on ambiguities"): the frame change happens at V-blank-out (the
+//! Choices (SOURCES "Choices on ambiguities"): the frame change happens at V-blank-out (the
 //! end of V-blank: "erase/write is interrupted and the frame is changed", p40; FCM/FCT written
 //! after V-blank-out take effect at the next change, p38). At a change the buffer that stops
 //! being displayed is erased with EWDR over the EWLR/EWRR area in 1-cycle mode (it was "display

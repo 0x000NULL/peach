@@ -154,7 +154,7 @@ fn a_schedule_run_twice_gives_the_same_trace() {
     }
 }
 
-/// `--trace-insns` is never a register stream (CLEAN-ROOM, 2026-10-28): without opcodes (a
+/// `--trace-insns` is never a register stream (SOURCES, 2026-10-28): without opcodes (a
 /// title's trace) every step keeps its PC, and the registers only at a trap or service boundary,
 /// a step in Peach's ROM or the first one back out of it. With opcodes (our programs only) every
 /// step keeps them. Our programs set their own vectors and call no service, so hello's master is

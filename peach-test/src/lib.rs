@@ -1,6 +1,6 @@
 //! Peach's test harness library: opening discs, running, hashing and dumping the picture, for
 //! the headless runner, the `peach-test` CLI and the integration tests. The disc opening is
-//! Fig's (CLEAN-ROOM "House code copied").
+//! Fig's (SOURCES "House code copied").
 
 /// The CHD reader (its own crate, shared with peach-ffi).
 pub use peach_chd as chd;

@@ -1,5 +1,5 @@
 //! CHD disc images (MAME's "Compressed Hunks of Data", as `chdman createcd` makes them), read
-//! through the `chd` crate (pure Rust, BSD-3-Clause; CLEAN-ROOM) behind peach-core's
+//! through the `chd` crate (pure Rust, BSD-3-Clause; SOURCES) behind peach-core's
 //! [`SectorSource`], so the core stays dependency-free.
 //!
 //! A CD CHD holds frames of 2352 sector bytes plus 96 subcode bytes, in hunks of a few frames.
@@ -17,7 +17,7 @@
 //! ([`within_caps`]): the crate allocates the expanded hunk map from the header's counts before it
 //! reads a byte, so a damaged or hostile header could otherwise ask for gigabytes. Past a cap the
 //! image is a read error. The numbers and the header reading are the launcher's `probe.rs`, by
-//! way of Orange's `orange-core/src/disc/chd.rs` (house code, MIT; CLEAN-ROOM).
+//! way of Orange's `orange-core/src/disc/chd.rs` (house code, MIT; SOURCES).
 //!
 //! Its own crate (moved from peach-test, M7) so peach-test and peach-ffi share one reader.
 

@@ -1,6 +1,6 @@
 //! The system area's header, IP.BIN: the first data sector of a Saturn disc.
 //!
-//! Field positions were observed from the six exit discs (CLEAN-ROOM "Observed from titles");
+//! Field positions were observed from the six exit discs (SOURCES "Observed from titles");
 //! ST-040 (Disc Format Standards) is the reference to check them against. Text fields are ASCII
 //! padded with spaces; the longs at E0h-F7h are big-endian.
 

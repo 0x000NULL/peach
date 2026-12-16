@@ -231,7 +231,7 @@ impl Scsp {
     }
 
     /// The DSP's COEF, MADRS and MPRO words (100700h-100BFFh, 640 words, as stored), for route B's
-    /// runtime dump (CLEAN-ROOM "The SCSP DSP's microword layout"): this range only, never sound
+    /// runtime dump (SOURCES "The SCSP DSP's microword layout"): this range only, never sound
     /// RAM or the 68000's program.
     pub fn dsp_program_words(&self) -> &[u16] {
         &self.dsp[..(0xC00 - DSP_BASE) / 2]

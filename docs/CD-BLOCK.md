@@ -77,7 +77,7 @@ and it is never read.
      could use.
    - When a title waits on something we don't answer yet, the trace also records that poll
      loop's address read and its values. ~~The mask and the compare value (live operands)~~:
-     not since 2026-10-28 (CLEAN-ROOM's amended line); the facts that rested on them are
+     not since 2026-10-28 (SOURCES' amended line); the facts that rested on them are
      marked WITHDRAWN in `cdb/regs.rs`.
    - We never statically disassemble or decompile the linked CDC library. The trace is about
      what the title does on the bus, which is exactly what we have to reproduce.
@@ -246,7 +246,7 @@ The design is approved.
    Please confirm, or rule it out (that would leave the CD block undoable without another
    document).
 2. **ST-38's use.** Is it OK to use it for the model and register semantics only, never its
-   function signatures, structures or examples (as in CLEAN-ROOM)? It is the standalone
+   function signatures, structures or examples (as in SOURCES)? It is the standalone
    External Specification, not ST-162.
 3. **Guardian Heroes first**, then as listed?
 

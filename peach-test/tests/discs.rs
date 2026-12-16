@@ -1,5 +1,5 @@
 //! The exit titles (PEACH_ROMS, read only; skipped when unset): each disc opens from its cue
-//! sheet and its IP.BIN header reads as recorded here (observed at M0, CLEAN-ROOM). Set
+//! sheet and its IP.BIN header reads as recorded here (observed at M0, SOURCES). Set
 //! PEACH_ROMS_SHA1=1 to also check every file against the folder's MANIFEST (3.1 GiB).
 
 use peach_core::disc::ip;

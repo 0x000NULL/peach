@@ -46,11 +46,11 @@ struct Args {
     trace_io_ram: bool,
     /// Write the last N instructions run (both CPUs; no opcodes) to FILE: the PC of every step,
     /// the registers only at a trap or service boundary (a step in Peach's ROM or the first one
-    /// back out of it). Never a register stream (CLEAN-ROOM, 2026-10-28).
+    /// back out of it). Never a register stream (SOURCES, 2026-10-28).
     #[arg(long, num_args = 2, value_names = ["N", "FILE"])]
     trace_insns: Option<Vec<String>>,
     /// With --trace-insns, also record each instruction's opcode: our own test programs only,
-    /// never a title (CLEAN-ROOM: a title's code is not decoded, whether its own or a linked
+    /// never a title (SOURCES: a title's code is not decoded, whether its own or a linked
     /// library's).
     #[arg(long)]
     trace_opcodes: bool,
@@ -111,7 +111,7 @@ struct Args {
     #[arg(long)]
     dump_vdp2: Option<PathBuf>,
     /// Write the SCSP DSP's COEF, MADRS and MPRO (100700h-100BFFh: 640 words, big-endian, 1280
-    /// bytes) to this file at the end: route B's runtime dump, that range only (CLEAN-ROOM "The
+    /// bytes) to this file at the end: route B's runtime dump, that range only (SOURCES "The
     /// SCSP DSP's microword layout"; a title's data: temp only, never committed or kept).
     #[arg(long)]
     dump_dsp: Option<PathBuf>,

@@ -1,7 +1,7 @@
 //! A summary of the CPUs' accesses to the devices' registers, on while `Bus::io_trace` is Some
 //! (`peach-test --trace-io`): per register, its reads and writes, the last value read and the PCs
 //! that read it; and per CPU, how often each PC ran. A bus trace with PCs as locations only, never
-//! registers (CLEAN-ROOM, the amended 2026-10-21 rule): what a title waits on when it stops.
+//! registers (SOURCES, the amended 2026-10-21 rule): what a title waits on when it stops.
 //! RAM and VRAM are not counted, and the CD block's window has its own trace (`cdb::Trace`).
 
 use std::collections::HashMap;

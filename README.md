@@ -9,7 +9,7 @@ Peach is Fruit Basket No. 13. It's a from-scratch Sega Saturn emulator in Rust. 
 IP.BIN through its own high-level BIOS. VDP1 and VDP2 are drawn in software.
 
 It's a work in progress. `CHANGELOG.md` has what changed, and `QUICKSTART.md` has the keys, the files it opens and
-how to run it. Compatibility is in `docs/COMPAT.md`, the sources Peach is written from are in `docs/CLEAN-ROOM.md`,
+how to run it. Compatibility is in `docs/COMPAT.md`, the sources Peach is written from are in `docs/SOURCES.md`,
 and building, testing and the project's rules are in `CONTRIBUTING.md`.
 
 ```

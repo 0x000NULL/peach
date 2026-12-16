@@ -1,5 +1,5 @@
 //! `dsp-census`: route B's census of the SCSP DSP's microword layout, exactly as pre-registered
-//! in docs/CLEAN-ROOM.md ("The SCSP DSP's microword layout"): D1 the per-bit census, then R0, R1,
+//! in docs/SOURCES.md ("The SCSP DSP's microword layout"): D1 the per-bit census, then R0, R1,
 //! R2 and R5 over every placement of the fields they read, joined exhaustively with a packing
 //! check, and D3's per-field verdict. Counts only; it never prints a step.
 //!

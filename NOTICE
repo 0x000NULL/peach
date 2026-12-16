@@ -25,4 +25,4 @@ peach-ffi/tests/disc-probe/ are the fruit-basket project's read-error CHDs (MIT)
 backup-RAM image. The GPL cross toolchain that builds the test programs (scripts/toolchain/) is
 not linked into them. Third-party test data (the 68000 SingleStepTests, MIT) is downloaded by
 scripts/fetch-tests.* at a pinned version and is never committed; its source and licence are
-listed in docs/CLEAN-ROOM.md. No commercial disc, BIOS or other firmware is included.
+listed in docs/SOURCES.md. No commercial disc, BIOS or other firmware is included.

@@ -138,7 +138,7 @@ impl Divu {
     /// Divides DVDNTH:DVDNTL by DVSR, signed (p308-309). Overflow (a zero divisor or a quotient
     /// outside 32 bits) sets OVF; with OVFIE=0 the quotient saturates to H'7FFFFFFF/H'80000000.
     /// The "intermediate" values the manual leaves undefined are taken as: DVDNTH unchanged, and
-    /// with OVFIE=1 the saturated quotient too (CLEAN-ROOM "Choices on ambiguities").
+    /// with OVFIE=1 the saturated quotient too (SOURCES "Choices on ambiguities").
     fn divide(&mut self, now: u64) {
         let dividend = ((self.dvdnth as u64) << 32 | self.dvdntl as u64) as i64;
         let divisor = self.dvsr as i32 as i64;

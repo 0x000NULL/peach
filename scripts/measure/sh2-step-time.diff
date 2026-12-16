@@ -73,7 +73,7 @@ index 8c2f87a..297291c 100644
 --- a/peach-core/src/sh2/mod.rs
 +++ b/peach-core/src/sh2/mod.rs
 @@ -7,6 +7,33 @@
- //! CLEAN-ROOM's "Choices on ambiguities".
+ //! SOURCES' "Choices on ambiguities".
  
  pub mod cache;
 +

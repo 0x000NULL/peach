@@ -4,7 +4,7 @@ Peach is a from-scratch Sega Saturn emulator in Rust, Fruit Basket No. 13. The o
 its layout. Starfruit was the template for the workspace, harness, CI, docs, release, FFI,
 frontend, PGO and bench, Durian is the model for the HLE BIOS, and Fig is the model for the disc
 layer. The 68000 is Plum's, by copy. No sibling has a SuperH, so the SH-2 was written fresh.
-`docs/COMPAT.md` lists every test program and title with its result, `docs/CLEAN-ROOM.md` records
+`docs/COMPAT.md` lists every test program and title with its result, `docs/SOURCES.md` records
 sources, crates, copies and exposures, and `docs/HLE-BIOS.md` and `docs/CD-BLOCK.md` describe the
 two HLEs.
 
@@ -16,7 +16,7 @@ slow". Everything is at native resolution, goldens included.
 
 ## Ground rules
 
-- Peach is clean-room. Allowed:
+- Allowed sources:
   - Hitachi's SH-1/SH-2 Programming Manual and the SH7604 Hardware Manual; Motorola's M68000 PRM.
   - Sega's Saturn hardware user's manuals (VDP1, VDP2, SCU, SCSP, SMPC, the CD Communication
     Interface, the Overview), as reading-only reference for register-level hardware behaviour.
@@ -24,17 +24,17 @@ slow". Everything is at native resolution, goldens included.
     BIOS only), the Disc Format Standards ST-040, Technical Bulletin #47 (Extended RAM Cartridge),
     the hardware and interface bulletins, and the Dual CPU User's Guide ST-202. Never their sample
     code or libraries, and nothing copied. Each document and each section used is listed in
-    `docs/CLEAN-ROOM.md`.
+    `docs/SOURCES.md`.
   - Community hardware notes written from the author's own hardware tests (author and method
     recorded per document).
   - Observing titles at run time (what a title does on the bus, at service boundaries and on
-    screen), recorded in `docs/CLEAN-ROOM.md`; never decoding a title's code.
+    screen), recorded in `docs/SOURCES.md`; never decoding a title's code.
   - US/EP patents assigned to Yamaha or Sega on the Saturn's sound hardware, body text and figures
     only, read on the patent offices' own sites with the assignee checked, each logged in
-    `docs/CLEAN-ROOM.md` before use.
+    `docs/SOURCES.md` before use.
   - The SCSP DSP's program words a title uploads, read by a runtime dump of 100700h-100BFFh only,
     never a disassembly of the 68000 sound driver; field positions are inferred only under a
-    pre-registered procedure (`docs/CLEAN-ROOM.md`), kept isolated and checked on our own DSP test
+    pre-registered procedure (`docs/SOURCES.md`), kept isolated and checked on our own DSP test
     program.
   - A pinned `sh-elf`/`m68k-elf` gcc toolchain for our MIT test programs, licence-clean test suites
     (licence and authorship recorded first), Plum's 68000 by copy, house code from the other
@@ -112,7 +112,7 @@ peach-core/        no deps (feature `savestate`)
   bup.rs           the backup library's interface AS OBSERVED (isolated, like cdb/regs.rs): the
                    06000354h table of F007 traps
   smpc.rs          SMPC HLE (SF protocol, commands, INTBACK, RTC)
-  m68k/            the 68000, Plum's copy (CLEAN-ROOM "House code copied"); never edited beyond that
+  m68k/            the 68000, Plum's copy (SOURCES "House code copied"); never edited beyond that
   scsp/            mod.rs (registers, sound stack, mixer, timers, interrupts, DMA; the DSP is storage
                    only), slot.rs (PG, loops, FM, LFO, EG, level), tables.rs (integer curves);
                    our arithmetic in docs/SCSP.md

@@ -5,7 +5,7 @@ image (`peach-core/src/bios.rs`), and everything a BIOS does at boot is done in 
 state the permitted documents describe. Sources: the Boot ROM User's Manual ST-079B (the boot's
 flow and the interface it leaves behind; interface only), the Disc Format Standards ST-040 (the
 IP.BIN and where it goes), the Dual CPU User's Guide ST-202 (the slave's start), the SMPC manual
-ST-169. Section use is listed in `docs/CLEAN-ROOM.md`.
+ST-169. Section use is listed in `docs/SOURCES.md`.
 
 ## The ROM image
 
@@ -29,7 +29,7 @@ FFFFFh.
    file is the root directory's first record after `.` and `..` (ST-040 pp.35-36).
 3. Fill both vector tables in work RAM (master 06000000h, slave 06000400h) with the unhandled
    trap, so an exception nobody set up is logged instead of jumping to 0.
-4. Set the master's end state: VBR 06000000h (inferred, see CLEAN-ROOM), SP = STACK-M or
+4. Set the master's end state: VBR 06000000h (inferred, see SOURCES), SP = STACK-M or
    06002000h, SR interrupt mask 15, FRT input-capture vector 64h, SCU RSEL = 1.
 5. Set the SMPC's area code from the IP's area symbols (U = 4, J = 1, T = 2, E = Ch; the
    first symbol wins). Peach plays the disc in its own region; the area check is not made. The
@@ -65,7 +65,7 @@ powers on at that emulated time and traps to 01h in the ROM. The HLE sets VBR 06
 STACK-S or 06001000h, the FRT input capture on (TIER 81h, vector 64h, level 1, IPRB 0100h), the
 on-chip vectors below,
 SR = 0, and enters the slave's entry. It is entered directly rather than through an interrupt
-(CLEAN-ROOM "Choices on ambiguities"). The entry, in order:
+(SOURCES "Choices on ambiguities"). The entry, in order:
 1. **The long at 06000250h** when a title set it (`bios::SLAVE_ENTRY_SLOT`). Observed at
    run time, not from disassembly: each time a title starts the slave it
    calls 06000310h with R4 = 94h and its slave code (0600A594h) between SSHOFF and SSHON;
@@ -100,7 +100,7 @@ or the sprite draw end (4Dh); parking there stopped it before its first picture.
 Titles call BIOS services through addresses held in work RAM. ST-079B p8 lists the services by
 purpose: interrupt routines, the SCU mask, a semaphore, the clock change, priorities, the CD
 Multiplayer and memory init. Their addresses are only in ST-162, which is off-limits, so they are
-learned by observing titles (CLEAN-ROOM "Observed from titles").
+learned by observing titles (SOURCES "Observed from titles").
 
 - **The service page.** The page 06000200h-060003FFh, between the master's 128-entry vector
   table and the slave's, holds an `F003` trampoline address in every slot (ROM
@@ -162,7 +162,7 @@ learned by observing titles (CLEAN-ROOM "Observed from titles").
   which logs the call and returns 0, so the licence screen is not drawn and the IP goes on. No
   permitted document describes these routines; nothing is copied from a ROM.
 - **The dispatcher.** SYS_SETSINT's functions return to PR, as functions do (the PC stream,
-  rechecked 2026-10-21: CLEAN-ROOM), so the vector points at Peach's
+  rechecked 2026-10-21: SOURCES), so the vector points at Peach's
   dispatcher (`F004` at ROM 2000h + 2 x index; masters 0-7Fh, slaves 80h-FFh).
   - It saves R0-R7, PR, MACH and MACL on the interrupted CPU's stack and calls the function,
     with PR set to the `F005` return trap at 2400h.
@@ -198,7 +198,7 @@ Manual, a Program Library guide (off-limits). What is observed so far at run tim
 - Its main program (loaded at 06060000h) calls through 06000358h with R4 = 060D8000h, R5 =
   060D0000h, R6 = 06001FA4h, then walks a table of longs at R6.
 - It then reads the long at 06000354h as a pointer, not a function. ~~With our trampoline
-  there (10AAh), the CPU takes an address error ... 10AAh + 1Ch is not long-aligned.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)").
+  there (10AAh), the CPU takes an address error ... 10AAh + 1Ch is not long-aligned.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, SOURCES "The backup library (BUP)").
   Re-derived 2026-10-28 by method 2 (a data read and the trap reached): a long read of
   06000354h (= 3800h, Peach's table; reading PC 060600DEh as a label) and then the trap at
   table + 1Ch, logged as `BUP entry +1Ch`. Pointed at zeros (the experiment hook
@@ -206,7 +206,7 @@ Manual, a Program Library guide (off-limits). What is observed so far at run tim
   table.
 - Its arguments to that entry (R4-R7 at the call) are to be recorded when it is answered.
 
-**How it is learned** (2026-10-18; CLEAN-ROOM "Observed from titles"): runtime
+**How it is learned** (2026-10-18; SOURCES "Observed from titles"): runtime
 traces only, each entry's arguments and what the caller does with the result; no library code
 read, no general SDK knowledge. `peach-core/src/bup.rs` is the isolated table. Until an entry is
 understood, 06000354h points at Peach's table in ROM (3800h), whose every long points at its own
@@ -264,7 +264,7 @@ hook used then is deleted, 2026-10-28):
 - Two calls at boot: (R4 = 2, R5 = 0, R6 = a stack buffer), then (R4 = 0, R5 = 400h, R6 = a
   stack buffer). GH's single call had R4 = 0, R5 = 488h (its file's size). R4 reads as a device
   number, R5 as a size.
-- ~~After the first, the caller compares R0 with 1; after the second, with 2.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)").
+- ~~After the first, the caller compares R0 with 1; after the second, with 2.~~ **WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, SOURCES "The backup library (BUP)").
   Re-derived 2026-10-28 by varying +0Ch's result (`PEACH_BUP_RET_0C`, both calls): 1 and
   FFFFFFFFh give the same calls and pictures as 0 to frame 600; **2** gives a different
   picture from frame 420 (3055d73af68c4ef6) and no +1Ch call. Which call's result decides is
@@ -296,7 +296,7 @@ hook used then is deleted, 2026-10-28):
 **+0Ch, first title** (2026-10-20, runtime trace; it calls the table only
 when the start call's device halfword is non-zero, so learned with `PEACH_SERVICE_FILL_06000358`):
 ~~its registers hold its file's size (99Fh, read from 0604A5C0h) and then that plus 32 (9BFh)~~
-**WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, CLEAN-ROOM "The backup library (BUP)"). Re-derived 2026-10-28 by method 2 (trap arguments, one labelled data read, value
+**WITHDRAWN 2026-10-28** (rested on a PC/register stream; the narrowing, SOURCES "The backup library (BUP)"). Re-derived 2026-10-28 by method 2 (trap arguments, one labelled data read, value
 variation): +0Ch is called with R5 = 99Fh (its file's size), Daytona reads the long at R6 + 0Ch
 once (reading PC 0601E428h), and the long there must be at least R5 + 32 = 9BFh, unsigned. By value variation: 9BEh gives its
 warning, 9BFh lets it write its file, and 80000000h and FFFFFFFFh also let it write (a signed

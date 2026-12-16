@@ -1,5 +1,5 @@
 /* Peach's test programs: the Saturn and SH7604 registers they touch, from the manuals recorded
-   in CLEAN-ROOM (SMPC User's Manual, Dual CPU Guide, SH7604 Hardware Manual). MIT. */
+   in SOURCES (SMPC User's Manual, Dual CPU Guide, SH7604 Hardware Manual). MIT. */
 #ifndef PEACH_SATURN_H
 #define PEACH_SATURN_H
 

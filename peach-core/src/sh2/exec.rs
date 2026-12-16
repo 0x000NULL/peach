@@ -333,7 +333,7 @@ impl Sh2 {
                 }
                 0x001B => {
                     // SLEEP: wakes through exception processing; the saved PC is the next
-                    // instruction (CLEAN-ROOM "Choices on ambiguities")
+                    // instruction (SOURCES "Choices on ambiguities")
                     self.sleeping = true;
                     self.cycles += 2;
                 }
@@ -646,7 +646,7 @@ impl Sh2 {
 
     /// MAC.W @Rm+,@Rn+ (p.102-103). With S=1: a saturating 32-bit accumulate in MACL (MACH is
     /// left alone; the manual's "MACH LSB set on overflow" is marked SH-1 in its pseudocode,
-    /// CLEAN-ROOM "Choices on ambiguities"). With S=0: a 64-bit accumulate.
+    /// SOURCES "Choices on ambiguities"). With S=0: a 64-bit accumulate.
     fn mac_w<B: Sh2Bus>(&mut self, bus: &mut B, rn: usize, rm: usize) {
         let a = self.read16(bus, self.r[rn]) as i16 as i64;
         self.r[rn] = self.r[rn].wrapping_add(2);
@@ -667,7 +667,7 @@ impl Sh2 {
 
     /// MAC.L @Rm+,@Rn+ (p.98-100). S=1 saturates the 64-bit sum to 48 bits, H'FFFF800000000000 to
     /// H'00007FFFFFFFFFFF, as the text states (the pseudocode's negative clamp value is taken as a
-    /// misprint; CLEAN-ROOM "Choices on ambiguities").
+    /// misprint; SOURCES "Choices on ambiguities").
     fn mac_l<B: Sh2Bus>(&mut self, bus: &mut B, rn: usize, rm: usize) {
         let a = self.read32(bus, self.r[rn]) as i32 as i64;
         self.r[rn] = self.r[rn].wrapping_add(4);

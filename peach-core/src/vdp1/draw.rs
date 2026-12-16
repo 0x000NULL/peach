@@ -4,7 +4,7 @@
 //! Every part is drawn as lines, as the manual describes (p8-10): a quadrangle (any sprite or a
 //! polygon) is a run of lines from its left edge A-D to its right edge B-C, as many as the
 //! longer of the two edges has pixels, each line stepping the character pattern along its
-//! length. Choices where the manual is silent (CLEAN-ROOM "Choices on ambiguities"):
+//! length. Choices where the manual is silent (SOURCES "Choices on ambiguities"):
 //! - Stepping: a segment from P to Q has max(|dx|, |dy|) + 1 points; point k is P + (Q - P)·k/m,
 //!   rounded half up. Line i of n gets character row i·H/n; point k of a line of p points gets
 //!   column k·W/p.

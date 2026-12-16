@@ -4,7 +4,7 @@
 //!
 //! The model is one instruction per step, run by the SCU while EX is set
 //! ([`CYCLES_PER_STEP`] master cycles each). Where the manual leaves a detail open, the choice
-//! is written next to the code and listed in CLEAN-ROOM "Choices on ambiguities".
+//! is written next to the code and listed in SOURCES "Choices on ambiguities".
 //!
 //! Instruction classes (bits 31-28, pp.91, 120, 132, 141, 153, 156):
 //! `00xx` operation (ALU 29-26, X-bus 25-20, Y-bus 19-14, D1-bus 13-0, all in parallel),

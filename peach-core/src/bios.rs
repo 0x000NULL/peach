@@ -3,7 +3,7 @@
 //! state (`docs/HLE-BIOS.md`). Sources: the Boot ROM User's Manual ST-079B (flow and checks), the
 //! Disc Format Standards ST-040 (IP.BIN), the Dual CPU Guide ST-202 (the slave's start); notes
 //! `saturn-system.md` §5-6. What no permitted document gives (the service table's addresses) is
-//! learned by observing titles and recorded in CLEAN-ROOM.
+//! learned by observing titles and recorded in SOURCES.
 
 use crate::bus::{BIOS_SIZE, Bus};
 
@@ -79,7 +79,7 @@ pub const ROM_ENTRY_TRAPS: u32 = 0x0000_3000;
 pub const ROM_ENTRY_FIRST: u32 = 0x0000_0580;
 pub const ROM_ENTRY_END: u32 = 0x0000_0800;
 /// SYS_SETSINT's handlers are plain functions (they return to PR; observed at run time
-/// from the trace: the PC after each handler is the PR it was called with, CLEAN-ROOM),
+/// from the trace: the PC after each handler is the PR it was called with, SOURCES),
 /// so the vector reaches them through Peach's
 /// dispatcher, which saves what a called function may change (R0-R7, PR, MACH, MACL), calls,
 /// restores, and returns from the interrupt.
@@ -97,7 +97,7 @@ pub fn dispatch_index(number: u32) -> usize {
 pub const SERVICE_PAGE: u32 = 0x0600_0200;
 pub const SERVICE_SLOTS: u32 = 128;
 
-/// The service slots known so far, each observed from a title at run time (CLEAN-ROOM "Observed
+/// The service slots known so far, each observed from a title at run time (SOURCES "Observed
 /// from titles"; HLE-BIOS.md "BIOS services").
 pub mod service {
     /// SYS_SETSINT(number, function): sets the handler of an interrupt (ST-202 §4.3 names it and
@@ -166,7 +166,7 @@ pub mod service {
 pub const SLAVE_ENTRY_SLOT: u32 = 0x0600_0250;
 
 /// The master's vector table after boot (inferred: the slave's is at 06000400h, ST-202 p8, and
-/// the master's sits below it; CLEAN-ROOM "Choices on ambiguities").
+/// the master's sits below it; SOURCES "Choices on ambiguities").
 pub const MASTER_VBR: u32 = 0x0600_0000;
 /// The slave's VBR and stack after boot (ST-202 p8).
 pub const SLAVE_VBR: u32 = 0x0600_0400;

@@ -1,4 +1,4 @@
-# Peach's test-program toolchain (CLEAN-ROOM: GPL tools, our MIT programs, nothing linked from
+# Peach's test-program toolchain (SOURCES: GPL tools, our MIT programs, nothing linked from
 # them): binutils + gcc for sh-elf (the SH-2), built from GNU's signed release tarballs, and
 # Debian's m68k-linux-gnu cross gcc for the 68000 sound programs (used freestanding). No newlib,
 # no libgcc: our runtime (tests/roms/common) provides what the programs need.

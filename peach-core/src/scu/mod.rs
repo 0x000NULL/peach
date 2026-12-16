@@ -182,7 +182,7 @@ impl Scu {
 
     /// The master took the interrupt with `vector`: its IST bit is cleared. The manual does not
     /// say; ST-210 No.07 forbids writing IST, so taking the interrupt must be what clears it
-    /// (CLEAN-ROOM "Choices on ambiguities").
+    /// (SOURCES "Choices on ambiguities").
     pub fn acknowledge(&mut self, vector: u8) {
         if let Some(bit) = SOURCES.iter().position(|&(v, _)| v == vector) {
             self.ist &= !(1 << bit);
@@ -222,7 +222,7 @@ impl Scu {
             0xA4 => self.ist,
             0xA8 => self.aiack,
             0xC4 => self.rsel,
-            // VER: no permitted document gives the value (CLEAN-ROOM open questions)
+            // VER: no permitted document gives the value (SOURCES open questions)
             0xC8 => 0,
             _ => 0,
         }
@@ -281,7 +281,7 @@ impl Scu {
         self.write(o as u32, merged)
     }
 
-    /// Timers are on (T1MD TENB, p72; taken to gate both timers' interrupts, CLEAN-ROOM).
+    /// Timers are on (T1MD TENB, p72; taken to gate both timers' interrupts, SOURCES).
     pub fn timers_on(&self) -> bool {
         self.t1md & 1 != 0
     }

@@ -1,6 +1,6 @@
 //! The ISO9660 filesystem (ECMA-119), as far as Saturn discs use it: the primary volume
 //! descriptor at volume sector 16 (after the 16-sector system area), directories and 8.3 names
-//! with a `;1` version. Volume sector 0 is the disc's LBA 150 (00:02:00). From Fig (CLEAN-ROOM).
+//! with a `;1` version. Volume sector 0 is the disc's LBA 150 (00:02:00). From Fig (SOURCES).
 
 use super::{DATA, Disc, DiscError, LEAD_IN};
 

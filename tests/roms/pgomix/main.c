@@ -1,6 +1,6 @@
 /* pgomix (M6): a steady workload for the PGO profile (scripts/pgo-build.sh), so the profile is
    trained on what a game's frame keeps every unit doing, from our own program alone. Built from
-   the hardware manuals in CLEAN-ROOM and our other programs, never from a title. Every frame:
+   the hardware manuals in SOURCES and our other programs, never from a title. Every frame:
 
    - the master and the slave each move half of 60 objects (a sine table, MUL/MAC arithmetic,
      the on-chip divider for a perspective scale) and write their VDP1 commands into one list
@@ -16,7 +16,7 @@
    - the 68000 keeps twelve SCSP slots playing and re-keys one every 0.1 s (snd/).
 
    The CD block is not driven: no own program uses the CD block's observed wire format
-   (CLEAN-ROOM), so its coverage is the boot's first read. After 300 frames the program checks
+   (SOURCES), so its coverage is the boot's first read. After 300 frames the program checks
    its counters and reports PASS or FAILED, and keeps running the workload. MIT. */
 #include "../vdp1test/vdp1.h"
 #include "../vdp2test/vdp2.h"

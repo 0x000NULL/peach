@@ -1,4 +1,4 @@
-# Clean-room record
+# Sources
 
 Peach is written from scratch. This file records every source used, every third-party crate and
 its licence, every copy of house code, and every exposure. The rules are in `CONTRIBUTING.md`.
@@ -65,7 +65,7 @@ ST-162 (which also carries the CD interface) is never read.
 
 Text copies (`*.txt`, `scripts/pdf-text.py` with pypdf) sit beside the PDFs for searching. Our own
 notes distilled from them, each citing pages, are kept with them (gitignored). Motorola's M68000
-PRM comes with the Plum copy (Plum's CLEAN-ROOM).
+PRM comes with the Plum copy (Plum's SOURCES).
 
 ### Sections used
 One row per section as it is used: document, section and page, what it gave us.
@@ -466,7 +466,7 @@ A fixed four-value variation of one vector word a title polls (00000000h, FFFFFF
 | Orange | `16ee959` (Orange HEAD `27bd23e`) | `orange-ffi/src/lib.rs`: `FbStatus` with `ErrIo`, the `FbFile` callback reader, `put_str`, `game_id`'s folding, the sheet-text test | `peach-ffi/src/lib.rs` | short reads per v1.8 (legal at EOF), `ss-` in place of `dc-` |
 | Pear | `f4efab6` | `pear-core/src/gpu3d/mod.rs`: `performance_cores` | `peach-core/src/vdp2/worker.rs` | none (the VDP2 worker calls it, v1.8 rule (b)) |
 | basket | `4f7b3f1` (basket HEAD `aabe99c`; MIT, ours) | `testdata/disc-probe/error-truncated.chd`, `error-hunk-cap.chd` | `peach-ffi/tests/disc-probe/` | none (the read-error fixtures v1.8's tests name) |
-| Plum | `0bb9cfb` (last change to these files; Plum HEAD `8456ca6`) | `plum-core/src/cpu/m68k/{mod,decode,exec,disasm}.rs` | `peach-core/src/m68k/` | the serde derives under `savestate` dropped and Peach's rustfmt applied (import order); one `crate::fields!` line per struct for Peach's save states (2026-10-18), in their place; nothing else. Its sources (the M68000 PRM and User's Manual, the SingleStepTests data) are in Plum's CLEAN-ROOM |
+| Plum | `0bb9cfb` (last change to these files; Plum HEAD `8456ca6`) | `plum-core/src/cpu/m68k/{mod,decode,exec,disasm}.rs` | `peach-core/src/m68k/` | the serde derives under `savestate` dropped and Peach's rustfmt applied (import order); one `crate::fields!` line per struct for Peach's save states (2026-10-18), in their place; nothing else. Its sources (the M68000 PRM and User's Manual, the SingleStepTests data) are in Plum's SOURCES |
 | Mango | `6aadb82` (last change to the file; Mango HEAD `57e9818`) | `mango-core/src/state.rs` | `peach-core/src/state.rs` | the magic, version 1, a 32-byte game id (IP.BIN product/version/device + a title hash), fixed-length `Box<[u8]>`/`Box<[u16]>` memories and `Box<T>`; the `fields!` macro and section format unchanged |
 | Plum | `8456ca6` | `plum-test/tests/singlestep.rs`, `scripts/sst-pin.txt`, the m68000 part of `scripts/fetch-tests.*` | `peach-test/tests/m68k_sst.rs`, `scripts/` | PLUM_ to PEACH_ names, crate paths |
 | Mango | Mango main `78fc2bc` (the working tree of 2026-10-18; Mango's frontend is Starfruit's port) | `mango-frontend/src/{affinity,app,brand,config,debug_ui,glue,input,main,pixels,render_tests,runner,settings,window}.rs`, `screens/{game,library,mod,settings,states}.rs`, `assets/drawings/{tv-library,pencil-ring}.svg` | `peach-frontend/` | the Saturn in place of the GameCube: `glue` over `Saturn` (the picture, `PECH` slots with Mango's lz4 body tags, the backup RAM by comparison, the region, `SaturnPlatform` on IP.BIN), `input` for the two SMPC ports (the Saturn pad and the 3D pad as the analog device, the SMPC's bits), the game window's fixed 4:3 rectangle, Settings' port, region, worker and slice rows in place of the renderer, scale, JIT and shader cache, `render_tests` with pending hashes; the renderer, rumble, memory card and bench code dropped. New: `bup.rs`, the Saturn pad drawing, the 16 px sprites (from Peach's `-small` mark). Peach's brand rules: basket-ui's spot redrawn in Ink/Cream (`brand::PAPER`/`NIGHT`) and the drawings' red accents in ink, so red is only the mark's stone; Mango's pixel face (`overlay/`) not kept, the headings in the UI's Display type |

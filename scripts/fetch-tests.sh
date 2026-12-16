@@ -4,7 +4,7 @@
 #   sh scripts/fetch-tests.sh <tests dir>
 #
 # - SingleStepTests/m68000 (MIT) at scripts/sst-pin.txt into <tests dir>/m68000 (132 MB): the
-#   68000 copied from Plum comes with Plum's suite (docs/CLEAN-ROOM.md "Test suites").
+#   68000 copied from Plum comes with Plum's suite (docs/SOURCES.md "Test suites").
 set -eu
 DIR="$1"
 mkdir -p "$DIR"

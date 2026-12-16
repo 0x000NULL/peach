@@ -7,7 +7,7 @@
 16e310434e5216d3930aea9164723e3af3f38312  tests/roms/common/mrt.c
 80599c7cc511da78eb708ba13f6acb2168a9fe4c  tests/roms/common/mrt.h
 35376e8c8f12b5ce47ca4b4e7cd877579747ee5a  tests/roms/common/peach.ld
-c9e2407786d600ffc40073527713e45d411fbdad  tests/roms/common/saturn.h
+7d591c85f4b67d376951bc40a9b83fd52e6cef7b  tests/roms/common/saturn.h
 813103c2b4032654075b9871b8f1a0aba1e31515  tests/roms/cputest/main.c
 5077d1ca2fc5503cfb598cb01026dc83c947f80c  tests/roms/cputest/ops.S
 e1dc829e95393ffc5b2ca79a187a63b1f1be4dcd  tests/roms/disptest/main.c
@@ -19,7 +19,7 @@ e1dc829e95393ffc5b2ca79a187a63b1f1be4dcd  tests/roms/disptest/main.c
 76bd1a8886032c0e74cc54d842fcb0eebffea45e  tests/roms/paltest/irq.S
 48fca0ac00cd47572a83285cd68001990199e94e  tests/roms/paltest/main.c
 1dc7a23c99b249fd24bc9338432e96285bc0b72b  tests/roms/pgomix/irq.S
-a75333fc59ba13420a2ce9e7cf2ac869fb5e29f9  tests/roms/pgomix/main.c
+400114e201d446633caddac9aa0487635ffb7ced  tests/roms/pgomix/main.c
 2d4c94eb979ce349e8e3f42078e2c4401f8e4d53  tests/roms/pgomix/mix.h
 2c886f3b806bde62c3af0aeae3602cfc34f185fb  tests/roms/pgomix/snd/crt0.S
 af81f153f492f69072ab2494af86d05a4c0e287d  tests/roms/pgomix/snd/main.c
@@ -57,12 +57,12 @@ d6c1bc434d2bff17fead952ec65dfb048c04f291  tests/roms/vdp2test/main.c
 a4767cc3a47cdfbe69ff4ce02e33688b59be39f9  tests/roms/vdp2test/vdp2.h
 47cd61a78d8affa7e0255aeba2c1f85eb06f8f7f  tests/roms/vdp2zoom/main.c
 8bcbcb80de1a52bd092648e3204e57f3abc5dee9  tests/roms/vdp2zoom/zoom.h
-2098beb26f0d9963ad3c2e425a3d6744171e11c3  peach-core/src/disc/ip.rs
-94ed982eb9caf5ec79a14a53e4925108e9d01c6e  peach-core/src/disc/testdisc.rs
+35c1b823e8ddae9d759953d17ad0949de27d8f68  peach-core/src/disc/ip.rs
+45869fb8ce227d68e156515d041cec4ccfa675fc  peach-core/src/disc/testdisc.rs
 76da56a2245c01350324b71f435db87e8275c2dd  peach-test/src/bin/mkdisc.rs
 9719bb1a3cb847281545048e0ae43286d1a4dccd  scripts/rom-compile.sh
 765f3bfed03a0352ec1a8b507aea037048e24d2a  scripts/rom-toolchain-pin.txt
-16bce244f1efe4d410763b8b356616c61cbb8857  scripts/toolchain/Dockerfile
+c521a21929a8f62c0554d8e4aed8a4c68a5565c7  scripts/toolchain/Dockerfile
 8bbec20ec7ce9aa1f4716e5ad57175e0b17ce4fa  tests/roms/bin/buptest.bin
 fd46a778f722a4868bff2ba38c59c63c53ebd499  tests/roms/bin/buptest.cue
 2bb7965996ed36f181be22c8baa008de7968c2f5  tests/roms/bin/cputest.bin

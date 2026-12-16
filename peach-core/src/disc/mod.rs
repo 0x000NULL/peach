@@ -1,5 +1,5 @@
 //! Disc images: a table of tracks over one or more image files, read sector by sector.
-//! Adapted from Fig (`fig-core/src/disc`, CLEAN-ROOM "House code copied").
+//! Adapted from Fig (`fig-core/src/disc`, SOURCES "House code copied").
 //!
 //! Addresses are absolute LBAs: sector 0 is 00:00:00, so the first data sector of a disc (the
 //! first sector of a `.bin`) is LBA 150 (00:02:00). Every read returns a full 2352-byte sector;

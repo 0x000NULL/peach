@@ -113,11 +113,11 @@ pub struct Insn {
     pub time: u64,
     pub pc: u32,
     /// The opcode, only when `insn_opcodes` asked for it: our own programs only. A title's code
-    /// is never decoded, so its traces carry PCs and register values alone (CLEAN-ROOM).
+    /// is never decoded, so its traces carry PCs and register values alone (SOURCES).
     pub op: Option<u16>,
     /// The registers, only at a trap or service boundary (a step in Peach's ROM, or the first
     /// step back out of it) or with `insn_opcodes`: a title's trace is never a register stream
-    /// that could be stepped to reconstruct its instructions (CLEAN-ROOM, 2026-10-28).
+    /// that could be stepped to reconstruct its instructions (SOURCES, 2026-10-28).
     pub regs: Option<InsnRegs>,
 }
 
@@ -177,7 +177,7 @@ pub struct Saturn {
     pub insns: Option<std::collections::VecDeque<Insn>>,
     pub insn_limit: usize,
     /// Record each traced instruction's opcode (`Insn::op`): for our own programs only, never a
-    /// title (CLEAN-ROOM: a title's code is not decoded). Off by default.
+    /// title (SOURCES: a title's code is not decoded). Off by default.
     pub insn_opcodes: bool,
     /// Per CPU: whether its last traced step was in the ROM window (its next step is then a
     /// boundary: a return from a trap or service, or a handler's entry).
@@ -504,7 +504,7 @@ impl Saturn {
         self.bus.scu.rsel = 1;
         // NBG0/NBG1 coordinate increments 1.0 (ZMXIN/ZMYIN): their power-on 0 shows one
         // coordinate across the screen (ST-058 p.127); what the boot ROM leaves is not
-        // documented (CLEAN-ROOM "Choices on ambiguities")
+        // documented (SOURCES "Choices on ambiguities")
         for r in [0x78, 0x7C, 0x88, 0x8C] {
             self.bus.vdp2.write(r, 1);
         }
@@ -524,7 +524,7 @@ impl Saturn {
     /// FRT input capture enabled (vector 64h, level 1), then its entry: the long in
     /// `bios::SLAVE_ENTRY_SLOT` when a title set one (observed), else the function registered
     /// with SYS_SETSINT(164h), which is the slave's vector 64h, else Peach's idle loop. Entered
-    /// directly, not through an interrupt (CLEAN-ROOM "Choices on ambiguities").
+    /// directly, not through an interrupt (SOURCES "Choices on ambiguities").
     fn boot_slave(&mut self) {
         let sp = self.ip.as_ref().map_or(0, |h| h.slave_stack);
         let entry_at = ((bios::SLAVE_VBR + bios::FRT_IC_VECTOR * 4) & 0xF_FFFF) as usize;

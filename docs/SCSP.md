@@ -1,6 +1,6 @@
 # The SCSP and the 68000 (M5, pulled forward 2026-10-18)
 
-Source: the SCSP User's Manual ST-077 (R2, 1994-05-25; CLEAN-ROOM "Reference documents") and
+Source: the SCSP User's Manual ST-077 (R2, 1994-05-25; SOURCES "Reference documents") and
 the SMPC User's Manual ST-169 for SNDON/SNDOFF. Nothing else: every SCSP, YMF292 and AICA
 emulator and every note derived from one is off-limits (CONTRIBUTING.md). Where ST-077 gives no
 number, the arithmetic below is **ours**. It is written down here so it can be checked by ear

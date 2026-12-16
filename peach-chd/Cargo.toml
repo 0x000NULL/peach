@@ -9,5 +9,5 @@ description = "Peach's CHD disc reader (the chd crate behind peach-core's Sector
 
 [dependencies]
 peach-core = { path = "../peach-core" }
-# MAME's CHD format, pure Rust, BSD-3-Clause (CLEAN-ROOM "Crates")
+# MAME's CHD format, pure Rust, BSD-3-Clause (SOURCES "Crates")
 chd = "0.3.4"

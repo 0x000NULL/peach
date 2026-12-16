@@ -1,10 +1,10 @@
 //! The SH7604 (SH-2): the reference interpreter, its memory interface (cache, cache-through,
 //! the purge and array areas, the on-chip registers) and exception processing.
 //!
-//! Sources (CLEAN-ROOM): Hitachi's SH-1/SH-2 Programming Manual (instructions; notes
+//! Sources (SOURCES): Hitachi's SH-1/SH-2 Programming Manual (instructions; notes
 //! `sh2-isa.md`) and the SH7604 Hardware Manual (exceptions, cache, on-chip modules; notes
 //! `sh7604-modules.md`). Where the manuals are ambiguous the choice is named at the code and in
-//! CLEAN-ROOM's "Choices on ambiguities".
+//! SOURCES' "Choices on ambiguities".
 
 pub mod cache;
 mod exec;
@@ -851,7 +851,7 @@ impl Sh2 {
     /// branch destination + 2 (Programming Manual p.110, p.118: "the PC points to an address
     /// specified by (the starting address of the branch destination) + 2"; the worked example on
     /// p.111 agrees). Only PC-relative loads and MOVA read it in a slot (the rest cannot be
-    /// there). CLEAN-ROOM "Choices on ambiguities".
+    /// there). SOURCES "Choices on ambiguities".
     #[inline]
     fn pc_of(&self, addr: u32) -> u32 {
         match self.slot_target {

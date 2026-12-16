@@ -26,7 +26,7 @@ dirs = "7"
 toml = "1"
 serde = { version = "1", features = ["derive"] }
 png = "0.18"
-# Save-state compression (MIT; Mango's pin, docs/CLEAN-ROOM.md crates): the block format only.
+# Save-state compression (MIT; Mango's pin, docs/SOURCES.md crates): the block format only.
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 
 [target.'cfg(windows)'.dependencies]
